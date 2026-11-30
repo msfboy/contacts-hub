@@ -674,6 +674,139 @@ class ContactsHubTestSuite(unittest.TestCase):
         with db.get_conn() as conn:
             conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
 
+    # --- 19. Collaborator Tracking (?rep=), Commissions & Personalized Links ---
+    def test_19_team_personalized_links_and_commissions(self):
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # 1. Quick-add a team collaborator & verify duplicate guard
+        r_add = self.client.post(
+            "/api/crm/team/quick-add",
+            headers=hdrs,
+            json={"display_name": "Koffi Mensah", "username": "koffi_rep", "role": "commercial"},
+        )
+        self.assertEqual(r_add.status_code, 201)
+        d_add = r_add.get_json()
+        self.assertTrue(d_add["ok"])
+        self.assertEqual(d_add["user"]["username"], "koffi_rep")
+        self.assertIn("?rep=koffi_rep", d_add["links"]["booking"])
+
+        r_dup = self.client.post(
+            "/api/crm/team/quick-add",
+            headers=hdrs,
+            json={"display_name": "Koffi Bis", "username": "koffi_rep"},
+        )
+        self.assertEqual(r_dup.status_code, 409)
+
+        # 2. Configure commission rate (15%)
+        r_comm = self.client.post(
+            "/api/crm/leaderboard/commission",
+            headers=hdrs,
+            json={"commission_pct": 15},
+        )
+        self.assertEqual(r_comm.status_code, 200)
+        self.assertEqual(r_comm.get_json()["commission_pct"], 15.0)
+
+        # 3. Create capture form & ensure VIP event exist
+        import events_hub
+        ev = events_hub.ensure_default_event(1)
+        r_form_create = self.client.post(
+            "/api/forms",
+            headers=hdrs,
+            json={"title": "Formation Anglais Pro Test", "slug": "anglais-pro-rep-test", "form_kind": "simple"},
+        )
+        self.assertIn(r_form_create.status_code, (200, 201))
+
+        # 4. Track ?rep=koffi_rep via Booking (/rdv)
+        r_rdv_get = self.client.get("/rdv?rep=koffi_rep")
+        self.assertEqual(r_rdv_get.status_code, 200)
+        self.assertIn('value="koffi_rep"', r_rdv_get.get_data(as_text=True))
+
+        slots = booking_hub.get_booking_settings()["slots"]
+        r_rdv_post = self.client.post(
+            "/rdv?rep=koffi_rep",
+            data={
+                "full_name": "Ama Prospect RDV",
+                "phone": "+22894112233",
+                "email": "ama.rep.rdv@example.com",
+                "topic": "Test de niveau gratuit",
+                "mode": "Présentiel",
+                "appointment_date": "2099-06-20",
+                "appointment_time": slots[0],
+                "rep": "koffi_rep",
+            },
+        )
+        self.assertEqual(r_rdv_post.status_code, 200)
+
+        # 5. Track ?rep=koffi_rep via Form (/f/<slug>)
+        r_f_get = self.client.get("/f/anglais-pro-rep-test?rep=koffi_rep")
+        self.assertEqual(r_f_get.status_code, 200)
+        self.assertIn('value="koffi_rep"', r_f_get.get_data(as_text=True))
+
+        r_f_post = self.client.post(
+            "/f/anglais-pro-rep-test",
+            data={
+                "full_name": "Yao Prospect Form",
+                "email": "yao.rep.form@example.com",
+                "phone": "+22894223344",
+                "company": "Lomé Tech",
+                "rep": "koffi_rep",
+            },
+        )
+        self.assertEqual(r_f_post.status_code, 200)
+
+        # 6. Track ?rep=koffi_rep via VIP Event (/event/<slug>) + payment confirmation
+        r_ev_get = self.client.get(f"/event/{ev['slug']}?rep=koffi_rep")
+        self.assertEqual(r_ev_get.status_code, 200)
+        self.assertIn('value="koffi_rep"', r_ev_get.get_data(as_text=True))
+
+        r_ev_reg = self.client.post(
+            f"/api/events/{ev['slug']}/register",
+            json={
+                "full_name": "Sena VIP Attendee",
+                "phone": "+22894334455",
+                "email": "sena.rep.vip@example.com",
+                "company": "Sena Corp",
+                "tshirt_size": "L",
+                "payment_method": "TMoney",
+                "rep": "koffi_rep",
+            },
+        )
+        self.assertEqual(r_ev_reg.status_code, 201)
+        reg_data = r_ev_reg.get_json()
+        self.assertTrue(reg_data["ok"])
+
+        r_pay = self.client.post(
+            f"/api/events/registrations/{reg_data['id']}/confirm-payment",
+            headers=hdrs,
+            json={"payment_ref": "TM-REP-001"},
+        )
+        self.assertEqual(r_pay.status_code, 200)
+
+        # 7. Verify all 3 contacts assigned & leaderboard KPIs + commission
+        with db.get_conn() as conn:
+            for mail in ("ama.rep.rdv@example.com", "yao.rep.form@example.com", "sena.rep.vip@example.com"):
+                row = conn.execute("SELECT assigned_to FROM contacts WHERE email = ?", (mail,)).fetchone()
+                self.assertIsNotNone(row)
+                self.assertEqual(row["assigned_to"], "koffi_rep")
+            reg_row = conn.execute("SELECT rep_username FROM event_registrations WHERE id = ?", (reg_data["id"],)).fetchone()
+            self.assertEqual(reg_row["rep_username"], "koffi_rep")
+
+        r_lb = self.client.get("/api/crm/leaderboard")
+        self.assertEqual(r_lb.status_code, 200)
+        lb = r_lb.get_json()
+        self.assertEqual(lb["commission_pct"], 15.0)
+        rep_entry = next((x for x in lb["leaderboard"] if x["username"] == "koffi_rep"), None)
+        self.assertIsNotNone(rep_entry)
+        self.assertGreaterEqual(rep_entry["leads_assigned"], 3)
+        self.assertEqual(rep_entry["vip_tickets_total"], 1)
+        self.assertEqual(rep_entry["vip_tickets_paid"], 1)
+        self.assertGreaterEqual(rep_entry["revenue_collected"], 10000.0)
+        self.assertEqual(rep_entry["commission_earned"], round(rep_entry["revenue_collected"] * 0.15, 0))
+        self.assertIn("?rep=koffi_rep", rep_entry["links"]["event"])
+        self.assertIn("?rep=koffi_rep", rep_entry["links"]["form"])
+        self.assertIn("?rep=koffi_rep", rep_entry["links"]["booking"])
+
 
 if __name__ == "__main__":
     unittest.main()

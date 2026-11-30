@@ -159,6 +159,7 @@
 
         <form id="evtRegForm">
           <input type="hidden" id="refCode" value="{{ ref_code or '' }}" />
+          <input type="hidden" id="repCode" value="{{ rep_code or '' }}" />
           <div class="field">
             <label>Nom &amp; Prénom *</label>
             <input class="input" id="fName" required placeholder="Ex: Koffi Mensah" />
@@ -232,6 +233,7 @@
             payment_method: document.getElementById("fPayMethod").value,
             payment_ref: document.getElementById("fPayRef").value,
             ref: document.getElementById("refCode").value,
+            rep: document.getElementById("repCode").value,
           }),
         });
         const data = await res.json();

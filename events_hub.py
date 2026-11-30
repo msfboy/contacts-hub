@@ -161,11 +161,14 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     pay_method = (data.get("payment_method") or "TMoney").strip()
     pay_ref = (data.get("payment_ref") or "").strip()
     ref_code = (data.get("ref") or data.get("referred_by") or "").strip().upper()
+    raw_rep = (data.get("rep") or data.get("rep_username") or "").strip()[:60]
 
     if not full_name or not phone:
         return {"ok": False, "error": "Nom complet et numéro WhatsApp requis."}
 
     ws_id = int(ev.get("workspace_id") or 1)
+    rep_username = db.resolve_rep_username(raw_rep, ws_id)
+
     synth_email = email if (email and "@" in email) else f"evt.{secrets.token_hex(4)}@event.local"
     db.upsert_contacts(
         records=[{
@@ -193,17 +196,27 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
         elif c_row:
             cid = int(c_row["id"])
 
+        if cid and rep_username:
+            conn.execute(
+                "UPDATE contacts SET assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?), updated_at = ? WHERE id = ?",
+                (rep_username, now, cid),
+            )
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
+                (cid, f"🏷️ Billet VIP ({ticket_code}) attribué au collaborateur : {rep_username}", now),
+            )
+
         cur = conn.execute(
             """
             INSERT INTO event_registrations (
                 event_id, ticket_code, contact_id, full_name, phone, email,
                 company, tshirt_size, payment_method, payment_ref, payment_status,
-                amount_paid, checked_in, checked_in_at, trial_license_key, referred_by, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, '', '', ?, ?)
+                amount_paid, checked_in, checked_in_at, trial_license_key, referred_by, rep_username, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, '', '', ?, ?, ?)
             """,
             (
                 ev["id"], ticket_code, cid, full_name, phone, email,
-                company, tshirt, pay_method, pay_ref, ref_code, now,
+                company, tshirt, pay_method, pay_ref, ref_code, rep_username, now,
             ),
         )
         reg_id = cur.lastrowid

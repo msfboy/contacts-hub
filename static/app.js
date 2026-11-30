@@ -5546,6 +5546,16 @@ $("copyGwWebhookBtn")?.addEventListener("click", () => {
   }
 });
 
+async function copyRepLinkText(url, label) {
+  if (!url) return;
+  try {
+    await navigator.clipboard.writeText(url);
+    toast(`Lien ${label} copié : ${url}`, "success");
+  } catch (_) {
+    window.prompt(`Copiez le lien ${label} :`, url);
+  }
+}
+
 async function loadSalesLeaderboard() {
   const tbody = $("leaderboardTbody");
   if (!tbody) return;
@@ -5553,6 +5563,8 @@ async function loadSalesLeaderboard() {
     const data = await api("/api/crm/leaderboard");
     const list = data.leaderboard || [];
     const cur = esc(data.currency || "FCFA");
+    const commPct = Number(data.commission_pct ?? 10);
+    if ($("teamCommPctInput")) $("teamCommPctInput").value = commPct;
     // Also populate team assignment dropdowns (Contact 360° + Bulk Bar)
     const members = data.team_members || [];
     const optsHtml = members.map((m) => `<option value="${esc(m.username)}">${esc(m.display_name)}</option>`).join("");
@@ -5569,32 +5581,109 @@ async function loadSalesLeaderboard() {
       if (curBulk) bulkSel.value = curBulk;
     }
     if (!list.length) {
-      tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">Aucune donnée commerciale.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">Aucune donnée commerciale.</td></tr>';
       return;
     }
     const medals = ["🥇", "🥈", "🥉"];
     tbody.innerHTML = list
       .map((r, idx) => {
-        const rank = r.username === "Non assigné" ? "—" : (medals[idx] || `#${idx + 1}`);
+        const isPool = r.username === "Non assigné";
+        const rank = isPool ? "—" : (medals[idx] || `#${idx + 1}`);
+        const links = r.links || {};
+        const btns = [];
+        if (!isPool && links.event) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Événement" data-url="${esc(links.event)}" title="${esc(links.event)}">🎟️ Événement</button>`);
+        }
+        if (!isPool && links.form) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Formation" data-url="${esc(links.form)}" title="${esc(links.form)}">🎓 Formation</button>`);
+        }
+        if (!isPool && links.booking) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="RDV" data-url="${esc(links.booking)}" title="${esc(links.booking)}">📅 RDV</button>`);
+        }
+        if (!isPool && (links.event || links.form || links.booking)) {
+          const shareParts = [
+            `Bonjour ${r.display_name} 👋 Voici vos liens personnels ContactsHub (?rep=${r.username}) :`,
+            links.event ? `🎟️ Événement VIP : ${links.event}` : "",
+            links.form ? `🎓 Formation : ${links.form}` : "",
+            links.booking ? `📅 Prise de RDV : ${links.booking}` : "",
+          ].filter(Boolean).join("\n");
+          btns.push(`<a class="btn btn-primary btn-xs" href="https://wa.me/?text=${encodeURIComponent(shareParts)}" target="_blank" rel="noopener" title="Envoyer son kit de liens par WhatsApp">📲 Kit WA</a>`);
+        }
+        const vipPaid = Number(r.vip_tickets_paid || 0);
+        const vipTot = Number(r.vip_tickets_total || 0);
+        const vipHtml = vipTot > 0
+          ? `<span class="badge ${vipPaid > 0 ? "badge-st-client" : "badge-st-followup"}">${vipPaid} payé / ${vipTot}</span>`
+          : `<span class="subtitle">0</span>`;
+        const commHtml = isPool
+          ? '<span class="subtitle">—</span>'
+          : `<strong>${Math.round(r.commission_earned || 0).toLocaleString("fr-FR")} ${cur}</strong> <span class="subtitle" style="font-size:11px;">(${commPct}%)</span>`;
         return `
           <tr>
             <td><strong>${rank}</strong></td>
-            <td><strong>${esc(r.display_name)}</strong> <span class="subtitle" style="font-size:11.5px;">(${esc(r.role)})</span></td>
+            <td>
+              <strong>${esc(r.display_name)}</strong>
+              <span class="subtitle" style="font-size:11.5px;">(${esc(r.role)})</span>
+              ${isPool ? "" : `<div><code style="font-size:11px;">?rep=${esc(r.username)}</code></div>`}
+            </td>
             <td>${r.leads_assigned}</td>
+            <td>${vipHtml}</td>
             <td><span class="badge badge-st-client">${r.clients_closed}</span></td>
             <td>${r.conversion_rate}%</td>
-            <td>${Math.round(r.pipeline_value || 0).toLocaleString("fr-FR")} ${cur}</td>
             <td><strong style="color:#15803d;">${Math.round(r.revenue_collected || 0).toLocaleString("fr-FR")} ${cur}</strong></td>
+            <td>${commHtml}</td>
+            <td><div style="display:flex;gap:5px;flex-wrap:wrap;">${btns.join("") || '<span class="subtitle">—</span>'}</div></td>
           </tr>
         `;
       })
       .join("");
+
+    tbody.querySelectorAll(".rep-copy-btn").forEach((btn) => {
+      btn.addEventListener("click", () => copyRepLinkText(btn.dataset.url, btn.dataset.label));
+    });
   } catch (e) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">${esc(e.message)}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">${esc(e.message)}</td></tr>`;
   }
 }
 
 $("refreshLeaderboardBtn")?.addEventListener("click", loadSalesLeaderboard);
+
+$("saveTeamCommBtn")?.addEventListener("click", async () => {
+  const val = parseFloat($("teamCommPctInput")?.value || "10");
+  try {
+    const res = await api("/api/crm/leaderboard/commission", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ commission_pct: isNaN(val) ? 10 : val }),
+    });
+    toast(`Taux de commission mis à jour : ${res.commission_pct}%`, "success");
+    loadSalesLeaderboard();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("quickAddRepBtn")?.addEventListener("click", async () => {
+  const displayName = ($("quickRepName")?.value || "").trim();
+  const username = ($("quickRepUser")?.value || "").trim();
+  const role = ($("quickRepRole")?.value || "commercial").trim();
+  if (!displayName && !username) {
+    toast("Saisissez le nom du collaborateur.", "error");
+    return;
+  }
+  try {
+    const res = await api("/api/crm/team/quick-add", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ display_name: displayName, username, role }),
+    });
+    if ($("quickRepName")) $("quickRepName").value = "";
+    if ($("quickRepUser")) $("quickRepUser").value = "";
+    toast(`Collaborateur ${res.user?.display_name || res.user?.username} ajouté avec ses liens ?rep= !`, "success");
+    loadSalesLeaderboard();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
 
 $("profAssignBtn")?.addEventListener("click", async () => {
   const cid = $("profContactId")?.value;

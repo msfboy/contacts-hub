@@ -2,9 +2,62 @@
 
 from datetime import datetime
 from typing import Any, Dict, List
+from urllib.parse import quote as _url_quote
 
 import db
 import payments_hub
+
+
+def get_commission_rate(workspace_id: int = 1) -> float:
+    """Return configured commercial commission percentage (0-100, default 10%)."""
+    raw = db.get_app_setting(f"team_commission_pct_ws_{int(workspace_id or 1)}", "10")
+    try:
+        return round(min(100.0, max(0.0, float(raw))), 2)
+    except (TypeError, ValueError):
+        return 10.0
+
+
+def set_commission_rate(pct: float, workspace_id: int = 1) -> float:
+    """Persist commercial commission percentage (0-100) for a workspace."""
+    try:
+        val = round(min(100.0, max(0.0, float(pct))), 2)
+    except (TypeError, ValueError):
+        val = 10.0
+    db.set_app_setting(f"team_commission_pct_ws_{int(workspace_id or 1)}", str(val))
+    return val
+
+
+def get_workspace_tracking_slugs(workspace_id: int = 1) -> Dict[str, str]:
+    """Fetch active VIP event slug and primary training/lead form slug for rep links."""
+    ws_id = int(workspace_id or 1)
+    with db.get_conn() as conn:
+        ev = conn.execute(
+            "SELECT slug FROM vip_events WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT 1",
+            (ws_id,),
+        ).fetchone()
+        fm = conn.execute(
+            "SELECT slug FROM lead_forms WHERE COALESCE(workspace_id, 1) = ? ORDER BY (CASE WHEN form_kind = 'training' THEN 0 ELSE 1 END), id DESC LIMIT 1",
+            (ws_id,),
+        ).fetchone()
+    return {
+        "event_slug": (ev["slug"] if ev and ev["slug"] else "lome-12-dec"),
+        "form_slug": (fm["slug"] if fm and fm["slug"] else ""),
+    }
+
+
+def build_rep_links(username: str, base_url: str, event_slug: str = "", form_slug: str = "") -> Dict[str, str]:
+    """Build personalized ?rep= tracking links for Event, Form, and Booking."""
+    uname = (username or "").strip()
+    base = (base_url or "").strip().rstrip("/")
+    if not uname or uname == "Non assigné":
+        return {}
+    q = _url_quote(uname, safe="")
+    prefix = base if base.startswith(("http://", "https://")) else ""
+    return {
+        "event": f"{prefix}/event/{event_slug}?rep={q}" if event_slug else "",
+        "form": f"{prefix}/f/{form_slug}?rep={q}" if form_slug else "",
+        "booking": f"{prefix}/rdv?rep={q}",
+    }
 
 
 def get_monthly_target(workspace_id: int = 1) -> float:
@@ -158,34 +211,55 @@ def generate_executive_brief(workspace_id: int = 1) -> Dict[str, Any]:
     }
 
 
-def compute_sales_leaderboard(workspace_id: int = 1) -> Dict[str, Any]:
-    """#6 Sales Team Leaderboard & Commercial KPIs per team member."""
-    ws = db.get_workspace(workspace_id)
+def compute_sales_leaderboard(workspace_id: int = 1, public_base_url: str = "") -> Dict[str, Any]:
+    """#6 Sales Team Leaderboard & Commercial KPIs per team member + ?rep= links & commissions."""
+    ws_id = int(workspace_id or 1)
+    ws = db.get_workspace(ws_id)
     currency = ws.get("currency") or "FCFA"
+    commission_pct = get_commission_rate(ws_id)
+    base_url = (public_base_url or ws.get("public_base_url") or "").strip().rstrip("/")
+    slugs = get_workspace_tracking_slugs(ws_id)
+
+    def _empty_rep(uname: str, display_name: str, role: str) -> Dict[str, Any]:
+        return {
+            "username": uname,
+            "display_name": display_name,
+            "role": role,
+            "leads_assigned": 0,
+            "clients_closed": 0,
+            "vip_tickets_total": 0,
+            "vip_tickets_paid": 0,
+            "pipeline_value": 0.0,
+            "revenue_collected": 0.0,
+            "commission_earned": 0.0,
+            "conversion_rate": 0.0,
+            "links": {},
+        }
+
     with db.get_conn() as conn:
         users = [
             dict(r)
             for r in conn.execute(
                 "SELECT id, username, display_name, role FROM users WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC",
-                (workspace_id,),
+                (ws_id,),
             ).fetchall()
         ]
-        # Map username -> display info
         reps: Dict[str, Dict[str, Any]] = {}
         for u in users:
             uname = (u.get("username") or "").strip()
             if not uname:
                 continue
-            reps[uname] = {
-                "username": uname,
-                "display_name": (u.get("display_name") or uname).strip(),
-                "role": u.get("role") or "commercial",
-                "leads_assigned": 0,
-                "clients_closed": 0,
-                "pipeline_value": 0.0,
-                "revenue_collected": 0.0,
-                "conversion_rate": 0.0,
-            }
+            reps[uname] = _empty_rep(
+                uname,
+                (u.get("display_name") or uname).strip(),
+                u.get("role") or "commercial",
+            )
+
+        def _ensure_rep(rep_key: str) -> Dict[str, Any]:
+            if rep_key not in reps:
+                role = "pool" if rep_key == "Non assigné" else "équipe"
+                reps[rep_key] = _empty_rep(rep_key, rep_key, role)
+            return reps[rep_key]
 
         c_rows = conn.execute(
             """
@@ -197,25 +271,14 @@ def compute_sales_leaderboard(workspace_id: int = 1) -> Dict[str, Any]:
             WHERE COALESCE(workspace_id, 1) = ?
             GROUP BY rep
             """,
-            (workspace_id,),
+            (ws_id,),
         ).fetchall()
 
         for r in c_rows:
-            rep_key = r["rep"] or "Non assigné"
-            if rep_key not in reps:
-                reps[rep_key] = {
-                    "username": rep_key,
-                    "display_name": rep_key,
-                    "role": "équipe" if rep_key != "Non assigné" else "pool",
-                    "leads_assigned": 0,
-                    "clients_closed": 0,
-                    "pipeline_value": 0.0,
-                    "revenue_collected": 0.0,
-                    "conversion_rate": 0.0,
-                }
-            reps[rep_key]["leads_assigned"] += int(r["total_leads"] or 0)
-            reps[rep_key]["clients_closed"] += int(r["clients"] or 0)
-            reps[rep_key]["pipeline_value"] += float(r["pipeline"] or 0.0)
+            entry = _ensure_rep(r["rep"] or "Non assigné")
+            entry["leads_assigned"] += int(r["total_leads"] or 0)
+            entry["clients_closed"] += int(r["clients"] or 0)
+            entry["pipeline_value"] += float(r["pipeline"] or 0.0)
 
         p_rows = conn.execute(
             """
@@ -226,35 +289,65 @@ def compute_sales_leaderboard(workspace_id: int = 1) -> Dict[str, Any]:
             WHERE COALESCE(sp.workspace_id, 1) = ?
             GROUP BY rep
             """,
-            (workspace_id,),
+            (ws_id,),
         ).fetchall()
         for r in p_rows:
-            rep_key = r["rep"] or "Non assigné"
-            if rep_key not in reps:
-                reps[rep_key] = {
-                    "username": rep_key,
-                    "display_name": rep_key,
-                    "role": "pool" if rep_key == "Non assigné" else "équipe",
-                    "leads_assigned": 0,
-                    "clients_closed": 0,
-                    "pipeline_value": 0.0,
-                    "revenue_collected": 0.0,
-                    "conversion_rate": 0.0,
-                }
-            reps[rep_key]["revenue_collected"] += float(r["rev"] or 0.0)
+            entry = _ensure_rep(r["rep"] or "Non assigné")
+            entry["revenue_collected"] += float(r["rev"] or 0.0)
+
+        t_rows = conn.execute(
+            """
+            SELECT COALESCE(NULLIF(TRIM(er.rep_username), ''), NULLIF(TRIM(c.assigned_to), ''), 'Non assigné') AS rep,
+                   COUNT(*) AS tickets_total,
+                   SUM(CASE WHEN er.payment_status = 'paid' THEN 1 ELSE 0 END) AS tickets_paid
+            FROM event_registrations er
+            JOIN vip_events ve ON ve.id = er.event_id
+            LEFT JOIN contacts c ON c.id = er.contact_id
+            WHERE COALESCE(ve.workspace_id, 1) = ?
+            GROUP BY rep
+            """,
+            (ws_id,),
+        ).fetchall()
+        for r in t_rows:
+            entry = _ensure_rep(r["rep"] or "Non assigné")
+            entry["vip_tickets_total"] += int(r["tickets_total"] or 0)
+            entry["vip_tickets_paid"] += int(r["tickets_paid"] or 0)
 
     ranked = []
     for rep in reps.values():
         leads = rep["leads_assigned"]
         clients = rep["clients_closed"]
         rep["conversion_rate"] = round((clients / leads) * 100, 1) if leads > 0 else 0.0
-        rep["score"] = round(rep["revenue_collected"] / 1000.0 + clients * 25.0 + rep["pipeline_value"] / 5000.0, 1)
+        if rep["username"] != "Non assigné":
+            rep["commission_earned"] = round(rep["revenue_collected"] * (commission_pct / 100.0), 0)
+            rep["links"] = build_rep_links(
+                rep["username"],
+                base_url,
+                event_slug=slugs["event_slug"],
+                form_slug=slugs["form_slug"],
+            )
+        rep["score"] = round(
+            rep["revenue_collected"] / 1000.0 + clients * 25.0 + rep["vip_tickets_paid"] * 10.0 + rep["pipeline_value"] / 5000.0,
+            1,
+        )
         ranked.append(rep)
 
-    # Sort named reps first by revenue/score, keeping "Non assigné" at the bottom
-    ranked.sort(key=lambda x: (x["username"] == "Non assigné", -x["revenue_collected"], -x["clients_closed"], -x["leads_assigned"]))
+    # Sort named reps first by revenue/tickets/leads, keeping "Non assigné" at the bottom
+    ranked.sort(
+        key=lambda x: (
+            x["username"] == "Non assigné",
+            -x["revenue_collected"],
+            -x["vip_tickets_paid"],
+            -x["clients_closed"],
+            -x["leads_assigned"],
+        )
+    )
     return {
         "currency": currency,
+        "commission_pct": commission_pct,
+        "base_url": base_url,
+        "event_slug": slugs["event_slug"],
+        "form_slug": slugs["form_slug"],
         "leaderboard": ranked,
         "team_members": [{"username": u["username"], "display_name": u.get("display_name") or u["username"]} for u in users],
     }

@@ -195,6 +195,21 @@ def set_app_setting(key: str, value: str) -> None:
         )
 
 
+def resolve_rep_username(raw_rep: str, workspace_id: int = 1) -> str:
+    """Resolve a ?rep= tracking parameter to its canonical team username (or clean slug)."""
+    cleaned = (raw_rep or "").strip()[:60]
+    if not cleaned:
+        return ""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT username FROM users WHERE LOWER(username) = LOWER(?) AND COALESCE(workspace_id, 1) = ?",
+            (cleaned, int(workspace_id or 1)),
+        ).fetchone()
+        if row:
+            return str(row["username"])
+    return cleaned.lower()
+
+
 def create_hot_backup(dest_path: str) -> str:
     """Create a transactionally consistent SQLite hot backup (safe under WAL mode)."""
     os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
@@ -962,10 +977,14 @@ def init_db() -> None:
                 checked_in_at TEXT DEFAULT '',
                 trial_license_key TEXT DEFAULT '',
                 referred_by TEXT DEFAULT '',
+                rep_username TEXT DEFAULT '',
                 created_at TEXT NOT NULL
             )
             """
         )
+        evt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(event_registrations)").fetchall()}
+        if "rep_username" not in evt_cols:
+            conn.execute("ALTER TABLE event_registrations ADD COLUMN rep_username TEXT DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_evt_reg_event ON event_registrations(event_id)")
 
         # Clean up legacy unresolved WhatsApp @lid ghost records (fake 14-15 digit numbers)

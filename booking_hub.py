@@ -90,6 +90,7 @@ def create_appointment(data: Dict[str, Any]) -> Dict[str, Any]:
     appt_time = (data.get("appointment_time") or "").strip()
     notes = (data.get("notes") or "").strip()[:500]
     ws_id = int(data.get("workspace_id") or 1)
+    raw_rep = (data.get("rep") or data.get("rep_username") or "").strip()[:60]
 
     if not full_name or not phone or not appt_date or not appt_time:
         return {"ok": False, "error": "Nom complet, téléphone WhatsApp, date et heure sont requis."}
@@ -143,10 +144,21 @@ def create_appointment(data: Dict[str, Any]) -> Dict[str, Any]:
             )
             aid = cur.lastrowid
             if cid:
-                conn.execute(
-                    "UPDATE contacts SET lead_score = MAX(COALESCE(lead_score, 0), 92), workspace_id = COALESCE(workspace_id, ?), updated_at = ? WHERE id = ?",
-                    (ws_id, now, cid),
-                )
+                rep_username = db.resolve_rep_username(raw_rep, ws_id)
+                if rep_username:
+                    conn.execute(
+                        "UPDATE contacts SET lead_score = MAX(COALESCE(lead_score, 0), 92), workspace_id = COALESCE(workspace_id, ?), assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?), updated_at = ? WHERE id = ?",
+                        (ws_id, rep_username, now, cid),
+                    )
+                    conn.execute(
+                        "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
+                        (cid, f"🏷️ RDV ({booking_ref}) attribué au collaborateur : {rep_username}", now),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE contacts SET lead_score = MAX(COALESCE(lead_score, 0), 92), workspace_id = COALESCE(workspace_id, ?), updated_at = ? WHERE id = ?",
+                        (ws_id, now, cid),
+                    )
                 conn.execute(
                     "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'meeting', ?, ?)",
                     (cid, f"📅 RDV confirmé ({booking_ref}) : {topic} ({mode}) le {appt_date} à {appt_time}", now),

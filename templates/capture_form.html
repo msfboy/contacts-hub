@@ -73,6 +73,7 @@
     {% else %}
       {% if error %}<div class="err">{{ error }}</div>{% endif %}
       <form method="POST">
+        <input type="hidden" name="rep" value="{{ rep_code or '' }}" />
         <label>Nom complet *</label>
         <input type="text" name="full_name" required placeholder="Ex: Koffi Mensah" />
         <label>Adresse email *</label>

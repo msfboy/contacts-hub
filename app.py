@@ -5,12 +5,14 @@ import html as html_lib
 import io
 import json
 import os
+import re
 import secrets
 import shutil
 import string
 import tempfile
 import threading
 import time
+import unicodedata
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any, Dict, List
@@ -3069,6 +3071,7 @@ def api_ai_summarize_wa():
 def public_booking_page():
     cfg = booking_hub.get_booking_settings()
     today = datetime.now().strftime("%Y-%m-%d")
+    rep_code = (request.args.get("rep") or request.form.get("rep") or "").strip()[:60]
     if request.method == "POST":
         if not _check_rate_limit("rdv", max_hits=10, window_sec=600):
             return render_template(
@@ -3080,6 +3083,7 @@ def public_booking_page():
                 today=today,
                 default_date=request.form.get("appointment_date") or today,
                 confirmed=False,
+                rep_code=rep_code,
                 error="Trop de demandes en peu de temps. Réessayez dans quelques minutes.",
             ), 429
         res = booking_hub.create_appointment({
@@ -3091,6 +3095,7 @@ def public_booking_page():
             "appointment_date": request.form.get("appointment_date"),
             "appointment_time": request.form.get("appointment_time"),
             "notes": request.form.get("notes"),
+            "rep": rep_code,
         })
         if not res.get("ok"):
             return render_template(
@@ -3102,6 +3107,7 @@ def public_booking_page():
                 today=today,
                 default_date=request.form.get("appointment_date") or today,
                 confirmed=False,
+                rep_code=rep_code,
                 error=res.get("error"),
             )
         return render_template(
@@ -3113,6 +3119,7 @@ def public_booking_page():
             today=today,
             default_date=today,
             confirmed=True,
+            rep_code=rep_code,
             booking_ref=res["booking_ref"],
             full_name=request.form.get("full_name"),
             appt_date=request.form.get("appointment_date"),
@@ -3128,6 +3135,7 @@ def public_booking_page():
         today=today,
         default_date=today,
         confirmed=False,
+        rep_code=rep_code,
         error=None,
     )
 
@@ -3533,13 +3541,38 @@ def public_capture_form(slug: str):
     today = datetime.now().strftime("%d/%m/%Y")
     prefix = cfg.get("dossier_prefix") or "INS"
     dossier_num = f"{prefix}-{datetime.now().strftime('%m%d')}-{secrets.token_hex(2).upper()}"
+    form_ws_id = int(form.get("workspace_id") or 1)
+    rep_code = (request.args.get("rep") or request.form.get("rep") or "").strip()[:60]
+    rep_username = db.resolve_rep_username(rep_code, form_ws_id) if rep_code else ""
 
     if request.method == "POST":
         email_addr = (request.form.get("email") or "").strip().lower()
         phone = (request.form.get("phone") or "").strip()
         if not email_addr or "@" not in email_addr:
             tpl = "training_form.html" if is_training else "capture_form.html"
-            return render_template(tpl, form=form, cfg=cfg, workspace=ws, dossier_num=dossier_num, today=today, submitted=False, error="Adresse email invalide.")
+            return render_template(tpl, form=form, cfg=cfg, workspace=ws, dossier_num=dossier_num, today=today, submitted=False, rep_code=rep_code, error="Adresse email invalide.")
+
+        def _apply_form_rep(conn_obj, contact_id_val, stamp: str, activity_msg: str) -> None:
+            if not contact_id_val:
+                return
+            if rep_username:
+                conn_obj.execute(
+                    "UPDATE contacts SET lead_score = MAX(lead_score, 95), status = 'followup', assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?), updated_at = ? WHERE id = ?",
+                    (rep_username, stamp, contact_id_val),
+                )
+                conn_obj.execute(
+                    "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
+                    (contact_id_val, f"🏷️ Lead capturé via lien collaborateur : {rep_username}", stamp),
+                )
+            else:
+                conn_obj.execute(
+                    "UPDATE contacts SET lead_score = MAX(lead_score, 95), status = 'followup', updated_at = ? WHERE id = ?",
+                    (stamp, contact_id_val),
+                )
+            conn_obj.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'form_submit', ?, ?)",
+                (contact_id_val, activity_msg, stamp),
+            )
 
         if is_training:
             civilite = (request.form.get("civilite") or "").strip()
@@ -3581,15 +3614,12 @@ def public_capture_form(slug: str):
                 conn.execute("UPDATE lead_forms SET submissions_count = submissions_count + 1 WHERE id = ?", (form["id"],))
                 c = conn.execute("SELECT id FROM contacts WHERE email = ?", (email_addr,)).fetchone()
                 cid = c["id"] if c else None
-                if cid:
-                    conn.execute(
-                        "UPDATE contacts SET lead_score = MAX(lead_score, 95), status = 'followup', updated_at = ? WHERE id = ?",
-                        (now, cid),
-                    )
-                    conn.execute(
-                        "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'form_submit', ?, ?)",
-                        (cid, f"🎓 Inscription {dossier_used} : {form['title']} ({session_choice}, {level_choice}, {payment_plan})", now),
-                    )
+                _apply_form_rep(
+                    conn,
+                    cid,
+                    now,
+                    f"🎓 Inscription {dossier_used} : {form['title']} ({session_choice}, {level_choice}, {payment_plan})",
+                )
                 conn.execute(
                     """
                     INSERT INTO form_submissions (
@@ -3647,6 +3677,7 @@ def public_capture_form(slug: str):
                 submitted_data=extra_data,
                 wa_confirm_url=wa_url,
                 dossier_url=dossier_url,
+                rep_code=rep_code,
             )
 
         # Simple capture form
@@ -3670,15 +3701,7 @@ def public_capture_form(slug: str):
             conn.execute("UPDATE lead_forms SET submissions_count = submissions_count + 1 WHERE id = ?", (form["id"],))
             c = conn.execute("SELECT id FROM contacts WHERE email = ?", (email_addr,)).fetchone()
             cid = c["id"] if c else None
-            if cid:
-                conn.execute(
-                    "UPDATE contacts SET lead_score = MAX(lead_score, 90), status = 'followup', updated_at = ? WHERE id = ?",
-                    (now, cid),
-                )
-                conn.execute(
-                    "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'form_submit', ?, ?)",
-                    (cid, f"🔥 Inscrit via la page : {form['title']}", now),
-                )
+            _apply_form_rep(conn, cid, now, f"🔥 Inscrit via la page : {form['title']}")
             conn.execute(
                 """
                 INSERT INTO form_submissions (form_id, contact_id, dossier_num, full_name, email, phone, data_json, submitted_at)
@@ -3695,11 +3718,11 @@ def public_capture_form(slug: str):
             )
         if form.get("redirect_url"):
             return redirect(form["redirect_url"])
-        return render_template("capture_form.html", form=form, submitted=True, name=full_name or email_addr)
+        return render_template("capture_form.html", form=form, submitted=True, name=full_name or email_addr, rep_code=rep_code)
 
     if is_training:
-        return render_template("training_form.html", form=form, cfg=cfg, workspace=ws, dossier_num=dossier_num, today=today, submitted=False, error=None)
-    return render_template("capture_form.html", form=form, submitted=False, error=None)
+        return render_template("training_form.html", form=form, cfg=cfg, workspace=ws, dossier_num=dossier_num, today=today, submitted=False, rep_code=rep_code, error=None)
+    return render_template("capture_form.html", form=form, submitted=False, rep_code=rep_code, error=None)
 
 
 # ---------------- B2B PROSPECTING, SALES COPY & CLOSING LINKS ----------------
@@ -3945,7 +3968,66 @@ def api_gateway_webhook(provider: str):
 
 @app.route("/api/crm/leaderboard", methods=["GET"])
 def api_crm_leaderboard():
-    return jsonify(executive_brief.compute_sales_leaderboard(_active_ws_id()))
+    ws_id = _active_ws_id()
+    return jsonify(executive_brief.compute_sales_leaderboard(ws_id, _public_base_url(ws_id)))
+
+
+@app.route("/api/crm/leaderboard/commission", methods=["POST"])
+def api_crm_leaderboard_commission():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    if "commission_pct" not in data:
+        return jsonify({"ok": False, "error": "Taux de commission manquant."}), 400
+    rate = executive_brief.set_commission_rate(data.get("commission_pct"), ws_id)
+    _log_audit("commission_updated", f"Taux commission équipe ws={ws_id} -> {rate}%")
+    return jsonify({"ok": True, "commission_pct": rate})
+
+
+@app.route("/api/crm/team/quick-add", methods=["POST"])
+def api_crm_team_quick_add():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    display_name = (data.get("display_name") or "").strip()[:80]
+    raw_user = (data.get("username") or "").strip().lower()
+    role = (data.get("role") or "commercial").strip().lower()
+    if role not in ("commercial", "manager", "admin"):
+        role = "commercial"
+    if not display_name and not raw_user:
+        return jsonify({"ok": False, "error": "Nom du collaborateur requis."}), 400
+    if not raw_user:
+        ascii_name = unicodedata.normalize("NFKD", display_name).encode("ascii", "ignore").decode("ascii").lower()
+        raw_user = re.sub(r"[^a-z0-9_.-]+", "", ascii_name.replace(" ", "_"))[:24].strip("_.-")
+    username = re.sub(r"[^a-z0-9_.-]", "", raw_user)[:40]
+    if len(username) < 2:
+        return jsonify({"ok": False, "error": "Identifiant invalide (min. 2 caractères a-z, 0-9, _)."}), 400
+    display_name = display_name or username
+    raw_pwd = (data.get("password") or "").strip()
+    temp_pwd = raw_pwd or secrets.token_urlsafe(8)
+    now = datetime.now().isoformat(timespec="seconds")
+    try:
+        with db.get_conn() as conn:
+            conn.execute(
+                "INSERT INTO users (username, display_name, role, password_hash, workspace_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (username, display_name, role, _hash_password(temp_pwd), ws_id, now),
+            )
+    except Exception:
+        return jsonify({"ok": False, "error": f"L'identifiant « {username} » existe déjà."}), 409
+
+    base_url = _public_base_url(ws_id)
+    slugs = executive_brief.get_workspace_tracking_slugs(ws_id)
+    links = executive_brief.build_rep_links(
+        username,
+        base_url,
+        event_slug=slugs["event_slug"],
+        form_slug=slugs["form_slug"],
+    )
+    _log_audit("team_quick_add", f"Collaborateur ajouté : {username} ({role})")
+    return jsonify({
+        "ok": True,
+        "user": {"username": username, "display_name": display_name, "role": role},
+        "temp_password": temp_pwd if not raw_pwd else "",
+        "links": links,
+    }), 201
 
 
 @app.route("/api/contacts/<int:cid>/assign", methods=["POST"])
@@ -4088,7 +4170,8 @@ def public_event_page(slug: str):
     if not ev:
         return "Événement introuvable", 404
     ref_code = (request.args.get("ref") or "").strip().upper()
-    return render_template("event_page.html", event=ev, ref_code=ref_code)
+    rep_code = (request.args.get("rep") or "").strip()[:60]
+    return render_template("event_page.html", event=ev, ref_code=ref_code, rep_code=rep_code)
 
 
 @app.route("/api/events/<slug>/register", methods=["POST"])

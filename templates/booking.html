@@ -100,6 +100,7 @@
       {% else %}
         {% if error %}<div class="alert alert-err">{{ error }}</div>{% endif %}
         <form method="POST" id="bookingForm">
+          <input type="hidden" name="rep" value="{{ rep_code or '' }}" />
           <div class="grid">
             <label class="full">
               <span>Objet du rendez-vous *</span>
