@@ -1,15 +1,23 @@
 """MSF GROUP Official Catalog (3 Poles + Electronic & Physical Books) & Scorpion 90-Day Engine."""
 
+import os
 import re
 import secrets
 import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
+from urllib.parse import quote as _url_quote
 
 import campaigns
 import db
 import payments_hub
 import wa_client
+
+
+def _ebooks_dir() -> str:
+    d = os.path.abspath(os.path.join(db.DATA_DIR, "ebooks"))
+    os.makedirs(d, exist_ok=True)
+    return d
 
 
 def _now() -> str:
@@ -429,6 +437,44 @@ def delete_item(item_id: int) -> Dict[str, Any]:
     return {"ok": True}
 
 
+def save_item_ebook_file(item_id: int, filename: str, raw_bytes: bytes) -> Dict[str, Any]:
+    """Attach an uploaded PDF/EPUB/ZIP file safely to a catalog item."""
+    if not raw_bytes:
+        return {"ok": False, "error": "Fichier vide."}
+    if len(raw_bytes) > 25 * 1024 * 1024:
+        return {"ok": False, "error": "Fichier trop volumineux (max 25 Mo)."}
+    ext = os.path.splitext(os.path.basename(filename or ""))[1].lower()
+    if ext not in (".pdf", ".epub", ".zip"):
+        return {"ok": False, "error": "Format non autorisé. Utilisez PDF, EPUB ou ZIP."}
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM catalog_items WHERE id = ?", (int(item_id),)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Article introuvable."}
+    safe_name = f"ebook_{int(item_id)}_{secrets.token_hex(4)}{ext}"
+    dest = os.path.join(_ebooks_dir(), safe_name)
+    with open(dest, "wb") as f:
+        f.write(raw_bytes)
+    delivery_ref = f"local:{safe_name}"
+    with db.get_conn() as conn:
+        conn.execute("UPDATE catalog_items SET delivery_url = ? WHERE id = ?", (delivery_ref, int(item_id)))
+    return {"ok": True, "filename": safe_name, "delivery_url": delivery_ref}
+
+
+def resolve_local_ebook_path(delivery_url: str) -> Optional[str]:
+    """Resolve a safe path inside EBOOKS_DIR for local:<filename> delivery URLs."""
+    val = (delivery_url or "").strip()
+    if not val.startswith("local:"):
+        return None
+    fname = os.path.basename(val[len("local:"):].strip())
+    if not fname:
+        return None
+    base_dir = _ebooks_dir()
+    full_path = os.path.abspath(os.path.join(base_dir, fname))
+    if os.path.commonpath([base_dir, full_path]) != base_dir or not os.path.isfile(full_path):
+        return None
+    return full_path
+
+
 def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
     ws_id = int(workspace_id or 1)
     ensure_default_catalog(ws_id)
@@ -597,9 +643,11 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
 
     dl_url = ""
     if dl_token:
-        dl_url = (item.get("delivery_url") or "").strip() or (
-            f"{pub_base}/catalogue/download/{dl_token}" if pub_base.startswith("http") else f"/catalogue/download/{dl_token}"
-        )
+        raw_dl = (item.get("delivery_url") or "").strip()
+        if raw_dl.startswith(("http://", "https://")):
+            dl_url = raw_dl
+        else:
+            dl_url = f"{pub_base}/catalogue/download/{dl_token}" if pub_base.startswith("http") else f"/catalogue/download/{dl_token}"
 
     # Best-effort internal WhatsApp + Direct Email delivery
     if order.get("customer_phone"):
@@ -642,6 +690,37 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
     return {"ok": True, "order_ref": order["order_ref"], "download_token": dl_token, "download_url": dl_url}
 
 
+def mark_order_delivered(order_id: int) -> Dict[str, Any]:
+    """Mark a paid catalog order (typically physical book) as delivered/picked up."""
+    now = _now()
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM catalog_orders WHERE id = ?", (int(order_id),)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Commande introuvable."}
+        order = dict(row)
+        conn.execute(
+            "UPDATE catalog_orders SET payment_status = 'delivered' WHERE id = ?",
+            (int(order_id),),
+        )
+        if order.get("contact_id"):
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
+                (order["contact_id"], f"📦 Livraison/Retrait effectué — {order['order_ref']} ({order['item_title']})", now),
+            )
+    if order.get("customer_phone"):
+        try:
+            if wa_client.is_bridge_alive():
+                msg = (
+                    f"📦 *COMMANDE LIVRÉE — {order['order_ref']}*\n"
+                    f"Merci {order['customer_name']} ! Votre commande *{order['item_title']}* a bien été remise.\n"
+                    f"Excellente lecture & réussite avec MSF GROUP ! 🚀"
+                )
+                wa_client.bridge_post("/send", {"phone": order["customer_phone"], "text": msg}, timeout=10.0)
+        except Exception:
+            pass
+    return {"ok": True, "order_ref": order["order_ref"], "status": "delivered"}
+
+
 def get_order_by_download_token(token: str) -> Optional[Dict[str, Any]]:
     tok = (token or "").strip()
     if not tok:
@@ -652,7 +731,7 @@ def get_order_by_download_token(token: str) -> Optional[Dict[str, Any]]:
             SELECT o.*, i.delivery_url, i.subtitle, i.description
             FROM catalog_orders o
             LEFT JOIN catalog_items i ON i.id = o.item_id
-            WHERE o.download_token = ? AND o.payment_status = 'paid'
+            WHERE o.download_token = ? AND o.payment_status IN ('paid', 'delivered')
             """,
             (tok,),
         ).fetchone()
@@ -1015,3 +1094,84 @@ def send_scorpion_followup(
         )
         conn.execute("UPDATE contacts SET last_contacted_at = ?, updated_at = ? WHERE id = ?", (now, now, int(contact_id)))
     return {"ok": True, "stage": st, "channel": ch, "contact_id": int(contact_id)}
+
+
+def checkin_voucher_by_code(code: str, workspace_id: int = 1, send_bonus_data: bool = True) -> Dict[str, Any]:
+    clean_code = re.sub(r"[^A-Z0-9_-]", "", (code or "").strip().upper())[:32]
+    if not clean_code:
+        return {"ok": False, "error": "Code bon privilège requis."}
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT id FROM privilege_vouchers WHERE UPPER(code) = ? AND COALESCE(workspace_id, 1) = ?",
+            (clean_code, int(workspace_id or 1)),
+        ).fetchone()
+    if not row:
+        return {"ok": False, "error": f"Bon « {clean_code} » introuvable."}
+    return checkin_voucher(int(row["id"]), send_bonus_data=send_bonus_data)
+
+
+def list_vouchers_for_print(
+    workspace_id: int = 1,
+    channel_tag: str = "",
+    limit: int = 18,
+    public_base_url: str = "",
+) -> List[Dict[str, Any]]:
+    ws_id = int(workspace_id or 1)
+    ws = db.get_workspace(ws_id)
+    base = (public_base_url or ws.get("public_base_url") or "").strip().rstrip("/")
+    clauses = ["COALESCE(workspace_id, 1) = ?"]
+    params: List[Any] = [ws_id]
+    if channel_tag:
+        clauses.append("UPPER(channel_tag) = ?")
+        params.append(channel_tag.strip().upper())
+    where = " AND ".join(clauses)
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM privilege_vouchers WHERE {where} ORDER BY id DESC LIMIT ?",
+            tuple(params + [max(1, min(60, int(limit or 18)))]),
+        ).fetchall()
+    out: List[Dict[str, Any]] = []
+    for r in rows:
+        v = dict(r)
+        rep = (v.get("rep_username") or "").strip()
+        qs = f"?rep={_url_quote(rep, safe='')}" if rep else ""
+        v["public_url"] = f"{base}/bon/{v['code']}{qs}" if base.startswith("http") else f"/bon/{v['code']}{qs}"
+        out.append(v)
+    return out
+
+
+def send_scorpion_followup_batch(
+    workspace_id: int = 1,
+    channel: str = "whatsapp",
+    max_count: int = 10,
+) -> Dict[str, Any]:
+    ch = channel if channel in ("whatsapp", "email") else "whatsapp"
+    dash = get_scorpion_dashboard(workspace_id=workspace_id)
+    queue = dash.get("followup_queue") or []
+    cap = max(1, min(30, int(max_count or 10)))
+    sent = 0
+    failed = 0
+    skipped = 0
+    errors: List[str] = []
+    for item in queue:
+        if sent >= cap:
+            break
+        has_target = bool(item.get("phone")) if ch == "whatsapp" else bool(
+            item.get("email") and "@" in item["email"] and not item["email"].endswith(".local")
+        )
+        if not has_target:
+            skipped += 1
+            continue
+        res = send_scorpion_followup(
+            contact_id=int(item["contact_id"]),
+            stage=item["stage"],
+            channel=ch,
+            workspace_id=workspace_id,
+        )
+        if res.get("ok"):
+            sent += 1
+        else:
+            failed += 1
+            if res.get("error"):
+                errors.append(res["error"])
+    return {"ok": True, "sent": sent, "failed": failed, "skipped": skipped, "errors": errors[:5]}

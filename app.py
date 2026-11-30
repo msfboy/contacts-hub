@@ -4655,17 +4655,42 @@ def public_catalog_download(token: str):
     order = catalog_hub.get_order_by_download_token(token)
     if not order:
         return "Lien de téléchargement invalide ou paiement non encore validé.", 404
-    if (order.get("delivery_url") or "").startswith(("http://", "https://")):
-        return redirect(order["delivery_url"])
+    durl = (order.get("delivery_url") or "").strip()
+    local_path = catalog_hub.resolve_local_ebook_path(durl)
+    if local_path:
+        return send_file(local_path, as_attachment=True, download_name=os.path.basename(local_path))
+    if durl.startswith(("http://", "https://")):
+        return redirect(durl)
     return (
         f"<!DOCTYPE html><html lang='fr'><head><meta charset='UTF-8'><title>Téléchargement E-Book</title></head>"
         f"<body style='font-family:Inter,sans-serif;background:#0b1220;color:#f8fafc;display:grid;place-items:center;min-height:100vh;padding:24px;'>"
         f"<div style='max-width:520px;background:#111827;border:1px solid #334155;border-radius:16px;padding:28px;'>"
         f"<h2 style='margin:0 0 8px;color:#fde047;'>📱 E-Book Débloqué — {html_lib.escape(order['item_title'])}</h2>"
         f"<p>Réf. commande : <strong>{html_lib.escape(order['order_ref'])}</strong> · Client : {html_lib.escape(order['customer_name'])}</p>"
-        f"<p style='color:#cbd5e1;font-size:14px;'>Votre paiement est confirmé. Pour obtenir le fichier PDF directement sur WhatsApp ou y joindre un lien Drive, ajoutez l'URL du PDF sur la fiche produit dans le Back-Office.</p>"
+        f"<p style='color:#cbd5e1;font-size:14px;'>Votre paiement est confirmé. Pour obtenir le fichier PDF directement sur WhatsApp ou y joindre un lien Drive, téléversez le PDF sur la fiche produit dans le Back-Office.</p>"
         f"</div></body></html>"
     )
+
+
+@app.route("/api/catalog/items/<int:item_id>/upload-pdf", methods=["POST"])
+def api_catalog_upload_pdf(item_id: int):
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"ok": False, "error": "Fichier PDF/EPUB manquant."}), 400
+    res = catalog_hub.save_item_ebook_file(item_id, f.filename or "ebook.pdf", f.read())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("catalog_ebook_uploaded", f"E-Book attaché item={item_id} ({res['filename']})")
+    return jsonify(res)
+
+
+@app.route("/api/catalog/orders/<int:oid>/mark-delivered", methods=["POST"])
+def api_catalog_mark_delivered(oid: int):
+    res = catalog_hub.mark_order_delivered(oid)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("catalog_order_delivered", f"Commande livrée {res.get('order_ref')}")
+    return jsonify(res)
 
 
 @app.route("/api/catalog/items", methods=["GET", "POST"])
@@ -4783,6 +4808,48 @@ def api_scorpion_followup_send():
     if not res.get("ok"):
         return jsonify(res), 400
     return jsonify(res)
+
+
+@app.route("/api/scorpion/vouchers/checkin-by-code", methods=["POST"])
+def api_scorpion_voucher_checkin_by_code():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.checkin_voucher_by_code(
+        code=data.get("code") or "",
+        workspace_id=ws_id,
+        send_bonus_data=bool(data.get("send_bonus_data", True)),
+    )
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("scorpion_checkin_code", f"Check-in code={data.get('code')}")
+    return jsonify(res)
+
+
+@app.route("/api/scorpion/followup/batch", methods=["POST"])
+def api_scorpion_followup_batch():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.send_scorpion_followup_batch(
+        workspace_id=ws_id,
+        channel=(data.get("channel") or "whatsapp").strip().lower(),
+        max_count=int(data.get("max_count") or 10),
+    )
+    _log_audit("scorpion_followup_batch", f"Lot relance 1-3-7 envoyés={res.get('sent')}")
+    return jsonify(res)
+
+
+@app.route("/scorpion/vouchers/print", methods=["GET"])
+def admin_scorpion_vouchers_print():
+    ws_id = _active_ws_id()
+    ws = db.get_workspace(ws_id)
+    ch = (request.args.get("channel") or "").strip().upper()
+    vouchers = catalog_hub.list_vouchers_for_print(
+        workspace_id=ws_id,
+        channel_tag=ch,
+        limit=18,
+        public_base_url=_public_base_url(ws_id),
+    )
+    return render_template("vouchers_print.html", workspace=ws, vouchers=vouchers, channel_filter=ch)
 
 
 if __name__ == "__main__":

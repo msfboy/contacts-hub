@@ -5628,12 +5628,18 @@ async function loadSalesLeaderboard() {
         if (!isPool) {
           btns.push(`<button type="button" class="btn btn-primary btn-xs rep-send-wa-btn" data-user="${esc(r.username)}" data-phone="${esc(r.phone || "")}" title="Envoyer son kit de liens via WhatsApp Interne (automatique)">📲 Envoyer WA</button>`);
           btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-send-email-btn" data-user="${esc(r.username)}" data-email="${esc(r.email || "")}" title="Envoyer son kit de liens par Email">✉️ Envoyer Mail</button>`);
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-send-both-btn" data-user="${esc(r.username)}" data-phone="${esc(r.phone || "")}" data-email="${esc(r.email || "")}" title="Envoyer par WhatsApp interne ET Email">🚀 WA+Mail</button>`);
+          btns.push(`<button type="button" class="btn btn-ghost btn-xs rep-edit-contact-btn" data-user="${esc(r.username)}" data-phone="${esc(r.phone || "")}" data-email="${esc(r.email || "")}" title="Modifier téléphone & email">✏️ Coords</button>`);
         }
         const vipPaid = Number(r.vip_tickets_paid || 0);
         const vipTot = Number(r.vip_tickets_total || 0);
-        const vipHtml = vipTot > 0
-          ? `<span class="badge ${vipPaid > 0 ? "badge-st-client" : "badge-st-followup"}">${vipPaid} payé / ${vipTot}</span>`
-          : `<span class="subtitle">0</span>`;
+        const ordPaid = Number(r.orders_paid || 0);
+        const ordTot = Number(r.orders_total || 0);
+        const vipHtml =
+          `<div style="display:flex;gap:4px;flex-wrap:wrap;">` +
+          (vipTot > 0 ? `<span class="badge ${vipPaid > 0 ? "badge-st-client" : "badge-st-followup"}">🎟️ ${vipPaid}/${vipTot}</span>` : `<span class="subtitle">🎟️ 0</span>`) +
+          (ordTot > 0 ? `<span class="badge ${ordPaid > 0 ? "badge-st-client" : "badge-st-followup"}">🛍️ ${ordPaid}/${ordTot}</span>` : "") +
+          `</div>`;
         const commHtml = isPool
           ? '<span class="subtitle">—</span>'
           : `<strong>${Math.round(r.commission_earned || 0).toLocaleString("fr-FR")} ${cur}</strong> <span class="subtitle" style="font-size:11px;">(${commPct}%)</span>`;
@@ -5695,6 +5701,45 @@ async function loadSalesLeaderboard() {
             body: JSON.stringify({ channel: "email", email }),
           });
           toast(`Kit envoyé par Email à ${email} !`, "success");
+          loadSalesLeaderboard();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    });
+    tbody.querySelectorAll(".rep-send-both-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        let phone = (btn.dataset.phone || "").trim();
+        let email = (btn.dataset.email || "").trim();
+        if (!phone) phone = (window.prompt(`Numéro WhatsApp de ${btn.dataset.user} :`) || "").trim();
+        if (!email) email = (window.prompt(`Adresse Email de ${btn.dataset.user} :`) || "").trim();
+        if (!phone || !email) return;
+        try {
+          await api(`/api/crm/team/${encodeURIComponent(btn.dataset.user)}/send-kit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ channel: "both", phone, email }),
+          });
+          toast(`Kit envoyé sur WhatsApp interne ET Email à ${btn.dataset.user} !`, "success");
+          loadSalesLeaderboard();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    });
+    tbody.querySelectorAll(".rep-edit-contact-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const phone = window.prompt(`Numéro WhatsApp de ${btn.dataset.user} :`, btn.dataset.phone || "");
+        if (phone === null) return;
+        const email = window.prompt(`Email de ${btn.dataset.user} :`, btn.dataset.email || "");
+        if (email === null) return;
+        try {
+          await api(`/api/crm/team/${encodeURIComponent(btn.dataset.user)}/contact`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ phone: phone.trim(), email: email.trim() }),
+          });
+          toast(`Coordonnées de ${btn.dataset.user} enregistrées !`, "success");
           loadSalesLeaderboard();
         } catch (e) {
           toast(e.message, "error");
@@ -6254,16 +6299,53 @@ $("remindJ1VipBtn")?.addEventListener("click", async () => {
 
 // ---------------- DIRECT 1-TO-1 EMAIL MODAL ----------------
 
-function openDirectEmailModal({ email = "", name = "", contactId = "" } = {}) {
+const DIRECT_EMAIL_TEMPLATES = {
+  masterclass: {
+    subject: "Invitation VIP : Masterclass Pratique Anglais & IA ce Samedi 8h30 — MSF GROUP",
+    body: "Bonjour {prenom},\n\nNous avons le plaisir de vous inviter à notre prochaine Masterclass Pratique (Anglais + IA appliquée) ce samedi de 8h30 à 11h00 à Avédji Limousine (100m Carrefour Léo 2000, face Opéra).\n\n🎁 Avantages sur place : Session pratique en direct + accès Wi-Fi Haut Débit offert.\n\nConfirmez simplement par réponse à cet email ou via notre page RDV.\nÀ samedi !",
+  },
+  ebook: {
+    subject: "Nos Livres Électroniques (E-Books PDF) & Manuels Officiels — MSF GROUP",
+    body: "Bonjour {prenom},\n\nDécouvrez notre librairie officielle (E-Books PDF livrés instantanément et Livres Imprimés) ainsi que nos 3 pôles de formation (Langues, Informatique & IA, Automatisation PME).\n\nCommandez directement en ligne et recevez votre accès immédiatement après validation.\n\nL'équipe MSF GROUP",
+  },
+  b2b_audit: {
+    subject: "Mini-Audit Gratuit (30 min) : Automatisation & Anglais des Affaires pour votre équipe",
+    body: "Bonjour {prenom},\n\nNous accompagnons les PME et institutions de Lomé pour éliminer les tâches répétitives (Excel, reporting, WhatsApp/CRM) et former leurs cadres en Anglais professionnel.\n\nSouhaitez-vous réserver un Mini-Audit gratuit de 30 minutes dans vos locaux ou à Avédji Limousine cette semaine ?",
+  },
+  followup_j7: {
+    subject: "Dernier rappel (48h) : Votre Bon Privilège de 15 000 FCFA — MSF GROUP",
+    body: "Bonjour {prenom},\n\nPetit rappel : votre Bon Privilège de 15 000 FCFA arrive à expiration dans 48 heures.\n\nSouhaitez-vous passer 15 minutes au centre d'Avédji Limousine cette semaine pour votre bilan gratuit et activer votre bon, ou devons-nous libérer votre place ?",
+  },
+};
+
+async function openDirectEmailModal({ email = "", name = "", contactId = "" } = {}) {
   const modal = $("directEmailModal");
   if (!modal) return;
   if ($("deToEmail")) $("deToEmail").value = email || "";
   if ($("deContactId")) $("deContactId").value = contactId || "";
+  if ($("deTemplateSelect")) $("deTemplateSelect").value = "";
   if ($("deSubject") && !$("deSubject").value) {
     $("deSubject").value = name ? `Bonjour ${name.split(" ")[0]} — MSF GROUP` : "";
   }
   modal.classList.remove("hidden");
+  const hint = $("deSmtpHint");
+  if (hint) {
+    try {
+      const h = await api("/api/admin/integrations-health");
+      const smtp = (h.items || []).find((x) => x.key === "smtp");
+      hint.innerHTML = smtp?.ok
+        ? `<span style="color:#16a34a;">✅ ${esc(smtp.detail)}</span>`
+        : `<span style="color:#dc2626;">⚠️ Aucun SMTP actif — configurez votre expéditeur dans Emailing → Délivrabilité &amp; Multi-SMTP.</span>`;
+    } catch (_) {}
+  }
 }
+
+$("deTemplateSelect")?.addEventListener("change", () => {
+  const tpl = DIRECT_EMAIL_TEMPLATES[$("deTemplateSelect").value];
+  if (!tpl) return;
+  if ($("deSubject")) $("deSubject").value = tpl.subject;
+  if ($("deBody")) $("deBody").value = tpl.body;
+});
 
 $("openQuickDirectEmailBtn")?.addEventListener("click", () => openDirectEmailModal());
 $("closeDirectEmailBtn")?.addEventListener("click", () => $("directEmailModal")?.classList.add("hidden"));
@@ -6294,6 +6376,31 @@ $("deSendBtn")?.addEventListener("click", async () => {
 
 // ---------------- CATALOGUE (3 PÔLES + LIVRES E-BOOK & PHYSIQUES) ----------------
 
+let _pendingPdfItemId = null;
+
+$("catPdfFileInput")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file || !_pendingPdfItemId) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch(`/api/catalog/items/${_pendingPdfItemId}/upload-pdf`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": state.csrfToken || "" },
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Erreur téléversement PDF.");
+    toast(`Fichier E-Book attaché (${data.filename}) !`, "success");
+    loadCatalogAdmin();
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    _pendingPdfItemId = null;
+  }
+});
+
 async function loadCatalogAdmin() {
   const itemsTbody = $("catItemsTbody");
   const ordersTbody = $("catOrdersTbody");
@@ -6307,17 +6414,56 @@ async function loadCatalogAdmin() {
             const fmtBadge = it.item_format === "ebook"
               ? '<span class="badge badge-st-contacted">📱 E-Book PDF</span>'
               : (it.item_format === "physical_book" ? '<span class="badge badge-st-followup">📖 Livre Physique</span>' : `<span class="badge badge-st-client">${esc(it.pole_label)}</span>`);
+            const pdfStatus = it.delivery_url
+              ? `<span class="badge badge-st-client" style="font-size:10.5px;">📎 Fichier/Lien prêt</span>`
+              : (it.item_format === "ebook" ? `<span class="badge badge-st-followup" style="font-size:10.5px;">⚠️ PDF manquant</span>` : "");
             return `
               <tr>
-                <td><strong>${esc(it.title)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(it.subtitle || "")}</div></td>
+                <td>
+                  <strong>${esc(it.title)}</strong> ${pdfStatus}
+                  <div class="subtitle" style="font-size:11.5px;">${esc(it.subtitle || "")}</div>
+                </td>
                 <td>${fmtBadge}</td>
                 <td><strong>${Math.round(it.price || 0).toLocaleString("fr-FR")} ${esc(it.currency)}</strong></td>
                 <td>${it.stock < 0 ? "Illimité" : it.stock}</td>
-                <td><button type="button" class="btn btn-danger btn-xs cat-del-btn" data-id="${it.id}">🗑</button></td>
+                <td>
+                  <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-secondary btn-xs cat-edit-btn" data-id="${it.id}" data-price="${it.price}" data-stock="${it.stock}" data-url="${esc(it.delivery_url || "")}" title="Modifier prix / stock / lien">✏️</button>
+                    ${it.item_format === "ebook" ? `<button type="button" class="btn btn-primary btn-xs cat-upload-pdf-btn" data-id="${it.id}" title="Téléverser le PDF E-Book">📤 PDF</button>` : ""}
+                    <button type="button" class="btn btn-danger btn-xs cat-del-btn" data-id="${it.id}">🗑</button>
+                  </div>
+                </td>
               </tr>
             `;
           }).join("")
         : '<tr><td colspan="5" class="empty-cell">Aucun article.</td></tr>';
+      itemsTbody.querySelectorAll(".cat-upload-pdf-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          _pendingPdfItemId = Number(btn.dataset.id);
+          $("catPdfFileInput")?.click();
+        });
+      });
+      itemsTbody.querySelectorAll(".cat-edit-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const p = window.prompt("Nouveau prix (FCFA) :", btn.dataset.price);
+          if (p === null) return;
+          const st = window.prompt("Stock (-1 pour illimité) :", btn.dataset.stock);
+          if (st === null) return;
+          const url = window.prompt("Lien PDF / Drive (ou laisser local:...) :", btn.dataset.url || "");
+          if (url === null) return;
+          try {
+            await api(`/api/catalog/items/${btn.dataset.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ price: Number(p || 0), stock: Number(st || -1), delivery_url: url.trim() }),
+            });
+            toast("Article mis à jour !", "success");
+            loadCatalogAdmin();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
       itemsTbody.querySelectorAll(".cat-del-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
           if (!confirm("Supprimer cet article du catalogue ?")) return;
@@ -6329,17 +6475,31 @@ async function loadCatalogAdmin() {
     if (ordersTbody) {
       const orders = co.orders || [];
       ordersTbody.innerHTML = orders.length
-        ? orders.map((o) => `
-            <tr>
-              <td><code>${esc(o.order_ref)}</code></td>
-              <td><strong>${esc(o.customer_name)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(o.customer_phone)}${o.delivery_address ? ` · ${esc(o.delivery_address)}` : ""}</div></td>
-              <td>${esc(o.item_title)} ×${o.quantity}</td>
-              <td><strong>${Math.round(o.total_amount || 0).toLocaleString("fr-FR")} FCFA</strong></td>
-              <td>${o.rep_username ? `<code>?rep=${esc(o.rep_username)}</code>` : "—"}</td>
-              <td><span class="badge ${o.payment_status === "paid" ? "badge-st-client" : "badge-st-followup"}">${o.payment_status === "paid" ? "✅ Payé" : "⏳ En attente"}</span></td>
-              <td>${o.payment_status !== "paid" ? `<button type="button" class="btn btn-primary btn-xs cat-pay-btn" data-id="${o.id}">✅ Confirmer &amp; Livrer</button>` : (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 Lien PDF</a>` : "✅ Livré")}</td>
-            </tr>
-          `).join("")
+        ? orders.map((o) => {
+            const stBadge = o.payment_status === "delivered"
+              ? '<span class="badge badge-st-client">📦 Livré</span>'
+              : (o.payment_status === "paid" ? '<span class="badge badge-st-client">✅ Payé</span>' : '<span class="badge badge-st-followup">⏳ En attente</span>');
+            let actHtml = "✅ Terminé";
+            if (o.payment_status === "pending") {
+              actHtml = `<button type="button" class="btn btn-primary btn-xs cat-pay-btn" data-id="${o.id}">✅ Confirmer &amp; Livrer</button>`;
+            } else if (o.payment_status === "paid") {
+              actHtml = (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a> ` : "")
+                + `<button type="button" class="btn btn-primary btn-xs cat-deliver-btn" data-id="${o.id}">📦 Marquer Livré</button>`;
+            } else if (o.download_token) {
+              actHtml = `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a>`;
+            }
+            return `
+              <tr>
+                <td><code>${esc(o.order_ref)}</code></td>
+                <td><strong>${esc(o.customer_name)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(o.customer_phone)}${o.delivery_address ? ` · ${esc(o.delivery_address)}` : ""}</div></td>
+                <td>${esc(o.item_title)} ×${o.quantity}</td>
+                <td><strong>${Math.round(o.total_amount || 0).toLocaleString("fr-FR")} FCFA</strong></td>
+                <td>${o.rep_username ? `<code>?rep=${esc(o.rep_username)}</code>` : "—"}</td>
+                <td>${stBadge}</td>
+                <td>${actHtml}</td>
+              </tr>
+            `;
+          }).join("")
         : '<tr><td colspan="7" class="empty-cell">Aucune commande catalogue pour le moment.</td></tr>';
       ordersTbody.querySelectorAll(".cat-pay-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -6352,6 +6512,17 @@ async function loadCatalogAdmin() {
             toast("Commande validée, reçu créé et livraison débloquée !", "success");
             loadCatalogAdmin();
             loadSalesLeaderboard();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+      ordersTbody.querySelectorAll(".cat-deliver-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api(`/api/catalog/orders/${btn.dataset.id}/mark-delivered`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            toast("Commande marquée livrée + client notifié !", "success");
+            loadCatalogAdmin();
           } catch (e) {
             toast(e.message, "error");
           }
@@ -6396,9 +6567,10 @@ $("addCatItemBtn")?.addEventListener("click", async () => {
 // ---------------- PLAN COMMERCIAL SCORPION 90J (15 000 F & 1-3-7) ----------------
 
 async function loadScorpionDashboard() {
+  const chTbody = $("scChannelsTbody");
   const vTbody = $("scVouchersTbody");
   const fTbody = $("scFollowupTbody");
-  if (!vTbody && !fTbody) return;
+  if (!chTbody && !vTbody && !fTbody) return;
   try {
     const data = await api("/api/scorpion/dashboard");
     const k = data.kpis || {};
@@ -6407,6 +6579,28 @@ async function loadScorpionDashboard() {
     if ($("scKpiCheckins")) $("scKpiCheckins").textContent = k.vouchers_checked ?? 0;
     if ($("scKpiClients")) $("scKpiClients").textContent = k.clients_week ?? 0;
     if ($("scKpiRdv")) $("scKpiRdv").textContent = k.rdv_week ?? 0;
+
+    if (chTbody) {
+      const chs = data.channels || [];
+      chTbody.innerHTML = chs.length
+        ? chs.map((c) => {
+            const tot = Number(c.total || 0);
+            const chk = Number(c.checked_in || 0);
+            const pct = tot > 0 ? Math.round((chk / tot) * 100) : 0;
+            const zedPrime = String(c.channel_tag || "").startsWith("ZED") ? `${(chk * 2500).toLocaleString("fr-FR")} F` : "—";
+            return `
+              <tr>
+                <td><span class="badge badge-tag">${esc(c.channel_tag)}</span></td>
+                <td>${tot}</td>
+                <td>${c.claimed || 0}</td>
+                <td><strong style="color:#15803d;">${chk}</strong></td>
+                <td>${pct}%</td>
+                <td>${zedPrime}</td>
+              </tr>
+            `;
+          }).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucune statistique de canal pour le moment.</td></tr>';
+    }
 
     if (vTbody) {
       const vs = data.vouchers || [];
@@ -6417,17 +6611,16 @@ async function loadScorpionDashboard() {
               <td><span class="badge badge-tag">${esc(v.channel_tag)}</span></td>
               <td>${v.rep_username ? `<code>?rep=${esc(v.rep_username)}</code>` : "—"}</td>
               <td>${v.holder_name ? `<strong>${esc(v.holder_name)}</strong> <span class="subtitle">(${esc(v.holder_phone)})</span>` : '<span class="subtitle">Disponible</span>'}</td>
-              <td>${esc(v.expires_at || "—")}</td>
-              <td>${v.status === "checked_in" ? '<span class="badge badge-st-client">✅ Présent + Data 500F</span>' : (v.status === "claimed" ? '<span class="badge badge-st-followup">📲 Scanné</span>' : '<span class="subtitle">Émis</span>')}</td>
+              <td>${v.status === "checked_in" ? '<span class="badge badge-st-client">✅ +500F Data</span>' : (v.status === "claimed" ? '<span class="badge badge-st-followup">📲 Scanné</span>' : '<span class="subtitle">Émis</span>')}</td>
               <td>
                 <div style="display:flex;gap:5px;flex-wrap:wrap;">
                   <button type="button" class="btn btn-secondary btn-xs sc-copy-voucher-btn" data-url="${esc(v.public_url)}">📋 Lien</button>
-                  ${v.status !== "checked_in" ? `<button type="button" class="btn btn-primary btn-xs sc-checkin-btn" data-id="${v.id}">✅ Check-In + 500F Data</button>` : ""}
+                  ${v.status !== "checked_in" ? `<button type="button" class="btn btn-primary btn-xs sc-checkin-btn" data-id="${v.id}">✅ Check-In</button>` : ""}
                 </div>
               </td>
             </tr>
           `).join("")
-        : '<tr><td colspan="7" class="empty-cell">Aucun ticket privilège généré pour le moment.</td></tr>';
+        : '<tr><td colspan="6" class="empty-cell">Aucun ticket privilège généré pour le moment.</td></tr>';
       vTbody.querySelectorAll(".sc-copy-voucher-btn").forEach((b) => {
         b.addEventListener("click", () => copyRepLinkText(b.dataset.url, "Bon 15 000 FCFA"));
       });
@@ -6491,7 +6684,45 @@ $("genVoucherBtn")?.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ channel_tag, count, rep_username }),
     });
+    if ($("printVouchersBtn")) {
+      $("printVouchersBtn").href = `/scorpion/vouchers/print?channel=${encodeURIComponent(channel_tag)}`;
+    }
     toast(`${res.count} bon(s) privilège 15 000 FCFA (${channel_tag}) généré(s) !`, "success");
+    loadScorpionDashboard();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("scQuickCheckinBtn")?.addEventListener("click", async () => {
+  const code = ($("scQuickCodeInput")?.value || "").trim();
+  if (!code) {
+    toast("Saisissez le code du Bon 15 000 FCFA (ex: ZED-01-A1B2).", "error");
+    return;
+  }
+  try {
+    const res = await api("/api/scorpion/vouchers/checkin-by-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, send_bonus_data: true }),
+    });
+    if ($("scQuickCodeInput")) $("scQuickCodeInput").value = "";
+    toast(`Check-in ${res.voucher?.code} validé + Pass Wi-Fi/Data débloqué !`, "success");
+    loadScorpionDashboard();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("scBatchFollowupBtn")?.addEventListener("click", async () => {
+  if (!confirm("Lancer l'envoi groupé (max 10 prospects) de la file Scorpion 1-3-7 via WhatsApp interne ?")) return;
+  try {
+    const res = await api("/api/scorpion/followup/batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel: "whatsapp", max_count: 10 }),
+    });
+    toast(`Relance lot terminée : ${res.sent || 0} envoyé(s), ${res.failed || 0} échec(s), ${res.skipped || 0} ignoré(s).`, res.failed ? "error" : "success");
     loadScorpionDashboard();
   } catch (e) {
     toast(e.message, "error");

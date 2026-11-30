@@ -962,6 +962,117 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_sc_dash.status_code, 200)
         self.assertGreaterEqual(r_sc_dash.get_json()["kpis"]["vouchers_checked"], 1)
 
+    # --- 21. E-Book PDF Upload/Download, Physical Delivery, Scorpion Print/Batch & Team Edit ---
+    def test_21_hardening_ebooks_delivery_scorpion_print_and_batch(self):
+        import io
+        from unittest.mock import patch
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # 1. Real E-Book PDF upload & attachment download
+        r_items = self.client.get("/api/catalog/items")
+        items = r_items.get_json()["items"]
+        ebook = next(it for it in items if it["item_format"] == "ebook")
+        phys_book = next(it for it in items if it["item_format"] == "physical_book")
+
+        pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF"
+        r_up = self.client.post(
+            f"/api/catalog/items/{ebook['id']}/upload-pdf",
+            headers=hdrs,
+            data={"file": (io.BytesIO(pdf_bytes), "guide_msf.pdf")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_up.status_code, 200)
+        self.assertTrue(r_up.get_json()["delivery_url"].startswith("local:"))
+
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("campaigns._smtp_transmit"):
+            r_ord_pdf = self.client.post(
+                "/api/catalog/order",
+                json={
+                    "item_id": ebook["id"],
+                    "customer_name": "Ebook PDF Client",
+                    "customer_phone": "+22894600001",
+                    "customer_email": "pdf.buyer@example.com",
+                    "quantity": 1,
+                },
+            )
+            self.assertEqual(r_ord_pdf.status_code, 201)
+            r_pay_pdf = self.client.post(
+                f"/api/catalog/orders/{r_ord_pdf.get_json()['id']}/confirm-payment",
+                headers=hdrs,
+                json={},
+            )
+            self.assertEqual(r_pay_pdf.status_code, 200)
+            dl_tok = r_pay_pdf.get_json()["download_token"]
+            dl_url = r_pay_pdf.get_json()["download_url"]
+            self.assertNotIn("local:", dl_url)
+
+            r_dl = self.client.get(f"/catalogue/download/{dl_tok}")
+            self.assertEqual(r_dl.status_code, 200)
+            self.assertIn(b"%PDF-1.4", r_dl.data)
+            r_dl.close()
+
+            # 2. Physical book order -> confirm payment -> mark delivered
+            r_ord_phys = self.client.post(
+                "/api/catalog/order",
+                json={
+                    "item_id": phys_book["id"],
+                    "customer_name": "Livre Papier Client",
+                    "customer_phone": "+22894600002",
+                    "delivery_address": "Avédji Léo 2000",
+                    "quantity": 2,
+                },
+            )
+            self.assertEqual(r_ord_phys.status_code, 201)
+            phys_oid = r_ord_phys.get_json()["id"]
+            self.assertEqual(
+                self.client.post(f"/api/catalog/orders/{phys_oid}/confirm-payment", headers=hdrs, json={}).status_code,
+                200,
+            )
+            r_deliv = self.client.post(f"/api/catalog/orders/{phys_oid}/mark-delivered", headers=hdrs, json={})
+            self.assertEqual(r_deliv.status_code, 200)
+            self.assertEqual(r_deliv.get_json()["status"], "delivered")
+
+        # 3. Scorpion Print A4, Check-In by code & Batch 1-3-7
+        r_gen = self.client.post(
+            "/api/scorpion/vouchers/generate",
+            headers=hdrs,
+            json={"channel_tag": "ECOLE", "count": 2, "rep_username": "afi_scorp"},
+        )
+        self.assertEqual(r_gen.status_code, 201)
+        code = r_gen.get_json()["created"][0]["code"]
+
+        r_print = self.client.get("/scorpion/vouchers/print?channel=ECOLE")
+        self.assertEqual(r_print.status_code, 200)
+        self.assertIn(code, r_print.get_data(as_text=True))
+
+        r_chk_code = self.client.post(
+            "/api/scorpion/vouchers/checkin-by-code",
+            headers=hdrs,
+            json={"code": code, "send_bonus_data": True},
+        )
+        self.assertEqual(r_chk_code.status_code, 200)
+        self.assertEqual(r_chk_code.get_json()["voucher"]["status"], "checked_in")
+
+        with patch("wa_client.bridge_post", return_value={"ok": True}):
+            r_batch = self.client.post(
+                "/api/scorpion/followup/batch",
+                headers=hdrs,
+                json={"channel": "whatsapp", "max_count": 3},
+            )
+            self.assertEqual(r_batch.status_code, 200)
+            self.assertGreaterEqual(r_batch.get_json()["sent"], 1)
+
+        # 4. Update collaborator contact info
+        r_upd = self.client.post(
+            "/api/crm/team/afi_scorp/contact",
+            headers=hdrs,
+            json={"phone": "+22890123400", "email": "afi.updated@msf.tg"},
+        )
+        self.assertEqual(r_upd.status_code, 200)
+        self.assertEqual(r_upd.get_json()["email"], "afi.updated@msf.tg")
+
 
 if __name__ == "__main__":
     unittest.main()

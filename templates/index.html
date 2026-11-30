@@ -1371,6 +1371,7 @@
             </div>
             <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
               <button type="button" class="btn btn-primary btn-sm" id="addCatItemBtn">➕ Ajouter au Catalogue</button>
+              <input type="file" id="catPdfFileInput" accept=".pdf,.epub,.zip" class="hidden" />
             </div>
             <div class="table-wrap" style="max-height:280px;overflow:auto;">
               <table class="data-table">
@@ -1403,6 +1404,7 @@
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <a class="btn btn-primary btn-sm" href="/bon/VIP15K" target="_blank" rel="noopener noreferrer">🎫 Page Bon 15 000 F</a>
+                <a class="btn btn-secondary btn-sm" id="printVouchersBtn" href="/scorpion/vouchers/print" target="_blank" rel="noopener noreferrer">🖨️ Imprimer Planche QR (A4)</a>
                 <button type="button" class="btn btn-secondary btn-sm" id="refreshScorpionBtn">↻ Actualiser</button>
               </div>
             </div>
@@ -1427,27 +1429,57 @@
               <input type="number" id="scVoucherCount" class="input input-sm" min="1" max="50" value="5" style="width:80px;" title="Nombre de bons à générer" />
               <select id="scVoucherRep" class="select select-sm" style="width:190px;"><option value="">Sans commercial dédié</option></select>
               <button type="button" class="btn btn-primary btn-sm" id="genVoucherBtn">🎫 Générer Tickets 15 000 F</button>
+              <div style="margin-left:auto;display:flex;gap:6px;align-items:center;">
+                <input type="text" id="scQuickCodeInput" class="input input-sm" placeholder="Code Bon à valider (ex: ZED-01-A1B2)" style="width:210px;" />
+                <button type="button" class="btn btn-secondary btn-sm" id="scQuickCheckinBtn">✅ Check-In Centre</button>
+              </div>
             </div>
 
-            <div class="table-wrap" style="max-height:220px;overflow:auto;margin-bottom:14px;">
-              <table class="data-table">
-                <thead><tr><th>Code Bon</th><th>Canal Terrain</th><th>Commercial</th><th>Détenteur (WhatsApp)</th><th>Expiration</th><th>Check-In Centre</th><th>Action</th></tr></thead>
-                <tbody id="scVouchersTbody"><tr><td colspan="7" class="empty-cell">Générez vos premiers tickets traçables 15 000 FCFA…</td></tr></tbody>
-              </table>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:12px;margin-bottom:14px;">
+              <div class="table-wrap" style="max-height:220px;overflow:auto;">
+                <table class="data-table">
+                  <thead><tr><th>Canal Terrain (ROI)</th><th>Émis</th><th>Scannés</th><th>Check-In</th><th>Taux Venue</th><th>Prime Est.</th></tr></thead>
+                  <tbody id="scChannelsTbody"><tr><td colspan="6" class="empty-cell">Aucune donnée canal.</td></tr></tbody>
+                </table>
+              </div>
+              <div class="table-wrap" style="max-height:220px;overflow:auto;">
+                <table class="data-table">
+                  <thead><tr><th>Code Bon</th><th>Canal</th><th>Rep</th><th>Détenteur</th><th>Check-In</th><th>Action</th></tr></thead>
+                  <tbody id="scVouchersTbody"><tr><td colspan="6" class="empty-cell">Générez vos premiers tickets traçables 15 000 FCFA…</td></tr></tbody>
+                </table>
+              </div>
             </div>
           </div>
 
-          <div class="card card-accent-primary" style="padding:18px;">
+          <div class="card card-accent-primary" style="padding:18px;margin-bottom:16px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
               <div>
                 <h3 style="margin:0;">⚡ File Protocole de Relance Scientifique « 1 – 3 – 7 »</h3>
                 <div class="subtitle" style="margin-top:2px;">Envoyez les scripts J+1, J+3 (Preuve Sociale) et J+7 (Expiration 48h) en 1 clic via WhatsApp interne ou Email direct.</div>
               </div>
+              <button type="button" class="btn btn-primary btn-sm" id="scBatchFollowupBtn">🚀 Relancer Lot WA (max 10)</button>
             </div>
             <div class="table-wrap" style="max-height:300px;overflow:auto;">
               <table class="data-table">
                 <thead><tr><th>Prospect</th><th>Étape 1-3-7</th><th>Script suggéré</th><th>Envoi Interne (1-clic)</th></tr></thead>
                 <tbody id="scFollowupTbody"><tr><td colspan="4" class="empty-cell">Chargement de la file de relance 1-3-7…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="padding:16px;">
+            <h3 style="margin:0 0 8px;">🗓️ Semaine-Type Opérationnelle Scorpion (Discipline Terrain — Slide 9)</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Jour</th><th>Priorités Exécution (60% Moteurs Cash · 25% Local · 15% Digital)</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>Lundi</strong></td><td>Relances CRM 1-3-7 + Prise de RDV téléphonique Écoles &amp; PME/Microfinances + Revue KPI Direction.</td></tr>
+                  <tr><td><strong>Mardi</strong></td><td>Visite physique 2 Écoles (Club IA/Anglais) + 1 PME/Microfinance (Mini-Audit Pôle 3 gratuit).</td></tr>
+                  <tr><td><strong>Mercredi</strong></td><td>Prospection en binôme (devant banques &amp; carrefours 11h30–13h / 15h30–17h) + Suivi Zémidjans (ZED).</td></tr>
+                  <tr><td><strong>Jeudi</strong></td><td>Accueil d'1 Association au centre (10 min pitch MSF) + Tournage 2 vidéos démo TikTok/FB/Reels.</td></tr>
+                  <tr><td><strong>Vendredi</strong></td><td>Confirmation par appel des inscrits Masterclass + Accueil actif devant le centre (Léo 2000 face Opéra).</td></tr>
+                  <tr><td><strong>Sam. &amp; Dim.</strong></td><td>Samedi 8h30–11h : <strong>Masterclass Conversion &amp; Closing</strong> · Dimanche 10h–12h : Sorties d'Églises ciblées.</td></tr>
+                </tbody>
               </table>
             </div>
           </div>
@@ -1745,7 +1777,7 @@ Virement</textarea></label>
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
-                  <tr><th>Rang</th><th>Collaborateur</th><th>Leads</th><th>Billets VIP</th><th>Clients</th><th>Conv.</th><th>CA encaissé</th><th>Commission</th><th>Liens Personnalisés</th></tr>
+                  <tr><th>Rang</th><th>Collaborateur</th><th>Leads</th><th>Billets VIP &amp; Ventes</th><th>Clients</th><th>Conv.</th><th>CA encaissé</th><th>Commission</th><th>Liens Personnalisés &amp; Envoi Interne</th></tr>
                 </thead>
                 <tbody id="leaderboardTbody">
                   <tr><td colspan="9" class="empty-cell">Chargement du classement…</td></tr>
@@ -2754,7 +2786,17 @@ Virement</textarea></label>
       </div>
       <div class="modal-body">
         <input type="hidden" id="deContactId" />
+        <div id="deSmtpHint" class="subtitle" style="font-size:11.5px;margin-bottom:8px;"></div>
         <div class="form-grid">
+          <label class="field full"><span>Modèle rapide MSF GROUP (optionnel)</span>
+            <select id="deTemplateSelect" class="select">
+              <option value="">— Rédaction libre —</option>
+              <option value="masterclass">🎟️ Invitation Masterclass Samedi (8h30)</option>
+              <option value="ebook">📱 Offre Librairie (E-Books &amp; Livres Physiques)</option>
+              <option value="b2b_audit">⚙️ Proposition Mini-Audit Gratuit PME (Pôle 3)</option>
+              <option value="followup_j7">⏳ Rappel Expiration Bon 15 000 FCFA (48h)</option>
+            </select>
+          </label>
           <label class="field full"><span>Destinataire (Email) *</span><input type="email" id="deToEmail" class="input" placeholder="client@entreprise.com" /></label>
           <label class="field full"><span>Objet de l'email *</span><input type="text" id="deSubject" class="input" placeholder="Ex: Votre proposition MSF GROUP" /></label>
           <label class="field full"><span>Message *</span><textarea id="deBody" class="input" rows="7" placeholder="Bonjour {prenom}, ..."></textarea></label>

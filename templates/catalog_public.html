@@ -81,6 +81,7 @@
     </div>
 
     <div class="filters">
+      <input id="catSearchInput" placeholder="🔎 Rechercher un livre, TOEFL, Python, IA, PME…" style="min-width:240px;flex:1;padding:8px 14px;border-radius:999px;" />
       <button class="f-btn active" data-cat="all">Tout voir ({{ items|length }})</button>
       <button class="f-btn" data-cat="book_ebook">📱 E-Books PDF</button>
       <button class="f-btn" data-cat="book_physical">📖 Livres Physiques</button>
@@ -138,6 +139,7 @@
         <input id="oEmail" type="email" placeholder="vous@email.com" />
         <label>Quantité</label>
         <input id="oQty" type="number" min="1" max="50" value="1" />
+        <div id="oTotalPreview" style="font-size:13px;font-weight:700;color:#4ade80;margin-top:6px;"></div>
         <div id="addrWrap">
           <label>Adresse de livraison ou Retrait Avédji (Livre Physique)</label>
           <input id="oAddr" placeholder="Ex: Retrait Avédji Limousine / Livraison Lomé" />
@@ -157,26 +159,46 @@
   </div>
 
   <script>
+    let _activeCat = "all";
+    function filterCatalogCards() {
+      const q = (document.getElementById("catSearchInput")?.value || "").trim().toLowerCase();
+      document.querySelectorAll(".cat-card").forEach((c) => {
+        const catOk = (_activeCat === "all" || c.dataset.cat === _activeCat);
+        const txtOk = !q || c.textContent.toLowerCase().includes(q);
+        c.style.display = (catOk && txtOk) ? "flex" : "none";
+      });
+    }
+    document.getElementById("catSearchInput")?.addEventListener("input", filterCatalogCards);
     document.querySelectorAll(".f-btn").forEach((b) => {
       b.addEventListener("click", () => {
         document.querySelectorAll(".f-btn").forEach((x) => x.classList.remove("active"));
         b.classList.add("active");
-        const cat = b.dataset.cat;
-        document.querySelectorAll(".cat-card").forEach((c) => {
-          c.style.display = (cat === "all" || c.dataset.cat === cat) ? "flex" : "none";
-        });
+        _activeCat = b.dataset.cat;
+        filterCatalogCards();
       });
     });
 
     const modal = document.getElementById("orderModal");
+    let _unitPrice = 0;
+    let _unitCurrency = "FCFA";
+    function updateTotalPreview() {
+      const qty = Math.max(1, Number(document.getElementById("oQty")?.value || 1));
+      const el = document.getElementById("oTotalPreview");
+      if (el) el.textContent = `Total à régler : ${Math.round(_unitPrice * qty).toLocaleString("fr-FR")} ${_unitCurrency}`;
+    }
+    document.getElementById("oQty")?.addEventListener("input", updateTotalPreview);
     document.getElementById("mClose").addEventListener("click", () => modal.classList.remove("open"));
     document.querySelectorAll(".order-open-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
+        _unitPrice = Number(btn.dataset.price || 0);
+        _unitCurrency = btn.dataset.currency || "FCFA";
         document.getElementById("oItemId").value = btn.dataset.id;
+        document.getElementById("oQty").value = 1;
         document.getElementById("mTitle").textContent = btn.dataset.title;
-        document.getElementById("mPrice").textContent = `${Number(btn.dataset.price).toLocaleString("fr-FR")} ${btn.dataset.currency}`;
+        document.getElementById("mPrice").textContent = `${_unitPrice.toLocaleString("fr-FR")} ${_unitCurrency}`;
         document.getElementById("addrWrap").style.display = btn.dataset.format === "ebook" ? "none" : "block";
         document.getElementById("oRes").innerHTML = "";
+        updateTotalPreview();
         modal.classList.add("open");
       });
     });

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Planche Bons Privilèges 15 000 FCFA (QR Traçables) — {{ workspace.name or 'MSF GROUP' }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #f1f5f9; color: #0f172a; padding: 18px;
+    }
+    .toolbar {
+      max-width: 1020px; margin: 0 auto 16px; background: #0f172a; color: #f8fafc;
+      padding: 12px 18px; border-radius: 12px; display: flex; justify-content: space-between;
+      align-items: center; gap: 10px; flex-wrap: wrap;
+    }
+    .btn {
+      border: 0; border-radius: 8px; padding: 9px 14px; font-weight: 700; cursor: pointer;
+      background: linear-gradient(135deg, #facc15, #eab308); color: #0f172a; font-size: 13px;
+    }
+    .sheet {
+      max-width: 1020px; margin: 0 auto; display: grid;
+      grid-template-columns: repeat(2, 1fr); gap: 14px;
+    }
+    .ticket {
+      background: linear-gradient(135deg, #0b132b 0%, #172554 100%);
+      color: #f8fafc; border: 2px solid #eab308; border-radius: 14px; padding: 14px 16px;
+      display: grid; grid-template-columns: 1fr 122px; gap: 12px; align-items: center;
+      break-inside: avoid; page-break-inside: avoid;
+    }
+    .badge {
+      display: inline-block; background: rgba(250, 204, 21, 0.18); color: #fde047;
+      font-size: 10.5px; font-weight: 800; padding: 3px 9px; border-radius: 999px; margin-bottom: 6px;
+    }
+    .val { font-size: 21px; font-weight: 900; color: #fde047; margin: 2px 0 6px; }
+    .perks { font-size: 11px; line-height: 1.45; color: #e2e8f0; margin-bottom: 6px; }
+    .meta { font-size: 10.5px; color: #cbd5e1; border-top: 1px dashed rgba(255,255,255,0.22); padding-top: 6px; }
+    .qr-card {
+      background: #fff; color: #0f172a; border-radius: 10px; padding: 8px; text-align: center;
+    }
+    .qr-card img { width: 100px; height: 100px; display: block; margin: 0 auto 4px; }
+    .qr-code { font-size: 10.5px; font-weight: 800; letter-spacing: 0.4px; word-break: break-all; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { max-width: none; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <div>
+      <strong>🎫 Planche Prête à Imprimer — Bons Privilèges 15 000 FCFA ({{ vouchers|length }})</strong>
+      <div style="font-size:12px;color:#94a3b8;">Format A4 (6 tickets/page) · Traçabilité QR par canal &amp; collaborateur (?rep=)</div>
+    </div>
+    <button type="button" class="btn" onclick="window.print()">🖨️ Imprimer / Enregistrer en PDF (A4)</button>
+  </div>
+
+  {% if vouchers %}
+  <div class="sheet">
+    {% for v in vouchers %}
+    <article class="ticket">
+      <div>
+        <span class="badge">{{ workspace.name or 'MSF GROUP' }} · CANAL {{ v.channel_tag }}{% if v.rep_username %} · {{ v.rep_username|upper }}{% endif %}</span>
+        <div class="val">BON PRIVILÈGE {{ "{:,.0f}".format(v.value_amount or 15000).replace(",", " ") }} FCFA</div>
+        <div class="perks">
+          ✓ Réduction immédiate sur formation (Langues, IA, Python, PME)<br/>
+          ✓ 1 Session Découverte Samedi 8h30 + Accès Bibliothèque<br/>
+          ✓ BONUS : Wi-Fi Haut Débit + Pass Data 500 F sur place
+        </div>
+        <div class="meta">
+          📍 Avédji Limousine (100m Léo 2000, face Opéra) · Valable jusqu'au <strong>{{ v.expires_at or '14 jours' }}</strong>
+        </div>
+      </div>
+      <div class="qr-card">
+        <img src="https://api.qrserver.com/v1/create-qr-code/?size=180x180&data={{ v.public_url | urlencode }}" alt="QR {{ v.code }}" />
+        <div class="qr-code">{{ v.code }}</div>
+        <div style="font-size:9px;color:#475569;">Scannez → RDV</div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div style="max-width:600px;margin:40px auto;background:#fff;padding:24px;border-radius:12px;text-align:center;">
+    Aucun ticket privilège trouvé. Générez d'abord un lot dans <strong>Plan Scorpion 90j</strong>.
+  </div>
+  {% endif %}
+</body>
+</html>
