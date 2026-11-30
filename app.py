@@ -30,6 +30,7 @@ import enrichment
 import events_hub
 import executive_brief
 import gdrive_client
+import growth_pack
 import licensing
 import local_radar
 import net_guard
@@ -179,7 +180,13 @@ PUBLIC_PREFIXES = (
     "/boutique",
     "/bon/",
     "/api/catalog/order",
+    "/api/catalog/validate-voucher",
     "/api/scorpion/claim",
+    "/mon-equipe/",
+    "/test-niveau",
+    "/api/placement-test",
+    "/certificat/",
+    "/verifier/",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -197,7 +204,10 @@ CSRF_EXEMPT_PREFIXES = (
     "/api/events/",
     "/bon/",
     "/api/catalog/order",
+    "/api/catalog/validate-voucher",
     "/api/scorpion/claim",
+    "/test-niveau",
+    "/api/placement-test",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -4031,6 +4041,7 @@ def api_crm_team_quick_add():
         base_url,
         event_slug=slugs["event_slug"],
         form_slug=slugs["form_slug"],
+        workspace_id=ws_id,
     )
     _log_audit("team_quick_add", f"Collaborateur ajouté : {username} ({role})")
     return jsonify({
@@ -4089,6 +4100,7 @@ def api_crm_team_send_kit(username: str):
         base_url,
         event_slug=slugs["event_slug"],
         form_slug=slugs["form_slug"],
+        workspace_id=ws_id,
     )
     display_name = u.get("display_name") or u["username"]
     ws = db.get_workspace(ws_id)
@@ -4097,7 +4109,9 @@ def api_crm_team_send_kit(username: str):
     wa_text = (
         f"Bonjour *{display_name}* 👋\n"
         f"Voici votre *Kit de Liens Personnels {org_name}* (`?rep={u['username']}`) — chaque inscrit ou commande est automatiquement crédité(e) à votre nom :\n\n"
+        + (f"📱 *Votre Portail Personnel (Stats & Commissions) :* {links['portal']}\n" if links.get("portal") else "")
         + (f"🛍️ *Librairie & 3 Pôles :* {links['catalog']}\n" if links.get("catalog") else "")
+        + (f"🧠 *Quiz Niveau Anglais & IA (5 min) :* {links['quiz']}\n" if links.get("quiz") else "")
         + (f"🎫 *Bon Privilège 15 000 F :* {links['voucher']}\n" if links.get("voucher") else "")
         + (f"🎟️ *Événement VIP :* {links['event']}\n" if links.get("event") else "")
         + (f"🎓 *Inscription Formation :* {links['form']}\n" if links.get("form") else "")
@@ -4120,7 +4134,9 @@ def api_crm_team_send_kit(username: str):
         html_rows = "".join(
             f'<li><strong>{lbl} :</strong> <a href="{url}">{url}</a></li>'
             for lbl, url in (
+                ("📱 Votre Portail Personnel (Stats & Commissions)", links.get("portal")),
                 ("🛍️ Catalogue & Livres (3 Pôles)", links.get("catalog")),
+                ("🧠 Quiz Niveau Anglais & IA (5 min)", links.get("quiz")),
                 ("🎫 Bon Privilège 15 000 FCFA", links.get("voucher")),
                 ("🎟️ Événement VIP", links.get("event")),
                 ("🎓 Formulaire Formation", links.get("form")),
@@ -4850,6 +4866,170 @@ def admin_scorpion_vouchers_print():
         public_base_url=_public_base_url(ws_id),
     )
     return render_template("vouchers_print.html", workspace=ws, vouchers=vouchers, channel_filter=ch)
+
+
+# ---------------- GROWTH PACKS A, B, C: REP PORTAL, QUIZ, CERTIFICATES, B2B & AUTOPILOT ----------------
+
+
+@app.route("/mon-equipe/<token>", methods=["GET"])
+def public_rep_portal(token: str):
+    parsed = growth_pack.verify_rep_portal_token(token)
+    if not parsed:
+        return "Lien Portail Collaborateur invalide.", 403
+    ws_id = parsed["workspace_id"]
+    ws = db.get_workspace(ws_id)
+    data = growth_pack.get_rep_portal_data(parsed["username"], ws_id, _public_base_url(ws_id))
+    if not data:
+        return "Collaborateur introuvable.", 404
+    return render_template(
+        "rep_portal.html",
+        workspace=ws,
+        rep=data["rep"],
+        currency=data["currency"],
+        commission_pct=data["commission_pct"],
+        balance=data["balance"],
+        leads=data["leads"],
+        orders=data["orders"],
+        payouts=data["payouts"],
+    )
+
+
+@app.route("/api/growth/commissions", methods=["GET"])
+def api_growth_commissions():
+    return jsonify(growth_pack.get_commission_summary(_active_ws_id()))
+
+
+@app.route("/api/growth/commissions/payout", methods=["POST"])
+def api_growth_commission_payout():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = growth_pack.record_commission_payout(ws_id, data, created_by=(session.get("username") or "admin"))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("commission_payout", f"Versement {res['payout']['amount']} ({res['payout']['payee_key']})")
+    return jsonify(res), 201
+
+
+@app.route("/api/catalog/validate-voucher", methods=["POST"])
+def api_catalog_validate_voucher():
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.validate_voucher_code(data.get("code") or "", _active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/test-niveau", methods=["GET", "POST"])
+def public_placement_test():
+    ws_id = _active_ws_id()
+    ws = db.get_workspace(ws_id)
+    rep_code = (request.args.get("rep") or request.form.get("rep") or "").strip()[:60]
+    if request.method == "POST":
+        if not _check_rate_limit("quiz_submit", max_hits=15, window_sec=60):
+            return render_template("placement_test.html", workspace=ws, questions=growth_pack.PLACEMENT_QUESTIONS, rep_code=rep_code, result=None, error="Trop de soumissions."), 429
+        answers = {q["id"]: request.form.get(q["id"]) for q in growth_pack.PLACEMENT_QUESTIONS}
+        res = growth_pack.submit_placement_test({
+            "full_name": request.form.get("full_name"),
+            "phone": request.form.get("phone"),
+            "email": request.form.get("email"),
+            "rep": rep_code,
+            "answers": answers,
+        }, workspace_id=ws_id)
+        if not res.get("ok"):
+            return render_template("placement_test.html", workspace=ws, questions=growth_pack.PLACEMENT_QUESTIONS, rep_code=rep_code, result=None, error=res.get("error"))
+        return render_template("placement_test.html", workspace=ws, questions=growth_pack.PLACEMENT_QUESTIONS, rep_code=rep_code, result=res, error=None)
+    return render_template("placement_test.html", workspace=ws, questions=growth_pack.PLACEMENT_QUESTIONS, rep_code=rep_code, result=None, error=None)
+
+
+@app.route("/api/placement-test", methods=["POST"])
+def api_placement_test_submit():
+    data = request.get_json(force=True, silent=True) or {}
+    res = growth_pack.submit_placement_test(data, workspace_id=_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/growth/placement-tests", methods=["GET"])
+def api_growth_placement_tests():
+    return jsonify({"items": growth_pack.list_placement_tests(_active_ws_id())})
+
+
+@app.route("/certificat/<cert_code>", methods=["GET"])
+def public_certificate_view(cert_code: str):
+    cert = growth_pack.get_certificate_by_code(cert_code)
+    if not cert:
+        return "Certificat introuvable.", 404
+    ws_id = int(cert.get("workspace_id") or 1)
+    ws = db.get_workspace(ws_id)
+    base = _public_base_url(ws_id)
+    verify_url = f"{base}/verifier/{cert['cert_code']}" if base.startswith("http") else f"/verifier/{cert['cert_code']}"
+    return render_template("certificate_view.html", workspace=ws, cert=cert, verify_url=verify_url)
+
+
+@app.route("/verifier/<cert_code>", methods=["GET"])
+def public_certificate_verify(cert_code: str):
+    cert = growth_pack.get_certificate_by_code(cert_code)
+    ws = db.get_workspace(int(cert["workspace_id"]) if cert else _active_ws_id())
+    return render_template("certificate_verify.html", workspace=ws, cert=cert, code=cert_code)
+
+
+@app.route("/api/growth/certificates", methods=["GET", "POST"])
+def api_growth_certificates():
+    ws_id = _active_ws_id()
+    base = _public_base_url(ws_id)
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = growth_pack.issue_certificate(ws_id, data, public_base_url=base)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        _log_audit("certificate_issued", f"Certificat {res['certificate']['cert_code']} pour {res['certificate']['student_name']}")
+        return jsonify(res), 201
+    return jsonify({"items": growth_pack.list_certificates(ws_id, public_base_url=base)})
+
+
+@app.route("/api/growth/partners", methods=["GET", "POST"])
+def api_growth_partners():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = growth_pack.create_partner(ws_id, data)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        _log_audit("b2b_partner_added", f"{res['item']['partner_type']}: {res['item']['org_name']}")
+        return jsonify(res), 201
+    ptype = (request.args.get("partner_type") or "").strip()
+    return jsonify(growth_pack.list_partners(ws_id, partner_type=ptype))
+
+
+@app.route("/api/growth/partners/<int:pid>", methods=["PUT", "DELETE"])
+def api_growth_partner_detail(pid: int):
+    if request.method == "DELETE":
+        return jsonify(growth_pack.delete_partner(pid))
+    data = request.get_json(force=True, silent=True) or {}
+    res = growth_pack.update_partner(pid, data)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/growth/autopilot", methods=["GET", "POST"])
+def api_growth_autopilot():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        cfg = growth_pack.save_autopilot_settings(ws_id, data)
+        _log_audit("scorpion_autopilot", f"137={cfg['auto_137']} sat={cfg['auto_sat_remind']} weekly={cfg['auto_weekly_brief']}")
+        return jsonify(cfg)
+    return jsonify(growth_pack.get_autopilot_settings(ws_id))
+
+
+@app.route("/api/growth/weekly-brief/send", methods=["POST"])
+def api_growth_weekly_brief_send():
+    res = growth_pack.send_weekly_director_brief(_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
 
 
 if __name__ == "__main__":

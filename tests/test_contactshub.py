@@ -1073,6 +1073,126 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_upd.status_code, 200)
         self.assertEqual(r_upd.get_json()["email"], "afi.updated@msf.tg")
 
+    # --- 22. Packs A, B, C Growth Suite (Rep Portal, Payouts, Quiz, Multi-Cart, Certs, B2B, Autopilot) ---
+    def test_22_packs_abc_growth_suite(self):
+        from unittest.mock import patch
+        import growth_pack
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # Pack A: Rep mobile portal & commission payouts
+        tok = growth_pack.make_rep_portal_token("afi_scorp", 1)
+        self.assertEqual(self.client.get(f"/mon-equipe/{tok}").status_code, 200)
+        self.assertEqual(self.client.get("/mon-equipe/1.afi_scorp.badsignature").status_code, 403)
+
+        r_cs = self.client.get("/api/growth/commissions")
+        self.assertEqual(r_cs.status_code, 200)
+        self.assertIn("balances", r_cs.get_json())
+
+        r_pay_rep = self.client.post(
+            "/api/growth/commissions/payout",
+            headers=hdrs,
+            json={"payee_type": "rep", "payee_key": "afi_scorp", "payee_name": "Afi Scorpion", "amount": 500, "payment_method": "TMoney"},
+        )
+        self.assertEqual(r_pay_rep.status_code, 201)
+
+        # Pack B1: 5-min placement quiz & CRM auto-attribution
+        self.assertEqual(self.client.get("/test-niveau?rep=afi_scorp").status_code, 200)
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_qz = self.client.post(
+                "/api/placement-test",
+                json={
+                    "full_name": "Yawa Quiz Lead",
+                    "phone": "+22894990011",
+                    "email": "yawa.quiz@example.com",
+                    "rep": "afi_scorp",
+                    "answers": {"q1": 2, "q2": 1, "q3": 2, "q4": 0, "q5": 2, "q6": 1, "q7": 3, "q8": 1, "q9": 1, "q10": 1},
+                },
+            )
+        self.assertEqual(r_qz.status_code, 201)
+        self.assertEqual(r_qz.get_json()["english_score"], 6)
+        self.assertIn("C1", r_qz.get_json()["english_level"])
+        self.assertGreaterEqual(len(self.client.get("/api/growth/placement-tests").get_json()["items"]), 1)
+
+        # Pack B2: Multi-item cart + 15,000 FCFA voucher redemption
+        r_vgen = self.client.post(
+            "/api/scorpion/vouchers/generate",
+            headers=hdrs,
+            json={"channel_tag": "CENTRE", "count": 1, "rep_username": "afi_scorp"},
+        )
+        v_code = r_vgen.get_json()["created"][0]["code"]
+        r_val = self.client.post("/api/catalog/validate-voucher", json={"code": v_code})
+        self.assertEqual(r_val.status_code, 200)
+        self.assertEqual(r_val.get_json()["value_amount"], 15000.0)
+
+        items = self.client.get("/api/catalog/items").get_json()["items"]
+        ebook = next(it for it in items if it["item_format"] == "ebook")
+        pole1 = next(it for it in items if it["category"] == "pole_1")
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_cart = self.client.post(
+                "/api/catalog/order",
+                json={
+                    "items": [{"item_id": ebook["id"], "quantity": 1}, {"item_id": pole1["id"], "quantity": 1}],
+                    "customer_name": "Multi Cart Buyer",
+                    "customer_phone": "+22894990022",
+                    "voucher_code": v_code,
+                    "rep": "afi_scorp",
+                },
+            )
+        self.assertEqual(r_cart.status_code, 201)
+        cart_d = r_cart.get_json()
+        self.assertEqual(cart_d["discount_amount"], 15000.0)
+        self.assertEqual(cart_d["total_amount"], max(0.0, float(ebook["price"]) + float(pole1["price"]) - 15000.0))
+        self.assertEqual(self.client.post("/api/catalog/validate-voucher", json={"code": v_code}).status_code, 404)
+
+        # Pack B3: Official QR Certificates + verification page
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("campaigns._smtp_transmit"):
+            r_cert = self.client.post(
+                "/api/growth/certificates",
+                headers=hdrs,
+                json={
+                    "student_name": "Koffi Certifié",
+                    "student_phone": "+22894990033",
+                    "student_email": "koffi.cert@example.com",
+                    "program_title": "Programme Python & IA Appliquée",
+                    "grade": "Très Bien",
+                },
+            )
+        self.assertEqual(r_cert.status_code, 201)
+        cert_code = r_cert.get_json()["certificate"]["cert_code"]
+        self.assertEqual(self.client.get(f"/certificat/{cert_code}").status_code, 200)
+        r_ver = self.client.get(f"/verifier/{cert_code}")
+        self.assertEqual(r_ver.status_code, 200)
+        self.assertIn("Koffi Certifié", r_ver.get_data(as_text=True))
+
+        # Pack C: B2B Partners (10 Schools / 20 PME / Assos) + Autopilot + Weekly Brief
+        r_b1 = self.client.post(
+            "/api/growth/partners",
+            headers=hdrs,
+            json={"partner_type": "ecole", "org_name": "Lycée Avédji", "contact_name": "M. Le Proviseur", "stage": "atelier_audit", "leads_collected": 35},
+        )
+        self.assertEqual(r_b1.status_code, 201)
+        pid = r_b1.get_json()["item"]["id"]
+        self.assertEqual(self.client.put(f"/api/growth/partners/{pid}", headers=hdrs, json={"stage": "signe", "leads_collected": 42}).status_code, 200)
+        b2b_sum = self.client.get("/api/growth/partners").get_json()["summary"]
+        self.assertGreaterEqual(b2b_sum["ecoles"], 1)
+        self.assertGreaterEqual(b2b_sum["signed"], 1)
+
+        r_ap = self.client.post(
+            "/api/growth/autopilot",
+            headers=hdrs,
+            json={"auto_137": True, "auto_sat_remind": True, "auto_weekly_brief": True, "director_email": "dg@msf.tg"},
+        )
+        self.assertEqual(r_ap.status_code, 200)
+        self.assertTrue(r_ap.get_json()["auto_weekly_brief"])
+
+        with patch("wa_client.bridge_post", return_value={"ok": True}), \
+             patch("campaigns._smtp_transmit"):
+            r_wb = self.client.post("/api/growth/weekly-brief/send", headers=hdrs, json={})
+            self.assertEqual(r_wb.status_code, 200)
+            self.assertTrue(r_wb.get_json()["email_sent"])
+
 
 if __name__ == "__main__":
     unittest.main()

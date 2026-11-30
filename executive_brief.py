@@ -45,20 +45,31 @@ def get_workspace_tracking_slugs(workspace_id: int = 1) -> Dict[str, str]:
     }
 
 
-def build_rep_links(username: str, base_url: str, event_slug: str = "", form_slug: str = "") -> Dict[str, str]:
-    """Build personalized ?rep= tracking links for Event, Form, Booking, Catalog, and 15k Voucher."""
+def build_rep_links(
+    username: str,
+    base_url: str,
+    event_slug: str = "",
+    form_slug: str = "",
+    workspace_id: int = 1,
+) -> Dict[str, str]:
+    """Build personalized ?rep= tracking links for Event, Form, Booking, Catalog, Voucher, Quiz & Rep Portal."""
+    import growth_pack
+
     uname = (username or "").strip()
     base = (base_url or "").strip().rstrip("/")
     if not uname or uname == "Non assigné":
         return {}
     q = _url_quote(uname, safe="")
     prefix = base if base.startswith(("http://", "https://")) else ""
+    tok = growth_pack.make_rep_portal_token(uname, workspace_id)
     return {
         "event": f"{prefix}/event/{event_slug}?rep={q}" if event_slug else "",
         "form": f"{prefix}/f/{form_slug}?rep={q}" if form_slug else "",
         "booking": f"{prefix}/rdv?rep={q}",
         "catalog": f"{prefix}/catalogue?rep={q}",
         "voucher": f"{prefix}/bon/VIP15K?rep={q}",
+        "quiz": f"{prefix}/test-niveau?rep={q}",
+        "portal": f"{prefix}/mon-equipe/{tok}",
     }
 
 
@@ -350,6 +361,7 @@ def compute_sales_leaderboard(workspace_id: int = 1, public_base_url: str = "") 
                 base_url,
                 event_slug=slugs["event_slug"],
                 form_slug=slugs["form_slug"],
+                workspace_id=ws_id,
             )
         rep["score"] = round(
             rep["revenue_collected"] / 1000.0 + clients * 25.0 + rep["vip_tickets_paid"] * 10.0 + rep["pipeline_value"] / 5000.0,

@@ -81,7 +81,8 @@
     </div>
 
     <div class="filters">
-      <input id="catSearchInput" placeholder="🔎 Rechercher un livre, TOEFL, Python, IA, PME…" style="min-width:240px;flex:1;padding:8px 14px;border-radius:999px;" />
+      <input id="catSearchInput" placeholder="🔎 Rechercher un livre, TOEFL, Python, IA, PME…" style="min-width:220px;flex:1;padding:8px 14px;border-radius:999px;" />
+      <button type="button" id="openCartBtn" class="btn btn-gold" style="border-radius:999px;padding:8px 16px;">🛒 Panier (<span id="cartCountBadge">0</span>)</button>
       <button class="f-btn active" data-cat="all">Tout voir ({{ items|length }})</button>
       <button class="f-btn" data-cat="book_ebook">📱 E-Books PDF</button>
       <button class="f-btn" data-cat="book_physical">📖 Livres Physiques</button>
@@ -107,14 +108,22 @@
         </div>
         <div class="price-row">
           <div class="price">{{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }}</div>
-          <button type="button" class="btn btn-gold order-open-btn"
-                  data-id="{{ it.id }}"
-                  data-title="{{ it.title }}"
-                  data-format="{{ it.item_format }}"
-                  data-price="{{ it.price|int }}"
-                  data-currency="{{ it.currency }}">
-            Commander
-          </button>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn add-cart-btn" style="background:#1e293b;color:#f8fafc;"
+                    data-id="{{ it.id }}"
+                    data-title="{{ it.title }}"
+                    data-format="{{ it.item_format }}"
+                    data-price="{{ it.price|int }}"
+                    data-currency="{{ it.currency }}">+ Panier</button>
+            <button type="button" class="btn btn-gold order-open-btn"
+                    data-id="{{ it.id }}"
+                    data-title="{{ it.title }}"
+                    data-format="{{ it.item_format }}"
+                    data-price="{{ it.price|int }}"
+                    data-currency="{{ it.currency }}">
+              Commander
+            </button>
+          </div>
         </div>
       </article>
       {% endfor %}
@@ -139,6 +148,13 @@
         <input id="oEmail" type="email" placeholder="vous@email.com" />
         <label>Quantité</label>
         <input id="oQty" type="number" min="1" max="50" value="1" />
+        <label>Code Bon Privilège 15 000 FCFA (optionnel)</label>
+        <div style="display:flex;gap:6px;">
+          <input id="oVoucherCode" placeholder="Ex: ZED-01-XXXX" style="flex:1;text-transform:uppercase;" />
+          <button type="button" id="applyVoucherBtn" class="btn" style="background:#1e293b;color:#fde047;">Appliquer</button>
+        </div>
+        <div id="oVoucherMsg" style="font-size:12px;margin-top:4px;color:#94a3b8;"></div>
+        <div id="oCartSummary" style="font-size:12px;color:#cbd5e1;margin-top:6px;"></div>
         <div id="oTotalPreview" style="font-size:13px;font-weight:700;color:#4ade80;margin-top:6px;"></div>
         <div id="addrWrap">
           <label>Adresse de livraison ou Retrait Avédji (Livre Physique)</label>
@@ -181,19 +197,106 @@
     const modal = document.getElementById("orderModal");
     let _unitPrice = 0;
     let _unitCurrency = "FCFA";
-    function updateTotalPreview() {
-      const qty = Math.max(1, Number(document.getElementById("oQty")?.value || 1));
-      const el = document.getElementById("oTotalPreview");
-      if (el) el.textContent = `Total à régler : ${Math.round(_unitPrice * qty).toLocaleString("fr-FR")} ${_unitCurrency}`;
+    let _cartMode = false;
+    let _cart = [];
+    let _appliedVoucher = null;
+
+    function refreshCartBadge() {
+      const n = _cart.reduce((acc, x) => acc + x.quantity, 0);
+      document.getElementById("cartCountBadge").textContent = n;
     }
+
+    function updateTotalPreview() {
+      let subtotal = 0;
+      if (_cartMode) {
+        subtotal = _cart.reduce((acc, x) => acc + x.price * x.quantity, 0);
+        document.getElementById("oCartSummary").innerHTML = _cart.map((x, idx) =>
+          `<div style="display:flex;justify-content:space-between;margin:2px 0;"><span>${x.title} ×${x.quantity}</span><span>${(x.price * x.quantity).toLocaleString("fr-FR")} F <a href="#" onclick="removeCartIdx(${idx});return false;" style="color:#f87171;">✕</a></span></div>`
+        ).join("");
+      } else {
+        const qty = Math.max(1, Number(document.getElementById("oQty")?.value || 1));
+        subtotal = _unitPrice * qty;
+        document.getElementById("oCartSummary").innerHTML = "";
+      }
+      const disc = _appliedVoucher ? Math.min(subtotal, Number(_appliedVoucher.value_amount || 0)) : 0;
+      const net = Math.max(0, subtotal - disc);
+      const el = document.getElementById("oTotalPreview");
+      if (el) {
+        el.textContent = disc > 0
+          ? `Sous-total : ${Math.round(subtotal).toLocaleString("fr-FR")} · Réduction : -${Math.round(disc).toLocaleString("fr-FR")} → Net : ${Math.round(net).toLocaleString("fr-FR")} ${_unitCurrency}`
+          : `Total à régler : ${Math.round(net).toLocaleString("fr-FR")} ${_unitCurrency}`;
+      }
+    }
+
+    window.removeCartIdx = function(idx) {
+      _cart.splice(idx, 1);
+      refreshCartBadge();
+      if (!_cart.length) modal.classList.remove("open");
+      else updateTotalPreview();
+    };
+
+    document.querySelectorAll(".add-cart-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = Number(btn.dataset.id);
+        const existing = _cart.find((x) => x.item_id === id);
+        if (existing) existing.quantity += 1;
+        else _cart.push({ item_id: id, title: btn.dataset.title, format: btn.dataset.format, price: Number(btn.dataset.price || 0), currency: btn.dataset.currency || "FCFA", quantity: 1 });
+        refreshCartBadge();
+        btn.textContent = "✅ Ajouté";
+        setTimeout(() => { btn.textContent = "+ Panier"; }, 900);
+      });
+    });
+
+    document.getElementById("openCartBtn")?.addEventListener("click", () => {
+      if (!_cart.length) {
+        alert("Ajoutez au moins un livre ou programme au panier.");
+        return;
+      }
+      _cartMode = true;
+      _unitCurrency = _cart[0].currency || "FCFA";
+      document.getElementById("mTitle").textContent = `Votre Panier (${_cart.length} article(s))`;
+      document.getElementById("mPrice").textContent = "";
+      document.getElementById("oQty").parentElement.style.display = "none";
+      document.getElementById("addrWrap").style.display = _cart.some((x) => x.format !== "ebook") ? "block" : "none";
+      document.getElementById("oRes").innerHTML = "";
+      updateTotalPreview();
+      modal.classList.add("open");
+    });
+
+    document.getElementById("applyVoucherBtn")?.addEventListener("click", async () => {
+      const code = (document.getElementById("oVoucherCode")?.value || "").trim().toUpperCase();
+      const msgEl = document.getElementById("oVoucherMsg");
+      if (!code) { _appliedVoucher = null; msgEl.textContent = ""; updateTotalPreview(); return; }
+      try {
+        const r = await fetch("/api/catalog/validate-voucher", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ code }),
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.error || "Code invalide.");
+        _appliedVoucher = d;
+        msgEl.style.color = "#4ade80";
+        msgEl.textContent = `✅ Bon ${d.code} appliqué (-${Math.round(d.value_amount).toLocaleString("fr-FR")} FCFA)`;
+        updateTotalPreview();
+      } catch (e) {
+        _appliedVoucher = null;
+        msgEl.style.color = "#f87171";
+        msgEl.textContent = e.message;
+        updateTotalPreview();
+      }
+    });
+
     document.getElementById("oQty")?.addEventListener("input", updateTotalPreview);
     document.getElementById("mClose").addEventListener("click", () => modal.classList.remove("open"));
     document.querySelectorAll(".order-open-btn").forEach((btn) => {
       btn.addEventListener("click", () => {
+        _cartMode = false;
         _unitPrice = Number(btn.dataset.price || 0);
         _unitCurrency = btn.dataset.currency || "FCFA";
         document.getElementById("oItemId").value = btn.dataset.id;
         document.getElementById("oQty").value = 1;
+        document.getElementById("oQty").parentElement.style.display = "block";
         document.getElementById("mTitle").textContent = btn.dataset.title;
         document.getElementById("mPrice").textContent = `${_unitPrice.toLocaleString("fr-FR")} ${_unitCurrency}`;
         document.getElementById("addrWrap").style.display = btn.dataset.format === "ebook" ? "none" : "block";
@@ -210,24 +313,31 @@
       btn.disabled = true;
       resBox.innerHTML = "";
       try {
+        const payload = {
+          customer_name: document.getElementById("oName").value,
+          customer_phone: document.getElementById("oPhone").value,
+          customer_email: document.getElementById("oEmail").value,
+          delivery_address: document.getElementById("oAddr").value,
+          payment_method: document.getElementById("oPay").value,
+          payment_ref: document.getElementById("oPayRef").value,
+          rep: document.getElementById("oRep").value,
+          voucher_code: _appliedVoucher ? _appliedVoucher.code : (document.getElementById("oVoucherCode")?.value || "").trim(),
+        };
+        if (_cartMode) {
+          payload.items = _cart.map((x) => ({ item_id: x.item_id, quantity: x.quantity }));
+        } else {
+          payload.item_id = Number(document.getElementById("oItemId").value);
+          payload.quantity = Number(document.getElementById("oQty").value || 1);
+        }
         const res = await fetch("/api/catalog/order", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            item_id: Number(document.getElementById("oItemId").value),
-            customer_name: document.getElementById("oName").value,
-            customer_phone: document.getElementById("oPhone").value,
-            customer_email: document.getElementById("oEmail").value,
-            quantity: Number(document.getElementById("oQty").value || 1),
-            delivery_address: document.getElementById("oAddr").value,
-            payment_method: document.getElementById("oPay").value,
-            payment_ref: document.getElementById("oPayRef").value,
-            rep: document.getElementById("oRep").value,
-          }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || "Erreur lors de la commande.");
-        resBox.innerHTML = `<div class="ok-box">🎉 Commande <strong>${data.order_ref}</strong> enregistrée ! Vous recevez la confirmation &amp; votre accès sur WhatsApp / Email dès validation.</div>`;
+        if (_cartMode) { _cart = []; refreshCartBadge(); }
+        resBox.innerHTML = `<div class="ok-box">🎉 Commande <strong>${data.order_ref}</strong> enregistrée (Total : ${Math.round(data.total_amount || 0).toLocaleString("fr-FR")} FCFA) ! Confirmation envoyée sur WhatsApp / Email.</div>`;
         btn.disabled = false;
       } catch (ex) {
         resBox.innerHTML = `<div style="color:#f87171;margin-top:10px;font-size:13px;">${ex.message}</div>`;

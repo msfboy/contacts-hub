@@ -1298,6 +1298,8 @@
           <button class="subtab active" data-subtab="evt-vip">🎟️ Événement VIP &amp; QR Code (Lomé)</button>
           <button class="subtab" data-subtab="evt-catalog">🛍️ Boutique &amp; 3 Pôles MSF</button>
           <button class="subtab" data-subtab="evt-scorpion">🦂 Plan Scorpion 90j (15 000 F &amp; 1-3-7)</button>
+          <button class="subtab" data-subtab="evt-certs">🧠 Quiz &amp; Certificats QR</button>
+          <button class="subtab" data-subtab="evt-b2b">🏢 Écoles, PME &amp; Autopilot</button>
           <button class="subtab" data-subtab="evt-forms">🎓 Formulaires Formation</button>
         </div>
 
@@ -1481,6 +1483,116 @@
                   <tr><td><strong>Sam. &amp; Dim.</strong></td><td>Samedi 8h30–11h : <strong>Masterclass Conversion &amp; Closing</strong> · Dimanche 10h–12h : Sorties d'Églises ciblées.</td></tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="subtab-evt-certs">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">🧠 Test de Niveau Express (5 min) — Anglais &amp; IA</h3>
+                <div class="subtitle" style="margin-top:2px;">Aimant à prospects sur le terrain : évalue le niveau (A1→C1 + IA), qualifie le lead dans le CRM et envoie son bilan par WhatsApp.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-primary btn-sm" href="/test-niveau" target="_blank" rel="noopener noreferrer">🌐 Ouvrir le Quiz Public</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="copyQuizUrlBtn">📋 Copier le lien</button>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:220px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Candidat</th><th>WhatsApp</th><th>Anglais</th><th>Profil IA</th><th>Programme recommandé</th><th>Rep</th></tr></thead>
+                <tbody id="quizResultsTbody"><tr><td colspan="6" class="empty-cell">Aucun test complété pour le moment.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card card-accent-primary" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">🎓 Certificats &amp; Attestations Officiels (QR Anti-Falsification)</h3>
+                <div class="subtitle" style="margin-top:2px;">Générez un certificat officiel imprimable avec QR Code vérifiable sur <code>/verifier/&lt;code&gt;</code> et envoyé par WhatsApp/Email.</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="refreshCertsBtn">↻ Actualiser</button>
+            </div>
+            <div class="form-grid" style="margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:10px;">
+              <label class="field"><span>Nom complet apprenant *</span><input type="text" id="certName" class="input" placeholder="Ex: Ama Mensah" /></label>
+              <label class="field"><span>Téléphone WhatsApp</span><input type="tel" id="certPhone" class="input" placeholder="+22890000000" /></label>
+              <label class="field"><span>Email (optionnel)</span><input type="email" id="certEmail" class="input" placeholder="apprenant@email.com" /></label>
+              <label class="field"><span>Programme validé *</span><input type="text" id="certProgram" class="input" placeholder="Ex: Anglais Pro B2 / Programme Python &amp; IA" /></label>
+              <label class="field"><span>Mention / Grade</span><input type="text" id="certGrade" class="input" value="Validé avec Mention" /></label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-bottom:12px;">
+              <button type="button" class="btn btn-primary btn-sm" id="issueCertBtn">🎓 Délivrer Certificat &amp; Notifier</button>
+            </div>
+            <div class="table-wrap" style="max-height:240px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>N° Certificat</th><th>Apprenant</th><th>Programme</th><th>Mention</th><th>Date</th><th>Actions</th></tr></thead>
+                <tbody id="certsTbody"><tr><td colspan="6" class="empty-cell">Aucun certificat émis pour le moment.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="subtab-evt-b2b">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">🏢 Pipeline Partenariats B2B « 10 Écoles · 15 Assos · 20 PME/Microfinances »</h3>
+                <div class="subtitle" style="margin-top:2px;">Suivi direct des cibles prioritaires Scorpion (Ateliers 20 min en classe, Mini-Audits 30 min Pôle 3 &amp; conventions signées).</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="refreshB2bBtn">↻ Actualiser</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px;">
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Écoles (Cible 10)</div><strong id="b2bKpiEcoles" style="font-size:20px;">0 / 10</strong></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">PME &amp; Microfin. (Cible 20)</div><strong id="b2bKpiPme" style="font-size:20px;">0 / 20</strong></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Associations (Cible 15)</div><strong id="b2bKpiAssos" style="font-size:20px;">0 / 15</strong></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Partenaires Signés / Actifs</div><strong id="b2bKpiSigned" style="font-size:20px;color:#16a34a;">0</strong></div>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;">
+              <select id="b2bType" class="select select-sm" style="width:160px;">
+                <option value="ecole">🏫 École / Lycée</option>
+                <option value="pme">🏢 PME / Entreprise</option>
+                <option value="microfinance">🏦 Microfinance</option>
+                <option value="association">🤝 Association / Église</option>
+              </select>
+              <input type="text" id="b2bOrg" class="input input-sm" placeholder="Nom Établissement / Entreprise *" style="min-width:190px;flex:1;" />
+              <input type="text" id="b2bContact" class="input input-sm" placeholder="Directeur / DRH" style="width:155px;" />
+              <input type="tel" id="b2bPhone" class="input input-sm" placeholder="WhatsApp" style="width:135px;" />
+              <select id="b2bStage" class="select select-sm" style="width:155px;">
+                <option value="prospect">Prospecté</option>
+                <option value="rdv_fixe">RDV Fixé</option>
+                <option value="atelier_audit">Atelier / Audit Fait</option>
+                <option value="signe">Convention Signée</option>
+                <option value="actif">Actif</option>
+              </select>
+              <input type="number" id="b2bLeads" class="input input-sm" value="0" min="0" style="width:85px;" title="Fiches collectées" />
+              <button type="button" class="btn btn-primary btn-sm" id="addB2bPartnerBtn">➕ Ajouter Cible</button>
+            </div>
+            <div class="table-wrap" style="max-height:240px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Organisation</th><th>Type</th><th>Contact &amp; Tél</th><th>Étape</th><th>Fiches</th><th>Actions</th></tr></thead>
+                <tbody id="b2bPartnersTbody"><tr><td colspan="6" class="empty-cell">Ajoutez vos premières Écoles, PME ou Associations…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card card-accent-primary" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">🤖 Pilote Automatique Scorpion &amp; Briefing Hebdomadaire (Lundi 8h)</h3>
+                <div class="subtitle" style="margin-top:2px;">Automatise les relances 1-3-7, le rappel du vendredi pour la Masterclass du samedi et votre synthèse hebdomadaire WhatsApp/Email.</div>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="sendWeeklyBriefNowBtn">🦁 Envoyer Briefing Hebdo maintenant</button>
+            </div>
+            <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+              <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apAuto137" /> Relance auto 1-3-7 quotidienne (WhatsApp interne)</label>
+              <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apSatRemind" /> Rappel auto Vendredi 16h (Masterclass Samedi 8h30)</label>
+              <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apWeeklyBrief" /> Briefing auto Lundi 8h (Direction)</label>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <input type="email" id="apDirectorEmail" class="input input-sm" placeholder="Email Direction pour briefing du lundi" style="max-width:300px;flex:1;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="saveAutopilotGrowthBtn">💾 Enregistrer l'Autopilot</button>
             </div>
           </div>
         </div>
@@ -1782,6 +1894,34 @@ Virement</textarea></label>
                 <tbody id="leaderboardTbody">
                   <tr><td colspan="9" class="empty-cell">Chargement du classement…</td></tr>
                 </tbody>
+              </table>
+            </div>
+          </div>
+
+          <!-- Pack A: Commission Cashbox (Reps & Zemidjans) -->
+          <div class="card card-accent-primary" id="commPayoutCard" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">💸 Caisse &amp; Paiement des Commissions (Commerciaux &amp; Zémidjans)</h3>
+                <div class="subtitle" style="margin-top:2px;">Suivez ce qui est gagné, déjà réglé (TMoney/Flooz/Espèces) et le solde restant dû — y compris les primes Zémidjans (2 500 F / venu).</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="refreshCommBtn">↻ Actualiser</button>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;">
+              <select id="commPayeeSelect" class="select select-sm" style="min-width:210px;flex:1;"></select>
+              <input type="number" id="commAmountInput" class="input input-sm" min="500" step="500" placeholder="Montant versé (FCFA)" style="width:165px;" />
+              <select id="commMethodSelect" class="select select-sm" style="width:155px;">
+                <option value="TMoney">Mixx by Yas (TMoney)</option>
+                <option value="Flooz">Flooz (Moov Money)</option>
+                <option value="Espèces">Espèces au centre</option>
+              </select>
+              <input type="text" id="commRefInput" class="input input-sm" placeholder="Réf. transaction (optionnel)" style="width:170px;" />
+              <button type="button" class="btn btn-primary btn-sm" id="recordCommPayoutBtn">💸 Enregistrer Versement</button>
+            </div>
+            <div class="table-wrap" style="max-height:240px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Bénéficiaire</th><th>Base / Détail</th><th>Gagné</th><th>Déjà versé</th><th>Reste dû</th></tr></thead>
+                <tbody id="commBalancesTbody"><tr><td colspan="5" class="empty-cell">Chargement de la caisse commissions…</td></tr></tbody>
               </table>
             </div>
           </div>

@@ -1091,6 +1091,99 @@ def init_db() -> None:
         if "email" not in ucols:
             conn.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''")
 
+        co_cols = {r["name"] for r in conn.execute("PRAGMA table_info(catalog_orders)").fetchall()}
+        for col, ddl in (
+            ("voucher_code", "TEXT DEFAULT ''"),
+            ("discount_amount", "REAL DEFAULT 0"),
+            ("items_json", "TEXT DEFAULT ''"),
+        ):
+            if col not in co_cols:
+                conn.execute(f"ALTER TABLE catalog_orders ADD COLUMN {col} {ddl}")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS commission_payouts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                payee_type TEXT DEFAULT 'rep',
+                payee_key TEXT NOT NULL,
+                payee_name TEXT DEFAULT '',
+                amount REAL NOT NULL,
+                payment_method TEXT DEFAULT 'TMoney',
+                payment_ref TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                paid_at TEXT NOT NULL,
+                created_by TEXT DEFAULT 'admin'
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_comm_payouts_ws ON commission_payouts(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS placement_tests (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                full_name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                email TEXT DEFAULT '',
+                english_score INTEGER DEFAULT 0,
+                english_level TEXT DEFAULT 'A1',
+                ai_score INTEGER DEFAULT 0,
+                ai_profile TEXT DEFAULT 'Débutant',
+                recommended_program TEXT DEFAULT '',
+                rep_username TEXT DEFAULT '',
+                contact_id INTEGER,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_placement_ws ON placement_tests(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS certificates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                cert_code TEXT UNIQUE NOT NULL,
+                workspace_id INTEGER DEFAULT 1,
+                student_name TEXT NOT NULL,
+                student_phone TEXT DEFAULT '',
+                student_email TEXT DEFAULT '',
+                program_title TEXT NOT NULL,
+                pole_label TEXT DEFAULT '',
+                grade TEXT DEFAULT 'Validé avec Mention',
+                issued_date TEXT NOT NULL,
+                contact_id INTEGER,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_certs_ws ON certificates(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS b2b_partners (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                partner_type TEXT DEFAULT 'ecole',
+                org_name TEXT NOT NULL,
+                contact_name TEXT DEFAULT '',
+                phone TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                city TEXT DEFAULT 'Lomé',
+                stage TEXT DEFAULT 'prospect',
+                next_action_date TEXT DEFAULT '',
+                leads_collected INTEGER DEFAULT 0,
+                estimated_value REAL DEFAULT 0,
+                assigned_to TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_b2b_ws ON b2b_partners(workspace_id)")
+
         # Seed a default welcome template if none exists
         cnt = conn.execute("SELECT COUNT(*) FROM email_templates").fetchone()[0]
         if cnt == 0:

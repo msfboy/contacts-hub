@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Mon Espace Commercial — {{ rep.display_name }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Inter', -apple-system, sans-serif; background: #0b1220; color: #f8fafc; padding: 18px 14px 48px; }
+    .wrap { max-width: 900px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #0f172a, #172554); border: 1px solid rgba(250,204,21,0.4);
+      border-radius: 18px; padding: 22px; margin-bottom: 16px;
+    }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi { background: #111827; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; }
+    .kpi small { color: #94a3b8; font-size: 11.5px; display: block; }
+    .kpi strong { font-size: 20px; color: #fde047; }
+    .card { background: #111827; border: 1px solid #1e293b; border-radius: 16px; padding: 18px; margin-bottom: 16px; }
+    h2 { margin: 0 0 10px; font-size: 16px; }
+    .link-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #1e293b; font-size: 13px; flex-wrap: wrap; }
+    .btn { border: 0; border-radius: 8px; padding: 7px 12px; font-weight: 700; cursor: pointer; background: #eab308; color: #0f172a; font-size: 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #1e293b; }
+    th { color: #94a3b8; font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div style="font-size:12px;color:#fde047;font-weight:700;">👑 {{ workspace.name or 'MSF GROUP' }} · PORTAIL COLLABORATEUR PRIVÉ</div>
+      <h1 style="margin:6px 0 4px;font-size:24px;">Bonjour {{ rep.display_name }} !</h1>
+      <div style="color:#cbd5e1;font-size:13px;">Votre code tracking personnel : <code style="color:#fde047;">?rep={{ rep.username }}</code> · Taux commission : <strong>{{ commission_pct }}%</strong></div>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><small>Leads attribués</small><strong>{{ rep.leads_assigned }}</strong></div>
+      <div class="kpi"><small>Clients closés / Billets</small><strong>{{ rep.clients_closed }} · {{ rep.vip_tickets_paid }}/{{ rep.vip_tickets_total }}</strong></div>
+      <div class="kpi"><small>CA Encaissé</small><strong>{{ "{:,.0f}".format(rep.revenue_collected or 0).replace(",", " ") }} {{ currency }}</strong></div>
+      <div class="kpi"><small>Commission gagnée</small><strong>{{ "{:,.0f}".format(balance.earned or 0).replace(",", " ") }} {{ currency }}</strong></div>
+      <div class="kpi"><small>Déjà versé</small><strong>{{ "{:,.0f}".format(balance.paid or 0).replace(",", " ") }} {{ currency }}</strong></div>
+      <div class="kpi"><small>Reste à percevoir</small><strong style="color:#4ade80;">{{ "{:,.0f}".format(balance.due or 0).replace(",", " ") }} {{ currency }}</strong></div>
+    </div>
+
+    <div class="card">
+      <h2>🔗 Vos Liens Personnels à Partager sur le Terrain (?rep={{ rep.username }})</h2>
+      {% for lbl, url in [
+        ('🛍️ Librairie & 3 Pôles MSF', rep.links.catalog),
+        ('🧠 Test Niveau Anglais & IA (5 min)', rep.links.quiz),
+        ('🎫 Bon Privilège 15 000 FCFA', rep.links.voucher),
+        ('🎟️ Événement VIP', rep.links.event),
+        ('🎓 Formulaire Formation', rep.links.form),
+        ('📅 Prise de RDV', rep.links.booking),
+      ] %}
+        {% if url %}
+        <div class="link-row">
+          <div><strong>{{ lbl }}</strong><div style="font-size:11.5px;color:#94a3b8;word-break:break-all;">{{ url }}</div></div>
+          <button class="btn" onclick="navigator.clipboard?.writeText('{{ url }}');this.textContent='✅ Copié';">📋 Copier</button>
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>👥 Vos Prospects &amp; Clients Récents ({{ leads|length }})</h2>
+      <div style="overflow:auto;">
+        <table>
+          <thead><tr><th>Nom</th><th>WhatsApp</th><th>Statut</th><th>Score</th></tr></thead>
+          <tbody>
+            {% for c in leads %}
+            <tr><td><strong>{{ c.full_name or c.email }}</strong></td><td>{{ c.phone or '—' }}</td><td>{{ c.status }}</td><td>{{ c.lead_score }}/100</td></tr>
+            {% else %}
+            <tr><td colspan="4" style="color:#94a3b8;">Partagez vos liens pour enregistrer vos premiers prospects.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>💸 Historique de Vos Paiements de Commission</h2>
+      <table>
+        <thead><tr><th>Date</th><th>Mode</th><th>Réf.</th><th>Montant</th></tr></thead>
+        <tbody>
+          {% for p in payouts %}
+          <tr><td>{{ p.paid_at[:10] }}</td><td>{{ p.payment_method }}</td><td>{{ p.payment_ref }}</td><td><strong>{{ "{:,.0f}".format(p.amount).replace(",", " ") }} {{ currency }}</strong></td></tr>
+          {% else %}
+          <tr><td colspan="4" style="color:#94a3b8;">Aucun versement enregistré pour l'instant.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>

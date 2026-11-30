@@ -475,11 +475,40 @@ def resolve_local_ebook_path(delivery_url: str) -> Optional[str]:
     return full_path
 
 
+def validate_voucher_code(code: str, workspace_id: int = 1) -> Dict[str, Any]:
+    """Validate whether a 15 000 FCFA privilege voucher can be applied to a catalog order."""
+    clean = re.sub(r"[^A-Z0-9_-]", "", (code or "").strip().upper())[:32]
+    if not clean:
+        return {"ok": False, "error": "Code bon privilège vide."}
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM privilege_vouchers WHERE UPPER(code) = ? AND COALESCE(workspace_id, 1) = ?",
+            (clean, int(workspace_id or 1)),
+        ).fetchone()
+    if not row:
+        return {"ok": False, "error": f"Bon « {clean} » introuvable."}
+    v = dict(row)
+    if v.get("status") == "redeemed":
+        return {"ok": False, "error": f"Le bon {clean} a déjà été utilisé."}
+    exp = (v.get("expires_at") or "").strip()
+    today = datetime.now().strftime("%Y-%m-%d")
+    if exp and exp < today:
+        return {"ok": False, "error": f"Le bon {clean} a expiré le {exp}."}
+    return {
+        "ok": True,
+        "id": v["id"],
+        "code": v["code"],
+        "value_amount": float(v.get("value_amount") or 15000),
+        "channel_tag": v.get("channel_tag") or "",
+        "rep_username": v.get("rep_username") or "",
+    }
+
+
 def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    import json as _json
+
     ws_id = int(workspace_id or 1)
     ensure_default_catalog(ws_id)
-    item_id = int(data.get("item_id") or 0)
-    qty = max(1, min(100, int(data.get("quantity") or 1)))
     name = (data.get("customer_name") or "").strip()[:120]
     phone = wa_client.format_plus_phone(data.get("customer_phone") or "")
     email = (data.get("customer_email") or "").strip().lower()[:160]
@@ -487,29 +516,84 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
     pay_method = (data.get("payment_method") or "TMoney").strip()[:60]
     pay_ref = (data.get("payment_ref") or "").strip()[:80]
     raw_rep = (data.get("rep") or data.get("rep_username") or "").strip()[:60]
+    raw_voucher = (data.get("voucher_code") or "").strip().upper()[:32]
 
-    if not item_id or not name or not phone:
-        return {"ok": False, "error": "Article, nom complet et WhatsApp requis."}
+    raw_items = data.get("items")
+    cart_reqs: List[Dict[str, int]] = []
+    if isinstance(raw_items, list) and raw_items:
+        for entry in raw_items[:20]:
+            try:
+                iid = int(entry.get("item_id") or 0)
+                q = max(1, min(100, int(entry.get("quantity") or 1)))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if iid > 0:
+                cart_reqs.append({"item_id": iid, "quantity": q})
+    elif data.get("item_id"):
+        cart_reqs.append({"item_id": int(data.get("item_id") or 0), "quantity": max(1, min(100, int(data.get("quantity") or 1)))})
 
+    if not cart_reqs or not name or not phone:
+        return {"ok": False, "error": "Article(s), nom complet et WhatsApp requis."}
+
+    resolved_lines: List[Dict[str, Any]] = []
     with db.get_conn() as conn:
-        it = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone()
-        if not it:
-            return {"ok": False, "error": "Produit ou formation introuvable."}
-        item = dict(it)
+        for req in cart_reqs:
+            it = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (req["item_id"],)).fetchone()
+            if not it:
+                return {"ok": False, "error": f"Produit introuvable (#{req['item_id']})."}
+            it_d = dict(it)
+            if it_d["stock"] is not None and int(it_d["stock"]) >= 0 and int(it_d["stock"]) < req["quantity"]:
+                return {"ok": False, "error": f"Stock insuffisant pour {it_d['title']} ({it_d['stock']} restant(s))."}
+            resolved_lines.append({"item": it_d, "quantity": req["quantity"]})
 
-    ws_id = int(item.get("workspace_id") or ws_id)
-    if item["stock"] is not None and int(item["stock"]) >= 0 and int(item["stock"]) < qty:
-        return {"ok": False, "error": f"Stock insuffisant ({item['stock']} restant(s))."}
+    # Prefer an ebook item as primary item if cart contains one (unlocks download link automatically)
+    primary = next((ln["item"] for ln in resolved_lines if ln["item"]["item_format"] == "ebook"), resolved_lines[0]["item"])
+    ws_id = int(primary.get("workspace_id") or ws_id)
 
-    rep_username = db.resolve_rep_username(raw_rep, ws_id) if raw_rep else ""
-    unit_price = float(item.get("price") or 0)
-    total_amount = round(unit_price * qty, 2)
+    voucher_used = ""
+    discount_amount = 0.0
+    voucher_rep = ""
+    if raw_voucher:
+        v_chk = validate_voucher_code(raw_voucher, ws_id)
+        if not v_chk.get("ok"):
+            return v_chk
+        voucher_used = v_chk["code"]
+        discount_amount = float(v_chk["value_amount"])
+        voucher_rep = v_chk.get("rep_username") or ""
+
+    subtotal = sum(float(ln["item"].get("price") or 0) * ln["quantity"] for ln in resolved_lines)
+    applied_discount = round(min(subtotal, discount_amount), 2) if voucher_used else 0.0
+    total_amount = round(max(0.0, subtotal - applied_discount), 2)
+
+    total_qty = sum(ln["quantity"] for ln in resolved_lines)
+    if len(resolved_lines) == 1:
+        item_title = primary["title"]
+        unit_price = float(primary.get("price") or 0)
+    else:
+        item_title = " + ".join(f"{ln['item']['title']} (×{ln['quantity']})" for ln in resolved_lines)[:240]
+        unit_price = subtotal
+
+    rep_username = db.resolve_rep_username(raw_rep or voucher_rep, ws_id) if (raw_rep or voucher_rep) else ""
     order_ref = f"CMD-{datetime.now().strftime('%m%d')}-{secrets.token_hex(3).upper()}"
     synth_email = email if (email and "@" in email) else f"cmd.{secrets.token_hex(4)}@catalog.local"
 
     fmt_label = {"ebook": "E-Book PDF", "physical_book": "Livre Physique", "service": "Formation/Service"}.get(
-        item["item_format"], item["item_format"]
+        primary["item_format"], primary["item_format"]
     )
+    items_summary_json = _json.dumps(
+        [
+            {
+                "item_id": ln["item"]["id"],
+                "title": ln["item"]["title"],
+                "format": ln["item"]["item_format"],
+                "qty": ln["quantity"],
+                "price": float(ln["item"].get("price") or 0),
+            }
+            for ln in resolved_lines
+        ],
+        ensure_ascii=False,
+    )
+
     db.upsert_contacts(
         records=[{
             "email": synth_email,
@@ -518,7 +602,7 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
             "company": addr,
             "status": "followup",
             "deal_value": total_amount,
-            "notes": f"Commande {order_ref} : {item['title']} x{qty} ({fmt_label})",
+            "notes": f"Commande {order_ref} : {item_title}" + (f" (Bon {voucher_used}: -{int(applied_discount)} F)" if voucher_used else ""),
         }],
         source_type="catalog",
         source_name=f"Catalogue · {fmt_label}",
@@ -546,11 +630,15 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
                 "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
                 (
                     cid,
-                    f"🛍️ Commande {order_ref} ({fmt_label}) : {item['title']} x{qty} = {int(total_amount)} {item['currency']}"
+                    f"🛍️ Commande {order_ref} ({fmt_label}) : {item_title} = {int(total_amount)} {primary['currency']}"
+                    + (f" · Bon {voucher_used} (-{int(applied_discount)} F)" if voucher_used else "")
                     + (f" · Rep: {rep_username}" if rep_username else ""),
                     now,
                 ),
             )
+
+        if voucher_used:
+            conn.execute("UPDATE privilege_vouchers SET status = 'redeemed' WHERE UPPER(code) = ?", (voucher_used,))
 
         cur = conn.execute(
             """
@@ -558,13 +646,14 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
                 order_ref, workspace_id, item_id, item_title, item_format, quantity,
                 unit_price, total_amount, customer_name, customer_phone, customer_email,
                 delivery_address, payment_method, payment_ref, payment_status,
-                rep_username, contact_id, download_token, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?)
+                rep_username, contact_id, download_token, voucher_code, discount_amount,
+                items_json, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?, ?, ?, ?)
             """,
             (
-                order_ref, ws_id, item["id"], item["title"], item["item_format"], qty,
+                order_ref, ws_id, primary["id"], item_title, primary["item_format"], total_qty,
                 unit_price, total_amount, name, phone, email, addr, pay_method, pay_ref,
-                rep_username, cid, now,
+                rep_username, cid, voucher_used, applied_discount, items_summary_json, now,
             ),
         )
         oid = cur.lastrowid
@@ -576,9 +665,9 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
                 msg = (
                     f"🛍️ *COMMANDE ENREGISTRÉE — {order_ref}*\n"
                     f"Bonjour {name.split(' ')[0]} 👋\n"
-                    f"• Article : *{item['title']}* ({fmt_label})\n"
-                    f"• Quantité : {qty}\n"
-                    f"• Montant : *{int(total_amount):,} {item['currency']}*\n"
+                    f"• Article(s) : *{item_title}*\n"
+                    + (f"• Réduction Bon {voucher_used} : *-{int(applied_discount):,} {primary['currency']}*\n" if voucher_used else "")
+                    + f"• Total à régler : *{int(total_amount):,} {primary['currency']}*\n"
                     f"• Mode : {pay_method}\n\n"
                     f"Notre équipe valide votre règlement sous peu pour débloquer la livraison !"
                 ).replace(",", " ")
@@ -586,7 +675,16 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
     except Exception:
         pass
 
-    return {"ok": True, "id": oid, "order_ref": order_ref, "total_amount": total_amount, "contact_id": cid}
+    return {
+        "ok": True,
+        "id": oid,
+        "order_ref": order_ref,
+        "subtotal": subtotal,
+        "discount_amount": applied_discount,
+        "total_amount": total_amount,
+        "voucher_code": voucher_used,
+        "contact_id": cid,
+    }
 
 
 def list_orders(workspace_id: int = 1) -> List[Dict[str, Any]]:

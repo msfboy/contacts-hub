@@ -115,10 +115,10 @@ function switchTab(tab) {
   if (tab === "crm") { loadKanban(); loadTasks(); loadSegments(); loadWorkflows(); }
   if (tab === "conversion") { loadWaTemplates(); loadHotSignals(); loadTrackedLinks(); loadLeadForms(); initWaInbox(); loadWaAutopilot(); }
   else { stopWaPolling(); }
-  if (tab === "training-forms") { loadTrainingForms(); loadVipEventAdmin(); loadCatalogAdmin(); loadScorpionDashboard(); }
+  if (tab === "training-forms") { loadTrainingForms(); loadVipEventAdmin(); loadCatalogAdmin(); loadScorpionDashboard(); loadQuizAndCerts(); loadB2bAndAutopilot(); }
   if (tab === "payments") { loadPayments(); loadQuotes(); loadPaymentGateway(); }
   if (tab === "booking") loadBookingHub();
-  if (tab === "dashboard") { loadDashboard(); loadExecutiveBrief(); loadSalesLeaderboard(); loadGeoMap(); loadForecastAndAtRisk(); }
+  if (tab === "dashboard") { loadDashboard(); loadExecutiveBrief(); loadSalesLeaderboard(); loadCommissionLedger(); loadGeoMap(); loadForecastAndAtRisk(); }
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -264,6 +264,7 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "dash-forecast") loadForecastAndAtRisk();
     if (btn.dataset.subtab === "dash-team") {
       loadSalesLeaderboard();
+      loadCommissionLedger();
       setTimeout(() => { if (_geoMap) _geoMap.invalidateSize(); else loadGeoMap(); }, 120);
     }
     if (btn.dataset.subtab === "pay-quotes") loadQuotes();
@@ -271,6 +272,8 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "evt-vip") loadVipEventAdmin();
     if (btn.dataset.subtab === "evt-catalog") loadCatalogAdmin();
     if (btn.dataset.subtab === "evt-scorpion") loadScorpionDashboard();
+    if (btn.dataset.subtab === "evt-certs") loadQuizAndCerts();
+    if (btn.dataset.subtab === "evt-b2b") loadB2bAndAutopilot();
   });
 });
 
@@ -5610,6 +5613,12 @@ async function loadSalesLeaderboard() {
         const rank = isPool ? "—" : (medals[idx] || `#${idx + 1}`);
         const links = r.links || {};
         const btns = [];
+        if (!isPool && links.portal) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Portail Perso" data-url="${esc(links.portal)}" title="Lien privé mobile du commercial">📱 Portail</button>`);
+        }
+        if (!isPool && links.quiz) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Quiz Niveau" data-url="${esc(links.quiz)}" title="${esc(links.quiz)}">🧠 Quiz</button>`);
+        }
         if (!isPool && links.catalog) {
           btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Boutique" data-url="${esc(links.catalog)}" title="${esc(links.catalog)}">🛍️ Boutique</button>`);
         }
@@ -6724,6 +6733,258 @@ $("scBatchFollowupBtn")?.addEventListener("click", async () => {
     });
     toast(`Relance lot terminée : ${res.sent || 0} envoyé(s), ${res.failed || 0} échec(s), ${res.skipped || 0} ignoré(s).`, res.failed ? "error" : "success");
     loadScorpionDashboard();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- PACK A: COMMISSION LEDGER ----------------
+
+async function loadCommissionLedger() {
+  const tbody = $("commBalancesTbody");
+  const sel = $("commPayeeSelect");
+  if (!tbody) return;
+  try {
+    const data = await api("/api/growth/commissions");
+    const cur = esc(data.currency || "FCFA");
+    const list = data.balances || [];
+    if (sel) {
+      sel.innerHTML = list.length
+        ? list.map((b) => `<option value="${esc(b.payee_type)}|${esc(b.payee_key)}|${esc(b.payee_name)}">${esc(b.payee_name)} (Dû : ${Math.round(b.due || 0).toLocaleString("fr-FR")} ${cur})</option>`).join("")
+        : '<option value="">Aucun bénéficiaire</option>';
+    }
+    tbody.innerHTML = list.length
+      ? list.map((b) => `
+          <tr>
+            <td><strong>${esc(b.payee_name)}</strong> <span class="badge badge-tag">${b.payee_type === "zed" ? "Zémidjan" : "Commercial"}</span></td>
+            <td class="subtitle" style="font-size:12px;">${esc(b.detail || "")}</td>
+            <td>${Math.round(b.earned || 0).toLocaleString("fr-FR")} ${cur}</td>
+            <td>${Math.round(b.paid || 0).toLocaleString("fr-FR")} ${cur}</td>
+            <td><strong style="color:${b.due > 0 ? "#d97706" : "#15803d"};">${Math.round(b.due || 0).toLocaleString("fr-FR")} ${cur}</strong></td>
+          </tr>
+        `).join("")
+      : '<tr><td colspan="5" class="empty-cell">Aucune commission enregistrée.</td></tr>';
+  } catch (_) {}
+}
+
+$("refreshCommBtn")?.addEventListener("click", loadCommissionLedger);
+$("recordCommPayoutBtn")?.addEventListener("click", async () => {
+  const raw = ($("commPayeeSelect")?.value || "").split("|");
+  const amount = Number($("commAmountInput")?.value || 0);
+  if (raw.length < 2 || amount <= 0) {
+    toast("Sélectionnez un bénéficiaire et saisissez un montant > 0.", "error");
+    return;
+  }
+  try {
+    await api("/api/growth/commissions/payout", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        payee_type: raw[0],
+        payee_key: raw[1],
+        payee_name: raw[2] || raw[1],
+        amount,
+        payment_method: $("commMethodSelect")?.value || "TMoney",
+        payment_ref: ($("commRefInput")?.value || "").trim(),
+      }),
+    });
+    if ($("commAmountInput")) $("commAmountInput").value = "";
+    if ($("commRefInput")) $("commRefInput").value = "";
+    toast("Versement de commission enregistré !", "success");
+    loadCommissionLedger();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- PACK B: QUIZ NIVEAU & CERTIFICATS QR ----------------
+
+async function loadQuizAndCerts() {
+  const qTbody = $("quizResultsTbody");
+  const cTbody = $("certsTbody");
+  if (!qTbody && !cTbody) return;
+  try {
+    const [qr, cr] = await Promise.all([api("/api/growth/placement-tests"), api("/api/growth/certificates")]);
+    if (qTbody) {
+      const items = qr.items || [];
+      qTbody.innerHTML = items.length
+        ? items.map((t) => `
+            <tr>
+              <td><strong>${esc(t.full_name)}</strong></td>
+              <td>${esc(t.phone)}</td>
+              <td><span class="badge badge-st-client">${esc(t.english_level)} (${t.english_score}/6)</span></td>
+              <td>${esc(t.ai_profile)}</td>
+              <td>${esc(t.recommended_program)}</td>
+              <td>${t.rep_username ? `<code>?rep=${esc(t.rep_username)}</code>` : "—"}</td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucun test complété pour le moment.</td></tr>';
+    }
+    if (cTbody) {
+      const certs = cr.items || [];
+      cTbody.innerHTML = certs.length
+        ? certs.map((c) => `
+            <tr>
+              <td><code>${esc(c.cert_code)}</code></td>
+              <td><strong>${esc(c.student_name)}</strong></td>
+              <td>${esc(c.program_title)}</td>
+              <td><span class="badge badge-st-client">${esc(c.grade)}</span></td>
+              <td>${esc(c.issued_date)}</td>
+              <td>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <a class="btn btn-primary btn-xs" href="${esc(c.cert_url)}" target="_blank" rel="noopener">🖨️ PDF</a>
+                  <a class="btn btn-secondary btn-xs" href="${esc(c.verify_url)}" target="_blank" rel="noopener">🔐 Vérifier</a>
+                </div>
+              </td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucun certificat émis pour le moment.</td></tr>';
+    }
+  } catch (_) {}
+}
+
+$("refreshCertsBtn")?.addEventListener("click", loadQuizAndCerts);
+$("copyQuizUrlBtn")?.addEventListener("click", () => copyRepLinkText(`${window.location.origin}/test-niveau`, "Quiz Niveau Express"));
+$("issueCertBtn")?.addEventListener("click", async () => {
+  const student_name = ($("certName")?.value || "").trim();
+  const program_title = ($("certProgram")?.value || "").trim();
+  if (!student_name || !program_title) {
+    toast("Nom de l'apprenant et programme requis.", "error");
+    return;
+  }
+  try {
+    const res = await api("/api/growth/certificates", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        student_name,
+        student_phone: ($("certPhone")?.value || "").trim(),
+        student_email: ($("certEmail")?.value || "").trim(),
+        program_title,
+        grade: ($("certGrade")?.value || "Validé avec Mention").trim(),
+      }),
+    });
+    if ($("certName")) $("certName").value = "";
+    if ($("certPhone")) $("certPhone").value = "";
+    if ($("certEmail")) $("certEmail").value = "";
+    if ($("certProgram")) $("certProgram").value = "";
+    toast(`Certificat ${res.certificate?.cert_code} délivré !`, "success");
+    loadQuizAndCerts();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- PACK C: B2B (10 ECOLES / 20 PME) & AUTOPILOT ----------------
+
+async function loadB2bAndAutopilot() {
+  const tbody = $("b2bPartnersTbody");
+  try {
+    const [b2b, ap] = await Promise.all([api("/api/growth/partners"), api("/api/growth/autopilot")]);
+    const s = b2b.summary || {};
+    if ($("b2bKpiEcoles")) $("b2bKpiEcoles").textContent = `${s.ecoles || 0} / ${s.ecoles_target || 10}`;
+    if ($("b2bKpiPme")) $("b2bKpiPme").textContent = `${s.pme || 0} / ${s.pme_target || 20}`;
+    if ($("b2bKpiAssos")) $("b2bKpiAssos").textContent = `${s.assos || 0} / ${s.assos_target || 15}`;
+    if ($("b2bKpiSigned")) $("b2bKpiSigned").textContent = s.signed || 0;
+
+    if (tbody) {
+      const items = b2b.items || [];
+      tbody.innerHTML = items.length
+        ? items.map((p) => `
+            <tr>
+              <td><strong>${esc(p.org_name)}</strong></td>
+              <td><span class="badge badge-tag">${esc(p.partner_type)}</span></td>
+              <td>${esc(p.contact_name || "—")} <span class="subtitle">${esc(p.phone || "")}</span></td>
+              <td>
+                <select class="select select-sm b2b-stage-sel" data-id="${p.id}" style="width:140px;">
+                  ${["prospect", "rdv_fixe", "atelier_audit", "signe", "actif"].map((st) => `<option value="${st}" ${p.stage === st ? "selected" : ""}>${st}</option>`).join("")}
+                </select>
+              </td>
+              <td>${p.leads_collected || 0}</td>
+              <td><button type="button" class="btn btn-danger btn-xs b2b-del-btn" data-id="${p.id}">🗑</button></td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="6" class="empty-cell">Ajoutez vos premières Écoles, PME ou Associations…</td></tr>';
+      tbody.querySelectorAll(".b2b-stage-sel").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          await api(`/api/growth/partners/${sel.dataset.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ stage: sel.value }),
+          });
+          toast("Statut partenaire mis à jour !", "success");
+          loadB2bAndAutopilot();
+        });
+      });
+      tbody.querySelectorAll(".b2b-del-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Supprimer ce partenaire ?")) return;
+          await api(`/api/growth/partners/${btn.dataset.id}`, { method: "DELETE" });
+          loadB2bAndAutopilot();
+        });
+      });
+    }
+
+    if ($("apAuto137")) $("apAuto137").checked = !!ap.auto_137;
+    if ($("apSatRemind")) $("apSatRemind").checked = !!ap.auto_sat_remind;
+    if ($("apWeeklyBrief")) $("apWeeklyBrief").checked = !!ap.auto_weekly_brief;
+    if ($("apDirectorEmail")) $("apDirectorEmail").value = ap.director_email || "";
+  } catch (_) {}
+}
+
+$("refreshB2bBtn")?.addEventListener("click", loadB2bAndAutopilot);
+$("addB2bPartnerBtn")?.addEventListener("click", async () => {
+  const org_name = ($("b2bOrg")?.value || "").trim();
+  if (!org_name) {
+    toast("Saisissez le nom de l'établissement ou entreprise.", "error");
+    return;
+  }
+  try {
+    await api("/api/growth/partners", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        partner_type: $("b2bType")?.value || "ecole",
+        org_name,
+        contact_name: ($("b2bContact")?.value || "").trim(),
+        phone: ($("b2bPhone")?.value || "").trim(),
+        stage: $("b2bStage")?.value || "prospect",
+        leads_collected: Number($("b2bLeads")?.value || 0),
+      }),
+    });
+    if ($("b2bOrg")) $("b2bOrg").value = "";
+    if ($("b2bContact")) $("b2bContact").value = "";
+    if ($("b2bPhone")) $("b2bPhone").value = "";
+    if ($("b2bLeads")) $("b2bLeads").value = "0";
+    toast("Partenaire B2B ajouté au suivi Scorpion !", "success");
+    loadB2bAndAutopilot();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("saveAutopilotGrowthBtn")?.addEventListener("click", async () => {
+  try {
+    await api("/api/growth/autopilot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        auto_137: !!$("apAuto137")?.checked,
+        auto_sat_remind: !!$("apSatRemind")?.checked,
+        auto_weekly_brief: !!$("apWeeklyBrief")?.checked,
+        director_email: ($("apDirectorEmail")?.value || "").trim(),
+      }),
+    });
+    toast("Paramètres Autopilot Scorpion enregistrés !", "success");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("sendWeeklyBriefNowBtn")?.addEventListener("click", async () => {
+  try {
+    const res = await api("/api/growth/weekly-brief/send", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    toast(`Briefing hebdo envoyé (WA: ${res.whatsapp_sent ? "Oui" : "Non"} · Email: ${res.email_sent ? "Oui" : "Non"}) !`, "success");
   } catch (e) {
     toast(e.message, "error");
   }

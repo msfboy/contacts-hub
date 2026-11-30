@@ -670,6 +670,10 @@ def start_sequence_scheduler(interval_seconds: int = 45) -> None:
                 if tick % 14 == 3:
                     import booking_hub
                     booking_hub.process_due_appointment_reminders()
+                # Every ~15 minutes, run Scorpion Autopilot checks (1-3-7, Sat Masterclass, Monday Brief)
+                if tick % 20 == 5:
+                    import growth_pack
+                    growth_pack.run_scheduled_autopilot_tick(1)
             except Exception:
                 logger.exception("Erreur dans la boucle du scheduler de séquences")
 
