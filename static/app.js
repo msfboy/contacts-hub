@@ -115,7 +115,7 @@ function switchTab(tab) {
   if (tab === "crm") { loadKanban(); loadTasks(); loadSegments(); loadWorkflows(); }
   if (tab === "conversion") { loadWaTemplates(); loadHotSignals(); loadTrackedLinks(); loadLeadForms(); initWaInbox(); loadWaAutopilot(); }
   else { stopWaPolling(); }
-  if (tab === "training-forms") { loadTrainingForms(); loadVipEventAdmin(); }
+  if (tab === "training-forms") { loadTrainingForms(); loadVipEventAdmin(); loadCatalogAdmin(); loadScorpionDashboard(); }
   if (tab === "payments") { loadPayments(); loadQuotes(); loadPaymentGateway(); }
   if (tab === "booking") loadBookingHub();
   if (tab === "dashboard") { loadDashboard(); loadExecutiveBrief(); loadSalesLeaderboard(); loadGeoMap(); loadForecastAndAtRisk(); }
@@ -269,6 +269,8 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "pay-quotes") loadQuotes();
     if (btn.dataset.subtab === "pay-gateway") loadPaymentGateway();
     if (btn.dataset.subtab === "evt-vip") loadVipEventAdmin();
+    if (btn.dataset.subtab === "evt-catalog") loadCatalogAdmin();
+    if (btn.dataset.subtab === "evt-scorpion") loadScorpionDashboard();
   });
 });
 
@@ -2773,6 +2775,7 @@ async function openProfileModal(cid) {
       `${scoreBadge(c.lead_score)} ${emailTypeBadge(c.email_type)} ${mxBadge(c.mx_status)} ${statusBadge(c.status)}` +
       (c.phone ? ` <button class="btn btn-primary btn-sm" id="profCallBtn" title="Appeler ${esc(c.phone)}">📞 Appeler</button>` : "") +
       (c.phone ? ` <button class="btn btn-secondary btn-sm" id="profWaBtn" title="Ouvrir WhatsApp interne">💬 WhatsApp</button>` : "") +
+      (c.email && !c.email.endsWith(".local") ? ` <button class="btn btn-secondary btn-sm" id="profEmailBtn" title="Envoyer un email direct à ${esc(c.email)}">✉️ Email</button>` : "") +
       (c.website ? ` <a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer" class="badge badge-manual">🌐 ${esc(c.website)}</a>` : "") +
       (c.industry ? ` <span class="badge badge-tag">${esc(c.industry)}</span>` : "");
 
@@ -2785,6 +2788,16 @@ async function openProfileModal(cid) {
       profWaBtn.addEventListener("click", () => {
         $("profileModal").classList.add("hidden");
         openWhatsAppForContact(c);
+      });
+    }
+    const profEmailBtn = $("profEmailBtn");
+    if (profEmailBtn) {
+      profEmailBtn.addEventListener("click", () => {
+        openDirectEmailModal({
+          email: c.email,
+          name: c.full_name || "",
+          contactId: c.id,
+        });
       });
     }
 
@@ -5580,6 +5593,12 @@ async function loadSalesLeaderboard() {
       bulkSel.innerHTML = '<option value="">Assigner commercial…</option>' + optsHtml;
       if (curBulk) bulkSel.value = curBulk;
     }
+    const scRepSel = $("scVoucherRep");
+    if (scRepSel) {
+      const curSc = scRepSel.value;
+      scRepSel.innerHTML = '<option value="">Sans commercial dédié</option>' + optsHtml;
+      if (curSc) scRepSel.value = curSc;
+    }
     if (!list.length) {
       tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">Aucune donnée commerciale.</td></tr>';
       return;
@@ -5591,6 +5610,12 @@ async function loadSalesLeaderboard() {
         const rank = isPool ? "—" : (medals[idx] || `#${idx + 1}`);
         const links = r.links || {};
         const btns = [];
+        if (!isPool && links.catalog) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Boutique" data-url="${esc(links.catalog)}" title="${esc(links.catalog)}">🛍️ Boutique</button>`);
+        }
+        if (!isPool && links.voucher) {
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Bon 15k" data-url="${esc(links.voucher)}" title="${esc(links.voucher)}">🎫 Bon 15k</button>`);
+        }
         if (!isPool && links.event) {
           btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Événement" data-url="${esc(links.event)}" title="${esc(links.event)}">🎟️ Événement</button>`);
         }
@@ -5600,14 +5625,9 @@ async function loadSalesLeaderboard() {
         if (!isPool && links.booking) {
           btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="RDV" data-url="${esc(links.booking)}" title="${esc(links.booking)}">📅 RDV</button>`);
         }
-        if (!isPool && (links.event || links.form || links.booking)) {
-          const shareParts = [
-            `Bonjour ${r.display_name} 👋 Voici vos liens personnels ContactsHub (?rep=${r.username}) :`,
-            links.event ? `🎟️ Événement VIP : ${links.event}` : "",
-            links.form ? `🎓 Formation : ${links.form}` : "",
-            links.booking ? `📅 Prise de RDV : ${links.booking}` : "",
-          ].filter(Boolean).join("\n");
-          btns.push(`<a class="btn btn-primary btn-xs" href="https://wa.me/?text=${encodeURIComponent(shareParts)}" target="_blank" rel="noopener" title="Envoyer son kit de liens par WhatsApp">📲 Kit WA</a>`);
+        if (!isPool) {
+          btns.push(`<button type="button" class="btn btn-primary btn-xs rep-send-wa-btn" data-user="${esc(r.username)}" data-phone="${esc(r.phone || "")}" title="Envoyer son kit de liens via WhatsApp Interne (automatique)">📲 Envoyer WA</button>`);
+          btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-send-email-btn" data-user="${esc(r.username)}" data-email="${esc(r.email || "")}" title="Envoyer son kit de liens par Email">✉️ Envoyer Mail</button>`);
         }
         const vipPaid = Number(r.vip_tickets_paid || 0);
         const vipTot = Number(r.vip_tickets_total || 0);
@@ -5617,13 +5637,14 @@ async function loadSalesLeaderboard() {
         const commHtml = isPool
           ? '<span class="subtitle">—</span>'
           : `<strong>${Math.round(r.commission_earned || 0).toLocaleString("fr-FR")} ${cur}</strong> <span class="subtitle" style="font-size:11px;">(${commPct}%)</span>`;
+        const contactHint = [r.phone, r.email].filter(Boolean).join(" · ");
         return `
           <tr>
             <td><strong>${rank}</strong></td>
             <td>
               <strong>${esc(r.display_name)}</strong>
               <span class="subtitle" style="font-size:11.5px;">(${esc(r.role)})</span>
-              ${isPool ? "" : `<div><code style="font-size:11px;">?rep=${esc(r.username)}</code></div>`}
+              ${isPool ? "" : `<div><code style="font-size:11px;">?rep=${esc(r.username)}</code>${contactHint ? ` <span class="subtitle" style="font-size:11px;">· ${esc(contactHint)}</span>` : ""}</div>`}
             </td>
             <td>${r.leads_assigned}</td>
             <td>${vipHtml}</td>
@@ -5639,6 +5660,46 @@ async function loadSalesLeaderboard() {
 
     tbody.querySelectorAll(".rep-copy-btn").forEach((btn) => {
       btn.addEventListener("click", () => copyRepLinkText(btn.dataset.url, btn.dataset.label));
+    });
+    tbody.querySelectorAll(".rep-send-wa-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        let phone = (btn.dataset.phone || "").trim();
+        if (!phone) {
+          phone = (window.prompt(`Numéro WhatsApp de ${btn.dataset.user} (ex: +22890123456) :`) || "").trim();
+          if (!phone) return;
+        }
+        try {
+          await api(`/api/crm/team/${encodeURIComponent(btn.dataset.user)}/send-kit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ channel: "whatsapp", phone }),
+          });
+          toast(`Kit envoyé sur le WhatsApp de ${btn.dataset.user} via WhatsApp Interne !`, "success");
+          loadSalesLeaderboard();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
+    });
+    tbody.querySelectorAll(".rep-send-email-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        let email = (btn.dataset.email || "").trim();
+        if (!email) {
+          email = (window.prompt(`Adresse Email de ${btn.dataset.user} :`) || "").trim();
+          if (!email) return;
+        }
+        try {
+          await api(`/api/crm/team/${encodeURIComponent(btn.dataset.user)}/send-kit`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ channel: "email", email }),
+          });
+          toast(`Kit envoyé par Email à ${email} !`, "success");
+          loadSalesLeaderboard();
+        } catch (e) {
+          toast(e.message, "error");
+        }
+      });
     });
   } catch (e) {
     tbody.innerHTML = `<tr><td colspan="9" class="empty-cell">${esc(e.message)}</td></tr>`;
@@ -5665,6 +5726,8 @@ $("saveTeamCommBtn")?.addEventListener("click", async () => {
 $("quickAddRepBtn")?.addEventListener("click", async () => {
   const displayName = ($("quickRepName")?.value || "").trim();
   const username = ($("quickRepUser")?.value || "").trim();
+  const phone = ($("quickRepPhone")?.value || "").trim();
+  const email = ($("quickRepEmail")?.value || "").trim();
   const role = ($("quickRepRole")?.value || "commercial").trim();
   if (!displayName && !username) {
     toast("Saisissez le nom du collaborateur.", "error");
@@ -5674,10 +5737,12 @@ $("quickAddRepBtn")?.addEventListener("click", async () => {
     const res = await api("/api/crm/team/quick-add", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ display_name: displayName, username, role }),
+      body: JSON.stringify({ display_name: displayName, username, phone, email, role }),
     });
     if ($("quickRepName")) $("quickRepName").value = "";
     if ($("quickRepUser")) $("quickRepUser").value = "";
+    if ($("quickRepPhone")) $("quickRepPhone").value = "";
+    if ($("quickRepEmail")) $("quickRepEmail").value = "";
     toast(`Collaborateur ${res.user?.display_name || res.user?.username} ajouté avec ses liens ?rep= !`, "success");
     loadSalesLeaderboard();
   } catch (e) {
@@ -6182,6 +6247,252 @@ $("remindJ1VipBtn")?.addEventListener("click", async () => {
   try {
     const res = await api(`/api/events/${_currentVipEventId}/remind-j1`, { method: "POST" });
     toast(`Rappel J-1 terminé : ${res.sent || 0} envoyé(s), ${res.failed || 0} échec(s).`, "success");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- DIRECT 1-TO-1 EMAIL MODAL ----------------
+
+function openDirectEmailModal({ email = "", name = "", contactId = "" } = {}) {
+  const modal = $("directEmailModal");
+  if (!modal) return;
+  if ($("deToEmail")) $("deToEmail").value = email || "";
+  if ($("deContactId")) $("deContactId").value = contactId || "";
+  if ($("deSubject") && !$("deSubject").value) {
+    $("deSubject").value = name ? `Bonjour ${name.split(" ")[0]} — MSF GROUP` : "";
+  }
+  modal.classList.remove("hidden");
+}
+
+$("openQuickDirectEmailBtn")?.addEventListener("click", () => openDirectEmailModal());
+$("closeDirectEmailBtn")?.addEventListener("click", () => $("directEmailModal")?.classList.add("hidden"));
+$("deCancelBtn")?.addEventListener("click", () => $("directEmailModal")?.classList.add("hidden"));
+$("deSendBtn")?.addEventListener("click", async () => {
+  const to_email = ($("deToEmail")?.value || "").trim();
+  const subject = ($("deSubject")?.value || "").trim();
+  const body = ($("deBody")?.value || "").trim();
+  const contact_id = $("deContactId")?.value ? Number($("deContactId").value) : null;
+  if (!to_email || !subject || !body) {
+    toast("Renseignez l'email, l'objet et le message.", "error");
+    return;
+  }
+  try {
+    await api("/api/email/send-direct", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to_email, subject, body, contact_id }),
+    });
+    toast(`Email envoyé à ${to_email} !`, "success");
+    $("directEmailModal")?.classList.add("hidden");
+    if ($("deSubject")) $("deSubject").value = "";
+    if ($("deBody")) $("deBody").value = "";
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- CATALOGUE (3 PÔLES + LIVRES E-BOOK & PHYSIQUES) ----------------
+
+async function loadCatalogAdmin() {
+  const itemsTbody = $("catItemsTbody");
+  const ordersTbody = $("catOrdersTbody");
+  if (!itemsTbody && !ordersTbody) return;
+  try {
+    const [ci, co] = await Promise.all([api("/api/catalog/items"), api("/api/catalog/orders")]);
+    if (itemsTbody) {
+      const items = ci.items || [];
+      itemsTbody.innerHTML = items.length
+        ? items.map((it) => {
+            const fmtBadge = it.item_format === "ebook"
+              ? '<span class="badge badge-st-contacted">📱 E-Book PDF</span>'
+              : (it.item_format === "physical_book" ? '<span class="badge badge-st-followup">📖 Livre Physique</span>' : `<span class="badge badge-st-client">${esc(it.pole_label)}</span>`);
+            return `
+              <tr>
+                <td><strong>${esc(it.title)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(it.subtitle || "")}</div></td>
+                <td>${fmtBadge}</td>
+                <td><strong>${Math.round(it.price || 0).toLocaleString("fr-FR")} ${esc(it.currency)}</strong></td>
+                <td>${it.stock < 0 ? "Illimité" : it.stock}</td>
+                <td><button type="button" class="btn btn-danger btn-xs cat-del-btn" data-id="${it.id}">🗑</button></td>
+              </tr>
+            `;
+          }).join("")
+        : '<tr><td colspan="5" class="empty-cell">Aucun article.</td></tr>';
+      itemsTbody.querySelectorAll(".cat-del-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Supprimer cet article du catalogue ?")) return;
+          await api(`/api/catalog/items/${btn.dataset.id}`, { method: "DELETE" });
+          loadCatalogAdmin();
+        });
+      });
+    }
+    if (ordersTbody) {
+      const orders = co.orders || [];
+      ordersTbody.innerHTML = orders.length
+        ? orders.map((o) => `
+            <tr>
+              <td><code>${esc(o.order_ref)}</code></td>
+              <td><strong>${esc(o.customer_name)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(o.customer_phone)}${o.delivery_address ? ` · ${esc(o.delivery_address)}` : ""}</div></td>
+              <td>${esc(o.item_title)} ×${o.quantity}</td>
+              <td><strong>${Math.round(o.total_amount || 0).toLocaleString("fr-FR")} FCFA</strong></td>
+              <td>${o.rep_username ? `<code>?rep=${esc(o.rep_username)}</code>` : "—"}</td>
+              <td><span class="badge ${o.payment_status === "paid" ? "badge-st-client" : "badge-st-followup"}">${o.payment_status === "paid" ? "✅ Payé" : "⏳ En attente"}</span></td>
+              <td>${o.payment_status !== "paid" ? `<button type="button" class="btn btn-primary btn-xs cat-pay-btn" data-id="${o.id}">✅ Confirmer &amp; Livrer</button>` : (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 Lien PDF</a>` : "✅ Livré")}</td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="7" class="empty-cell">Aucune commande catalogue pour le moment.</td></tr>';
+      ordersTbody.querySelectorAll(".cat-pay-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api(`/api/catalog/orders/${btn.dataset.id}/confirm-payment`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({}),
+            });
+            toast("Commande validée, reçu créé et livraison débloquée !", "success");
+            loadCatalogAdmin();
+            loadSalesLeaderboard();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+    }
+  } catch (_) {}
+}
+
+$("refreshCatalogAdminBtn")?.addEventListener("click", loadCatalogAdmin);
+$("refreshCatOrdersBtn")?.addEventListener("click", loadCatalogAdmin);
+$("copyCatalogUrlBtn")?.addEventListener("click", () => {
+  copyRepLinkText(`${window.location.origin}/catalogue`, "Boutique & Catalogue MSF");
+});
+$("addCatItemBtn")?.addEventListener("click", async () => {
+  const title = ($("catItemTitle")?.value || "").trim();
+  const category = ($("catItemCategory")?.value || "pole_1").trim();
+  const price = Number($("catItemPrice")?.value || 0);
+  const delivery_url = ($("catItemUrl")?.value || "").trim();
+  const stock = Number($("catItemStock")?.value || -1);
+  const description = ($("catItemDesc")?.value || "").trim();
+  if (!title) {
+    toast("Saisissez le titre du produit ou de la formation.", "error");
+    return;
+  }
+  try {
+    await api("/api/catalog/items", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title, category, price, delivery_url, stock, description }),
+    });
+    if ($("catItemTitle")) $("catItemTitle").value = "";
+    if ($("catItemDesc")) $("catItemDesc").value = "";
+    if ($("catItemUrl")) $("catItemUrl").value = "";
+    toast("Article ajouté au Catalogue Officiel MSF GROUP !", "success");
+    loadCatalogAdmin();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- PLAN COMMERCIAL SCORPION 90J (15 000 F & 1-3-7) ----------------
+
+async function loadScorpionDashboard() {
+  const vTbody = $("scVouchersTbody");
+  const fTbody = $("scFollowupTbody");
+  if (!vTbody && !fTbody) return;
+  try {
+    const data = await api("/api/scorpion/dashboard");
+    const k = data.kpis || {};
+    if ($("scKpiLeads")) $("scKpiLeads").textContent = k.leads_week ?? 0;
+    if ($("scKpiRelances")) $("scKpiRelances").textContent = k.relances_week ?? 0;
+    if ($("scKpiCheckins")) $("scKpiCheckins").textContent = k.vouchers_checked ?? 0;
+    if ($("scKpiClients")) $("scKpiClients").textContent = k.clients_week ?? 0;
+    if ($("scKpiRdv")) $("scKpiRdv").textContent = k.rdv_week ?? 0;
+
+    if (vTbody) {
+      const vs = data.vouchers || [];
+      vTbody.innerHTML = vs.length
+        ? vs.map((v) => `
+            <tr>
+              <td><code>${esc(v.code)}</code></td>
+              <td><span class="badge badge-tag">${esc(v.channel_tag)}</span></td>
+              <td>${v.rep_username ? `<code>?rep=${esc(v.rep_username)}</code>` : "—"}</td>
+              <td>${v.holder_name ? `<strong>${esc(v.holder_name)}</strong> <span class="subtitle">(${esc(v.holder_phone)})</span>` : '<span class="subtitle">Disponible</span>'}</td>
+              <td>${esc(v.expires_at || "—")}</td>
+              <td>${v.status === "checked_in" ? '<span class="badge badge-st-client">✅ Présent + Data 500F</span>' : (v.status === "claimed" ? '<span class="badge badge-st-followup">📲 Scanné</span>' : '<span class="subtitle">Émis</span>')}</td>
+              <td>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-secondary btn-xs sc-copy-voucher-btn" data-url="${esc(v.public_url)}">📋 Lien</button>
+                  ${v.status !== "checked_in" ? `<button type="button" class="btn btn-primary btn-xs sc-checkin-btn" data-id="${v.id}">✅ Check-In + 500F Data</button>` : ""}
+                </div>
+              </td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="7" class="empty-cell">Aucun ticket privilège généré pour le moment.</td></tr>';
+      vTbody.querySelectorAll(".sc-copy-voucher-btn").forEach((b) => {
+        b.addEventListener("click", () => copyRepLinkText(b.dataset.url, "Bon 15 000 FCFA"));
+      });
+      vTbody.querySelectorAll(".sc-checkin-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+          try {
+            await api(`/api/scorpion/vouchers/${b.dataset.id}/checkin`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            toast("Présence physique confirmée + Pass Data 500 F débloqué !", "success");
+            loadScorpionDashboard();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+    }
+
+    if (fTbody) {
+      const q = data.followup_queue || [];
+      fTbody.innerHTML = q.length
+        ? q.map((item) => `
+            <tr>
+              <td><strong>${esc(item.full_name)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(item.phone || item.email)} · J+${item.age_days}</div></td>
+              <td><span class="badge badge-st-followup">${esc(item.stage_label)}</span></td>
+              <td style="max-width:420px;font-size:12px;">${esc(item.suggested_message)}</td>
+              <td>
+                <div style="display:flex;gap:5px;flex-wrap:wrap;">
+                  ${item.phone ? `<button type="button" class="btn btn-primary btn-xs sc-send-btn" data-cid="${item.contact_id}" data-stage="${esc(item.stage)}" data-ch="whatsapp">📲 WA Interne</button>` : ""}
+                  ${item.email && !item.email.endsWith(".local") ? `<button type="button" class="btn btn-secondary btn-xs sc-send-btn" data-cid="${item.contact_id}" data-stage="${esc(item.stage)}" data-ch="email">✉️ Email</button>` : ""}
+                </div>
+              </td>
+            </tr>
+          `).join("")
+        : '<tr><td colspan="4" class="empty-cell">Tous les prospects actifs sont à jour dans le protocole 1-3-7 🎉</td></tr>';
+      fTbody.querySelectorAll(".sc-send-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+          try {
+            await api("/api/scorpion/followup/send", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ contact_id: Number(b.dataset.cid), stage: b.dataset.stage, channel: b.dataset.ch }),
+            });
+            toast(`Relance Scorpion ${b.dataset.stage.toUpperCase()} (${b.dataset.ch}) envoyée !`, "success");
+            loadScorpionDashboard();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+    }
+  } catch (_) {}
+}
+
+$("refreshScorpionBtn")?.addEventListener("click", loadScorpionDashboard);
+$("genVoucherBtn")?.addEventListener("click", async () => {
+  const channel_tag = ($("scVoucherChannel")?.value || "ZED-01").trim();
+  const count = Number($("scVoucherCount")?.value || 5);
+  const rep_username = ($("scVoucherRep")?.value || "").trim();
+  try {
+    const res = await api("/api/scorpion/vouchers/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ channel_tag, count, rep_username }),
+    });
+    toast(`${res.count} bon(s) privilège 15 000 FCFA (${channel_tag}) généré(s) !`, "success");
+    loadScorpionDashboard();
   } catch (e) {
     toast(e.message, "error");
   }

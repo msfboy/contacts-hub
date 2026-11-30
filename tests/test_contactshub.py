@@ -806,6 +806,161 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("?rep=koffi_rep", rep_entry["links"]["event"])
         self.assertIn("?rep=koffi_rep", rep_entry["links"]["form"])
         self.assertIn("?rep=koffi_rep", rep_entry["links"]["booking"])
+        self.assertIn("?rep=koffi_rep", rep_entry["links"]["catalog"])
+        self.assertIn("?rep=koffi_rep", rep_entry["links"]["voucher"])
+
+    # --- 20. Internal WA/Email Kit, Direct Email, Catalog (3 Poles + Books) & Scorpion 90d ---
+    def test_20_direct_wa_email_catalog_and_scorpion(self):
+        from unittest.mock import patch
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # Seed a test SMTP account so direct emails & email kit can run without real network
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO smtp_accounts (label, host, port, username, password, from_name, use_tls, daily_limit, enabled, created_at)
+                VALUES ('Test SMTP', 'smtp.example.com', 587, 'noreply@msf.tg', ?, 'MSF GROUP', 1, 500, 1, '2026-01-01T00:00:00')
+                """,
+                (db.encrypt_secret("secret123"),),
+            )
+
+        # 1. Quick-add collaborator with phone & email + send kit internally (WA + Email)
+        r_add = self.client.post(
+            "/api/crm/team/quick-add",
+            headers=hdrs,
+            json={
+                "display_name": "Afi Scorpion",
+                "username": "afi_scorp",
+                "phone": "+22890123499",
+                "email": "afi.scorp@msf.tg",
+            },
+        )
+        self.assertEqual(r_add.status_code, 201)
+
+        with patch("wa_client.bridge_post", return_value={"ok": True}) as mock_wa, \
+             patch("campaigns._smtp_transmit") as mock_smtp:
+            r_kit = self.client.post(
+                "/api/crm/team/afi_scorp/send-kit",
+                headers=hdrs,
+                json={"channel": "both"},
+            )
+            self.assertEqual(r_kit.status_code, 200)
+            self.assertTrue(r_kit.get_json()["ok"])
+            self.assertTrue(mock_wa.called)
+            self.assertTrue(mock_smtp.called)
+            self.assertIn("?rep=afi_scorp", mock_wa.call_args[0][1]["text"])
+
+            # 2. Direct 1-to-1 Email endpoint
+            db.upsert_contacts(
+                records=[{"email": "direct.prospect@example.com", "full_name": "Direct Prospect", "phone": "+22891000011"}],
+                source_type="manual",
+                source_name="test20",
+            )
+            with db.get_conn() as conn:
+                cid = conn.execute("SELECT id FROM contacts WHERE email = 'direct.prospect@example.com'").fetchone()["id"]
+            r_em = self.client.post(
+                "/api/email/send-direct",
+                headers=hdrs,
+                json={
+                    "to_email": "direct.prospect@example.com",
+                    "subject": "Votre E-Book MSF GROUP",
+                    "body": "Bonjour {prenom}, voici les détails.",
+                    "contact_id": cid,
+                },
+            )
+            self.assertEqual(r_em.status_code, 200)
+            self.assertTrue(r_em.get_json()["ok"])
+
+        # 3. Official Catalog (3 Poles + Electronic & Physical Books) & Paid Fulfillment
+        r_cat_pub = self.client.get("/catalogue?rep=afi_scorp")
+        self.assertEqual(r_cat_pub.status_code, 200)
+        self.assertIn("E-Book PDF", r_cat_pub.get_data(as_text=True))
+
+        r_items = self.client.get("/api/catalog/items")
+        self.assertEqual(r_items.status_code, 200)
+        items = r_items.get_json()["items"]
+        cats = {it["category"] for it in items}
+        self.assertTrue({"book_ebook", "book_physical", "pole_1", "pole_2", "pole_3"}.issubset(cats))
+        ebook_item = next(it for it in items if it["item_format"] == "ebook")
+
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("campaigns._smtp_transmit"):
+            r_ord = self.client.post(
+                "/api/catalog/order",
+                json={
+                    "item_id": ebook_item["id"],
+                    "customer_name": "Kossi Acheteur",
+                    "customer_phone": "+22894556677",
+                    "customer_email": "kossi.ebook@example.com",
+                    "quantity": 1,
+                    "payment_method": "TMoney",
+                    "rep": "afi_scorp",
+                },
+            )
+            self.assertEqual(r_ord.status_code, 201)
+            ord_id = r_ord.get_json()["id"]
+
+            r_pay_ord = self.client.post(
+                f"/api/catalog/orders/{ord_id}/confirm-payment",
+                headers=hdrs,
+                json={"payment_ref": "TM-CAT-99"},
+            )
+            self.assertEqual(r_pay_ord.status_code, 200)
+            dl_tok = r_pay_ord.get_json()["download_token"]
+            self.assertTrue(bool(dl_tok))
+
+            r_dl = self.client.get(f"/catalogue/download/{dl_tok}")
+            self.assertEqual(r_dl.status_code, 200)
+
+        # 4. Scorpion 90-Day Strategy: 15,000 FCFA Voucher, Check-In & 1-3-7 Follow-Up
+        r_gen = self.client.post(
+            "/api/scorpion/vouchers/generate",
+            headers=hdrs,
+            json={"channel_tag": "ZED-01", "count": 1, "rep_username": "afi_scorp"},
+        )
+        self.assertEqual(r_gen.status_code, 201)
+        v_code = r_gen.get_json()["created"][0]["code"]
+        v_id = r_gen.get_json()["created"][0]["id"]
+
+        r_bon_get = self.client.get(f"/bon/{v_code}?rep=afi_scorp")
+        self.assertEqual(r_bon_get.status_code, 200)
+        self.assertIn("15 000 FCFA", r_bon_get.get_data(as_text=True))
+
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_claim = self.client.post(
+                "/api/scorpion/claim",
+                json={
+                    "code": v_code,
+                    "holder_name": "Kodjo Zémidjan Lead",
+                    "holder_phone": "+22894889900",
+                    "holder_email": "kodjo.zed@example.com",
+                    "rep": "afi_scorp",
+                },
+            )
+        self.assertEqual(r_claim.status_code, 201)
+        v_cid = r_claim.get_json()["voucher"]["contact_id"]
+
+        r_chk = self.client.post(
+            f"/api/scorpion/vouchers/{v_id}/checkin",
+            headers=hdrs,
+            json={"send_bonus_data": True},
+        )
+        self.assertEqual(r_chk.status_code, 200)
+        self.assertEqual(r_chk.get_json()["voucher"]["status"], "checked_in")
+        self.assertEqual(r_chk.get_json()["voucher"]["bonus_data_sent"], 1)
+
+        with patch("wa_client.bridge_post", return_value={"ok": True}):
+            r_fu = self.client.post(
+                "/api/scorpion/followup/send",
+                headers=hdrs,
+                json={"contact_id": v_cid, "stage": "j1", "channel": "whatsapp"},
+            )
+            self.assertEqual(r_fu.status_code, 200)
+
+        r_sc_dash = self.client.get("/api/scorpion/dashboard")
+        self.assertEqual(r_sc_dash.status_code, 200)
+        self.assertGreaterEqual(r_sc_dash.get_json()["kpis"]["vouchers_checked"], 1)
 
 
 if __name__ == "__main__":

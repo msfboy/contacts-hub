@@ -1296,6 +1296,8 @@
 
         <div class="subtabs">
           <button class="subtab active" data-subtab="evt-vip">🎟️ Événement VIP &amp; QR Code (Lomé)</button>
+          <button class="subtab" data-subtab="evt-catalog">🛍️ Boutique &amp; 3 Pôles MSF</button>
+          <button class="subtab" data-subtab="evt-scorpion">🦂 Plan Scorpion 90j (15 000 F &amp; 1-3-7)</button>
           <button class="subtab" data-subtab="evt-forms">🎓 Formulaires Formation</button>
         </div>
 
@@ -1333,6 +1335,119 @@
               <table class="data-table">
                 <thead><tr><th>Billet</th><th>Invité VIP</th><th>T-Shirt</th><th>Paiement</th><th>Check-In</th><th>Action</th></tr></thead>
                 <tbody id="evtRegsTbody"><tr><td colspan="6" class="empty-cell">Chargement des réservations VIP…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="subtab-evt-catalog">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">🛍️ Librairie (E-Books &amp; Livres Physiques) + 3 Pôles Officiels MSF GROUP</h3>
+                <div class="subtitle" style="margin-top:2px;">Pôle 1 Langues · Pôle 2 Informatique &amp; IA (Python, Robotique, Business) · Pôle 3 Automatisation PME · Livres PDF &amp; Imprimés.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-primary btn-sm" href="/catalogue" target="_blank" rel="noopener noreferrer">🌐 Ouvrir la Boutique Publique</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="copyCatalogUrlBtn">📋 Copier le lien</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="refreshCatalogAdminBtn">↻</button>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:10px;">
+              <label class="field"><span>Titre du livre / formation *</span><input type="text" id="catItemTitle" class="input" placeholder="Ex: E-Book Maîtriser Python &amp; l'IA" /></label>
+              <label class="field"><span>Catégorie &amp; Format *</span>
+                <select id="catItemCategory" class="select">
+                  <option value="book_ebook">📱 Livre Électronique (E-Book PDF)</option>
+                  <option value="book_physical">📖 Livre Physique (Papier)</option>
+                  <option value="pole_1">🌍 Pôle 1 · Langues &amp; Communication</option>
+                  <option value="pole_2">💻 Pôle 2 · Informatique &amp; IA</option>
+                  <option value="pole_3">⚙️ Pôle 3 · Automatisation &amp; Processus</option>
+                </select>
+              </label>
+              <label class="field"><span>Prix (FCFA) *</span><input type="number" id="catItemPrice" class="input" value="5000" min="0" step="500" /></label>
+              <label class="field"><span>Lien PDF / Drive (E-Book)</span><input type="url" id="catItemUrl" class="input" placeholder="https://drive.google.com/..." /></label>
+              <label class="field"><span>Stock (-1 = illimité)</span><input type="number" id="catItemStock" class="input" value="-1" /></label>
+              <label class="field"><span>Description courte</span><input type="text" id="catItemDesc" class="input" placeholder="Sous-titre / contenu inclus" /></label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
+              <button type="button" class="btn btn-primary btn-sm" id="addCatItemBtn">➕ Ajouter au Catalogue</button>
+            </div>
+            <div class="table-wrap" style="max-height:280px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Article / Programme</th><th>Pôle / Format</th><th>Prix</th><th>Stock</th><th>Action</th></tr></thead>
+                <tbody id="catItemsTbody"><tr><td colspan="5" class="empty-cell">Chargement du catalogue…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card card-accent-primary" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <h3 style="margin:0;">📦 Commandes Catalogue &amp; Livraisons (E-Books + Livres Physiques)</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="refreshCatOrdersBtn">↻ Actualiser</button>
+            </div>
+            <div class="table-wrap" style="max-height:280px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Réf.</th><th>Client &amp; Adresse</th><th>Article &amp; Format</th><th>Total</th><th>Rep (?rep=)</th><th>Statut</th><th>Action</th></tr></thead>
+                <tbody id="catOrdersTbody"><tr><td colspan="7" class="empty-cell">Aucune commande catalogue pour le moment.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="subtab-evt-scorpion">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">🦂 Plan Commercial Scorpion 90 Jours — Avédji Limousine (Lomé)</h3>
+                <div class="subtitle" style="margin-top:2px;">Pilotage hebdomadaire (Slide 10), Tickets Privilèges 15 000 FCFA Anti-Fraude (QR + Wi-Fi/Data) &amp; Protocole Relance 1-3-7.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-primary btn-sm" href="/bon/VIP15K" target="_blank" rel="noopener noreferrer">🎫 Page Bon 15 000 F</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="refreshScorpionBtn">↻ Actualiser</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin-bottom:14px;">
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Leads / 7 jours</div><strong id="scKpiLeads" style="font-size:20px;">0</strong><div class="subtitle" style="font-size:11px;">Cible : 80–120 / sem.</div></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Relances 1-3-7</div><strong id="scKpiRelances" style="font-size:20px;">0</strong><div class="subtitle" style="font-size:11px;">Cible : Protocole 1-3-7</div></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Bons Check-In Centre</div><strong id="scKpiCheckins" style="font-size:20px;">0</strong><div class="subtitle" style="font-size:11px;">Cible : 20–35 / Samedi</div></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">Nouveaux Clients (7j)</div><strong id="scKpiClients" style="font-size:20px;">0</strong><div class="subtitle" style="font-size:11px;">Cible : 5–12 inscrits/sem.</div></div>
+              <div class="card" style="padding:12px;"><div class="subtitle" style="font-size:11.5px;">RDV Samedi / B2B (7j)</div><strong id="scKpiRdv" style="font-size:20px;">0</strong><div class="subtitle" style="font-size:11px;">Cible : 3–5 RDV/sem.</div></div>
+            </div>
+
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);">
+              <select id="scVoucherChannel" class="select select-sm" style="width:190px;">
+                <option value="ZED-01">🏍️ ZED-01 (Zémidjan)</option>
+                <option value="ECOLE">🏫 ECOLE (Club IA/Anglais)</option>
+                <option value="EGLISE">⛪ EGLISE (Dimanche)</option>
+                <option value="ASSO">🤝 ASSO (Associations)</option>
+                <option value="BINOME">👥 BINOME (Banques/Carrefours)</option>
+                <option value="CENTRE">🏢 CENTRE (Léo 2000)</option>
+                <option value="VIP15K">👑 VIP15K (Général)</option>
+              </select>
+              <input type="number" id="scVoucherCount" class="input input-sm" min="1" max="50" value="5" style="width:80px;" title="Nombre de bons à générer" />
+              <select id="scVoucherRep" class="select select-sm" style="width:190px;"><option value="">Sans commercial dédié</option></select>
+              <button type="button" class="btn btn-primary btn-sm" id="genVoucherBtn">🎫 Générer Tickets 15 000 F</button>
+            </div>
+
+            <div class="table-wrap" style="max-height:220px;overflow:auto;margin-bottom:14px;">
+              <table class="data-table">
+                <thead><tr><th>Code Bon</th><th>Canal Terrain</th><th>Commercial</th><th>Détenteur (WhatsApp)</th><th>Expiration</th><th>Check-In Centre</th><th>Action</th></tr></thead>
+                <tbody id="scVouchersTbody"><tr><td colspan="7" class="empty-cell">Générez vos premiers tickets traçables 15 000 FCFA…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card card-accent-primary" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">⚡ File Protocole de Relance Scientifique « 1 – 3 – 7 »</h3>
+                <div class="subtitle" style="margin-top:2px;">Envoyez les scripts J+1, J+3 (Preuve Sociale) et J+7 (Expiration 48h) en 1 clic via WhatsApp interne ou Email direct.</div>
+              </div>
+            </div>
+            <div class="table-wrap" style="max-height:300px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Prospect</th><th>Étape 1-3-7</th><th>Script suggéré</th><th>Envoi Interne (1-clic)</th></tr></thead>
+                <tbody id="scFollowupTbody"><tr><td colspan="4" class="empty-cell">Chargement de la file de relance 1-3-7…</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -1616,9 +1731,11 @@ Virement</textarea></label>
               </div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface-muted, rgba(148,163,184,0.08));">
-              <input type="text" id="quickRepName" class="input input-sm" placeholder="Nom collaborateur (ex: Koffi Mensah)" style="min-width:190px;flex:1;" />
-              <input type="text" id="quickRepUser" class="input input-sm" placeholder="Code ?rep= (ex: koffi, optionnel)" style="width:200px;" />
-              <select id="quickRepRole" class="select select-sm" style="width:140px;">
+              <input type="text" id="quickRepName" class="input input-sm" placeholder="Nom collaborateur (ex: Koffi Mensah)" style="min-width:170px;flex:1;" />
+              <input type="text" id="quickRepUser" class="input input-sm" placeholder="Code ?rep= (ex: koffi)" style="width:150px;" />
+              <input type="tel" id="quickRepPhone" class="input input-sm" placeholder="WhatsApp (+228...)" style="width:155px;" />
+              <input type="email" id="quickRepEmail" class="input input-sm" placeholder="Email collaborateur" style="width:170px;" />
+              <select id="quickRepRole" class="select select-sm" style="width:130px;">
                 <option value="commercial">Commercial</option>
                 <option value="manager">Manager</option>
                 <option value="admin">Admin</option>
@@ -2071,9 +2188,12 @@ Virement</textarea></label>
 
           <div class="emailing-grid">
             <div class="card" style="padding:18px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
                 <h3 style="margin:0;">Modèles & Rédaction</h3>
-                <button class="btn btn-ghost btn-sm" id="newTemplateBtn">+ Nouveau</button>
+                <div style="display:flex;gap:6px;">
+                  <button type="button" class="btn btn-primary btn-sm" id="openQuickDirectEmailBtn">✉️ Email Direct (1-à-1)</button>
+                  <button class="btn btn-ghost btn-sm" id="newTemplateBtn">+ Nouveau</button>
+                </div>
               </div>
               <div style="display:flex;gap:8px;margin-bottom:12px;">
                 <select id="templateSelect" class="select" style="flex:1;"></select>
@@ -2618,6 +2738,31 @@ Virement</textarea></label>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" id="closePreviewBtn2">Fermer</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Direct 1-to-1 Email Modal -->
+  <div class="modal-backdrop hidden" id="directEmailModal">
+    <div class="modal" style="max-width:560px;">
+      <div class="modal-header">
+        <div>
+          <h2>✉️ Envoyer un Email Direct</h2>
+          <div class="subtitle" style="font-size:12px;">Envoi immédiat via votre serveur SMTP configuré (loggé automatiquement dans la fiche CRM).</div>
+        </div>
+        <button type="button" class="icon-btn" id="closeDirectEmailBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="deContactId" />
+        <div class="form-grid">
+          <label class="field full"><span>Destinataire (Email) *</span><input type="email" id="deToEmail" class="input" placeholder="client@entreprise.com" /></label>
+          <label class="field full"><span>Objet de l'email *</span><input type="text" id="deSubject" class="input" placeholder="Ex: Votre proposition MSF GROUP" /></label>
+          <label class="field full"><span>Message *</span><textarea id="deBody" class="input" rows="7" placeholder="Bonjour {prenom}, ..."></textarea></label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="deCancelBtn">Annuler</button>
+        <button type="button" class="btn btn-primary" id="deSendBtn">✉️ Envoyer maintenant</button>
       </div>
     </div>
   </div>

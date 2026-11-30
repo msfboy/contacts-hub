@@ -1,0 +1,1017 @@
+"""MSF GROUP Official Catalog (3 Poles + Electronic & Physical Books) & Scorpion 90-Day Engine."""
+
+import re
+import secrets
+import unicodedata
+from datetime import datetime, timedelta
+from typing import Any, Dict, List, Optional
+
+import campaigns
+import db
+import payments_hub
+import wa_client
+
+
+def _now() -> str:
+    return datetime.now().isoformat(timespec="seconds")
+
+
+def _slugify(text: str) -> str:
+    ascii_txt = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode("ascii").lower()
+    s = re.sub(r"[^a-z0-9]+", "-", ascii_txt).strip("-")
+    return s[:64] or secrets.token_hex(4)
+
+
+DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
+    # --- LIVRES ÉLECTRONIQUES (E-BOOKS PDF) ---
+    {
+        "slug": "ebook-anglais-pro-ia-pack",
+        "category": "book_ebook",
+        "pole_label": "📚 Livres Électroniques (E-Book PDF)",
+        "title": "E-Book : 50 Phrases Anglais Pro & 30 Prompts IA Métier",
+        "subtitle": "Version Électronique PDF — Livraison immédiate WhatsApp & Email",
+        "description": "Guide pratique complet pour maîtriser l'anglais en entretien/entreprise et automatiser votre productivité quotidienne grâce à l'IA.",
+        "item_format": "ebook",
+        "price": 5000,
+        "featured": 1,
+    },
+    {
+        "slug": "ebook-toefl-ielts-reussite",
+        "category": "book_ebook",
+        "pole_label": "📚 Livres Électroniques (E-Book PDF)",
+        "title": "E-Book : Méthode Score Élevé TOEFL & IELTS",
+        "subtitle": "Version Électronique PDF + Fiches d'entraînement",
+        "description": "Stratégies de rédaction, compréhension orale et vocabulaire académique pour décrocher votre certification internationale.",
+        "item_format": "ebook",
+        "price": 7500,
+        "featured": 1,
+    },
+    # --- LIVRES PHYSIQUES (PAPIER) ---
+    {
+        "slug": "livre-manuel-anglais-pratique-tome1",
+        "category": "book_physical",
+        "pole_label": "📖 Livres Physiques (Édition Imprimée)",
+        "title": "Livre Imprimé : Manuel Complet Anglais Pratique & Immersion",
+        "subtitle": "Version Physique reliée — Retrait Avédji Limousine ou livraison Lomé",
+        "description": "Support officiel papier de l'académie : grammaire vivante, dialogues professionnels et exercices corrigés.",
+        "item_format": "physical_book",
+        "price": 10000,
+        "stock": 50,
+        "featured": 1,
+    },
+    {
+        "slug": "livre-python-ia-etudiants-entrepreneurs",
+        "category": "book_physical",
+        "pole_label": "📖 Livres Physiques (Édition Imprimée)",
+        "title": "Livre Imprimé : Python, IA & Création d'Outils Business",
+        "subtitle": "Version Physique reliée — Édition Pédagogique MSF GROUP",
+        "description": "Apprenez Python pas à pas et construisez vos propres automatisations et outils numériques pour PME.",
+        "item_format": "physical_book",
+        "price": 12000,
+        "stock": 40,
+        "featured": 1,
+    },
+    # --- PÔLE 1 : LANGUES & COMMUNICATION INTERNATIONALE ---
+    {
+        "slug": "pole1-anglais-allemand-pro",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "Anglais & Allemand (Pro, Général, Certifications)",
+        "subtitle": "Formation modulaire présentiel (Avédji) ou en ligne",
+        "description": "Parcours accéléré du niveau A1 à C1 pour particuliers, cadres et étudiants.",
+        "item_format": "service",
+        "price": 35000,
+        "featured": 1,
+    },
+    {
+        "slug": "pole1-msf-kid-programm",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "MSF KID PROGRAMM (Anglais pour enfants)",
+        "subtitle": "Pédagogie ludique, jeux oraux et encadrement scolaire",
+        "description": "Développez l'aisance orale de vos enfants dès le primaire et le collège.",
+        "item_format": "service",
+        "price": 25000,
+    },
+    {
+        "slug": "pole1-programm-aspire",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "PROGRAMM ASPIRE (Anglais pour étudiants)",
+        "subtitle": "Préparation carrière, bourses & stages internationaux",
+        "description": "Programme dédié aux étudiants souhaitant parler anglais avec fluidité et confiance.",
+        "item_format": "service",
+        "price": 30000,
+    },
+    {
+        "slug": "pole1-traduction-interpretariat",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "Traduction & Interprétariat Professionnel",
+        "subtitle": "Services linguistiques officiels pour entreprises & ONG",
+        "description": "Traduction de documents techniques, juridiques, commerciaux et interprétariat de réunions.",
+        "item_format": "service",
+        "price": 50000,
+    },
+    {
+        "slug": "pole1-ateliers-immersions",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "Ateliers & Immersions (Conversation & Pratique Orale)",
+        "subtitle": "Sessions intensives de prise de parole en petit groupe",
+        "description": "Brisez la barrière linguistique grâce aux débats dirigés et mises en situation réelles.",
+        "item_format": "service",
+        "price": 15000,
+    },
+    {
+        "slug": "pole1-prep-certifications-toefl-ielts",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "Préparation aux Certifications (TOEFL, IELTS, etc.)",
+        "subtitle": "Coaching ciblé & examens blancs chronométrés",
+        "description": "Maximisez votre score officiel pour vos études à l'étranger ou votre mobilité professionnelle.",
+        "item_format": "service",
+        "price": 45000,
+    },
+    {
+        "slug": "pole1-anglais-affaires-pro",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "Anglais des Affaires & Professionnel (Entreprises)",
+        "subtitle": "Négociation, présentations, emails & appels clients",
+        "description": "Formation intra-entreprise ou exécutive sur mesure pour dirigeants et commerciaux.",
+        "item_format": "service",
+        "price": 50000,
+    },
+    # --- PÔLE 2 : INFORMATIQUE & IA APPLIQUÉE ---
+    {
+        "slug": "pole2-bureautique-numerique",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "Bureautique & Numérique (Outils essentiels & avancés)",
+        "subtitle": "Word, Excel avancé, PowerPoint & outils cloud",
+        "description": "Maîtrisez la bureautique moderne et les tableaux de bord professionnels.",
+        "item_format": "service",
+        "price": 30000,
+    },
+    {
+        "slug": "pole2-ateliers-etudiants",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "Ateliers Pratiques — Étudiants (Académique, recherche & méthodologie)",
+        "subtitle": "Mémoires, veille documentaire IA & présentations",
+        "description": "Gagnez en rigueur académique et accélérez vos recherches universitaires.",
+        "item_format": "service",
+        "price": 20000,
+    },
+    {
+        "slug": "pole2-ateliers-professionnels",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "Ateliers Pratiques — Professionnels (Productivité & efficacité)",
+        "subtitle": "Gagner 2h par jour avec les outils numériques & IA",
+        "description": "Appliquez immédiatement l'IA et l'automatisation bureautique dans votre poste.",
+        "item_format": "service",
+        "price": 35000,
+    },
+    {
+        "slug": "pole2-ateliers-entrepreneurs",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "Ateliers Pratiques — Entrepreneurs (Stratégie & croissance assistée)",
+        "subtitle": "Marketing, devis, prospection & pilotage assistés par IA",
+        "description": "Développez votre chiffre d'affaires avec des systèmes digitaux accessibles.",
+        "item_format": "service",
+        "price": 45000,
+    },
+    {
+        "slug": "pole2-ia-appliquee-quotidien",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "IA Appliquée au Quotidien (Rédaction, synthèse & outils métiers)",
+        "subtitle": "Prompts avancés & assistants sur mesure",
+        "description": "Transformez vos processus de rédaction, synthèse et service client.",
+        "item_format": "service",
+        "price": 30000,
+        "featured": 1,
+    },
+    {
+        "slug": "pole2-programme-python",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "PROGRAMME PYTHON (Développement & Scripts)",
+        "subtitle": "De zéro jusqu'à vos premiers logiciels & scripts métiers",
+        "description": "Apprentissage pratique orienté projets réels, données et automatisation.",
+        "item_format": "service",
+        "price": 50000,
+    },
+    {
+        "slug": "pole2-creation-outils",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "CRÉATION D'OUTILS NUMÉRIQUES & APPLICATIONS",
+        "subtitle": "Conception d'outils web, formulaires et mini-logiciels",
+        "description": "Apprenez à concevoir et déployer des solutions concrètes pour le marché local.",
+        "item_format": "service",
+        "price": 60000,
+    },
+    {
+        "slug": "pole2-robotic",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "ROBOTIC (Clubs & Ingénierie Robotique)",
+        "subtitle": "Électronique, capteurs & projets jeunes / écoles",
+        "description": "Initiez jeunes et étudiants à la logique d'ingénierie et aux systèmes embarqués.",
+        "item_format": "service",
+        "price": 40000,
+    },
+    {
+        "slug": "pole2-creation-business",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "CRÉATION DE BUSINESS DIGITAL & IA",
+        "subtitle": "De l'idée au lancement commercial & premiers clients",
+        "description": "Structurez votre offre, votre marketing et vos encaissements dès le premier mois.",
+        "item_format": "service",
+        "price": 65000,
+    },
+    # --- PÔLE 3 : AUTOMATISATION & PROCESSUS ---
+    {
+        "slug": "pole3-audit-cartographie",
+        "category": "pole_3",
+        "pole_label": "Pôle 3 · Automatisation & Processus (PME)",
+        "title": "Audit & Cartographie des Processus Internes",
+        "subtitle": "Diagnostic complet des flux PME & Microfinances",
+        "description": "Identification des goulots d'étranglement et plan d'action chiffré.",
+        "item_format": "service",
+        "price": 75000,
+    },
+    {
+        "slug": "pole3-automatisation-flux",
+        "category": "pole_3",
+        "pole_label": "Pôle 3 · Automatisation & Processus (PME)",
+        "title": "Automatisation des Flux (Élimination des tâches répétitives)",
+        "subtitle": "Synchronisation WhatsApp, Email, Devis, Facturation & CRM",
+        "description": "Supprimez la saisie manuelle et fiabilisez vos opérations commerciales.",
+        "item_format": "service",
+        "price": 120000,
+    },
+    {
+        "slug": "pole3-efficacite-operationnelle",
+        "category": "pole_3",
+        "pole_label": "Pôle 3 · Automatisation & Processus (PME)",
+        "title": "Efficacité Opérationnelle & Optimisation des Méthodes",
+        "subtitle": "Workflows d'équipe et gains de productivité mesurables",
+        "description": "Standardisez vos procédures pour servir plus de clients sans alourdir la masse salariale.",
+        "item_format": "service",
+        "price": 95000,
+    },
+    {
+        "slug": "pole3-structuration-reporting",
+        "category": "pole_3",
+        "pole_label": "Pôle 3 · Automatisation & Processus (PME)",
+        "title": "Structuration & Reporting (Tableaux de bord de gestion)",
+        "subtitle": "KPI Direction hebdomadaires en temps réel",
+        "description": "Suivi des ventes, relances et rentabilité par canal sur tableau de bord unifié.",
+        "item_format": "service",
+        "price": 110000,
+    },
+    {
+        "slug": "pole3-accompagnement-dedie",
+        "category": "pole_3",
+        "pole_label": "Pôle 3 · Automatisation & Processus (PME)",
+        "title": "Accompagnement Dédié Startups & PME (Sur mesure)",
+        "subtitle": "Déploiement complet & formation des équipes",
+        "description": "Intégration clé en main dans votre entreprise avec suivi personnalisé.",
+        "item_format": "service",
+        "price": 150000,
+        "featured": 1,
+    },
+]
+
+
+def ensure_default_catalog(workspace_id: int = 1) -> None:
+    ws_id = int(workspace_id or 1)
+    ws = db.get_workspace(ws_id)
+    currency = ws.get("currency") or "FCFA"
+    now = _now()
+    with db.get_conn() as conn:
+        for item in DEFAULT_CATALOG_ITEMS:
+            slug = item["slug"] if ws_id == 1 else f"{item['slug']}-ws{ws_id}"
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO catalog_items (
+                    slug, workspace_id, category, pole_label, title, subtitle, description,
+                    item_format, price, currency, delivery_url, stock, is_active, featured, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 1, ?, ?)
+                """,
+                (
+                    slug,
+                    ws_id,
+                    item["category"],
+                    item["pole_label"],
+                    item["title"],
+                    item["subtitle"],
+                    item["description"],
+                    item["item_format"],
+                    float(item["price"]),
+                    currency,
+                    int(item.get("stock", -1)),
+                    int(item.get("featured", 0)),
+                    now,
+                ),
+            )
+
+
+def list_items(workspace_id: int = 1, category: str = "", active_only: bool = False) -> List[Dict[str, Any]]:
+    ws_id = int(workspace_id or 1)
+    ensure_default_catalog(ws_id)
+    clauses = ["COALESCE(workspace_id, 1) = ?"]
+    params: List[Any] = [ws_id]
+    if category:
+        clauses.append("category = ?")
+        params.append(category.strip())
+    if active_only:
+        clauses.append("is_active = 1")
+    where = " AND ".join(clauses)
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM catalog_items WHERE {where} ORDER BY featured DESC, category ASC, id ASC",
+            tuple(params),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def create_item(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    ws_id = int(workspace_id or 1)
+    title = (data.get("title") or "").strip()[:160]
+    if not title:
+        return {"ok": False, "error": "Titre du produit/service requis."}
+    category = (data.get("category") or "pole_1").strip()
+    pole_map = {
+        "book_ebook": "📚 Livres Électroniques (E-Book PDF)",
+        "book_physical": "📖 Livres Physiques (Édition Imprimée)",
+        "pole_1": "Pôle 1 · Langues & Communication Internationale",
+        "pole_2": "Pôle 2 · Informatique & IA Appliquée",
+        "pole_3": "Pôle 3 · Automatisation & Processus (PME)",
+    }
+    pole_label = (data.get("pole_label") or pole_map.get(category) or "Catalogue MSF GROUP").strip()
+    fmt = (data.get("item_format") or "").strip()
+    if fmt not in ("ebook", "physical_book", "service"):
+        fmt = "ebook" if category == "book_ebook" else ("physical_book" if category == "book_physical" else "service")
+    price = max(0.0, float(data.get("price") or 0))
+    stock = int(data.get("stock") if data.get("stock") not in ("", None) else (-1 if fmt != "physical_book" else 50))
+    slug_base = _slugify(data.get("slug") or title)
+    slug = f"{slug_base}-{secrets.token_hex(2)}"
+    ws = db.get_workspace(ws_id)
+    now = _now()
+    with db.get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO catalog_items (
+                slug, workspace_id, category, pole_label, title, subtitle, description,
+                item_format, price, currency, delivery_url, stock, is_active, featured, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+            """,
+            (
+                slug,
+                ws_id,
+                category,
+                pole_label,
+                title,
+                (data.get("subtitle") or "").strip()[:200],
+                (data.get("description") or "").strip()[:1000],
+                fmt,
+                price,
+                (data.get("currency") or ws.get("currency") or "FCFA").strip()[:16],
+                (data.get("delivery_url") or "").strip()[:500],
+                stock,
+                1 if data.get("featured") else 0,
+                now,
+            ),
+        )
+        row = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (cur.lastrowid,)).fetchone()
+    return {"ok": True, "item": dict(row)}
+
+
+def update_item(item_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Article introuvable."}
+        cur = dict(row)
+        conn.execute(
+            """
+            UPDATE catalog_items SET
+                title = ?, subtitle = ?, description = ?, price = ?,
+                delivery_url = ?, stock = ?, is_active = ?, category = ?
+            WHERE id = ?
+            """,
+            (
+                (data.get("title") or cur["title"]).strip(),
+                (data.get("subtitle") if "subtitle" in data else cur["subtitle"]).strip(),
+                (data.get("description") if "description" in data else cur["description"]).strip(),
+                float(data.get("price") if "price" in data else cur["price"]),
+                (data.get("delivery_url") if "delivery_url" in data else cur["delivery_url"]).strip(),
+                int(data.get("stock") if "stock" in data else cur["stock"]),
+                int(data.get("is_active") if "is_active" in data else cur["is_active"]),
+                (data.get("category") or cur["category"]).strip(),
+                item_id,
+            ),
+        )
+        updated = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone()
+    return {"ok": True, "item": dict(updated)}
+
+
+def delete_item(item_id: int) -> Dict[str, Any]:
+    with db.get_conn() as conn:
+        conn.execute("DELETE FROM catalog_items WHERE id = ?", (item_id,))
+    return {"ok": True}
+
+
+def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = int(workspace_id or 1)
+    ensure_default_catalog(ws_id)
+    item_id = int(data.get("item_id") or 0)
+    qty = max(1, min(100, int(data.get("quantity") or 1)))
+    name = (data.get("customer_name") or "").strip()[:120]
+    phone = wa_client.format_plus_phone(data.get("customer_phone") or "")
+    email = (data.get("customer_email") or "").strip().lower()[:160]
+    addr = (data.get("delivery_address") or "").strip()[:240]
+    pay_method = (data.get("payment_method") or "TMoney").strip()[:60]
+    pay_ref = (data.get("payment_ref") or "").strip()[:80]
+    raw_rep = (data.get("rep") or data.get("rep_username") or "").strip()[:60]
+
+    if not item_id or not name or not phone:
+        return {"ok": False, "error": "Article, nom complet et WhatsApp requis."}
+
+    with db.get_conn() as conn:
+        it = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone()
+        if not it:
+            return {"ok": False, "error": "Produit ou formation introuvable."}
+        item = dict(it)
+
+    ws_id = int(item.get("workspace_id") or ws_id)
+    if item["stock"] is not None and int(item["stock"]) >= 0 and int(item["stock"]) < qty:
+        return {"ok": False, "error": f"Stock insuffisant ({item['stock']} restant(s))."}
+
+    rep_username = db.resolve_rep_username(raw_rep, ws_id) if raw_rep else ""
+    unit_price = float(item.get("price") or 0)
+    total_amount = round(unit_price * qty, 2)
+    order_ref = f"CMD-{datetime.now().strftime('%m%d')}-{secrets.token_hex(3).upper()}"
+    synth_email = email if (email and "@" in email) else f"cmd.{secrets.token_hex(4)}@catalog.local"
+
+    fmt_label = {"ebook": "E-Book PDF", "physical_book": "Livre Physique", "service": "Formation/Service"}.get(
+        item["item_format"], item["item_format"]
+    )
+    db.upsert_contacts(
+        records=[{
+            "email": synth_email,
+            "full_name": name,
+            "phone": phone,
+            "company": addr,
+            "status": "followup",
+            "deal_value": total_amount,
+            "notes": f"Commande {order_ref} : {item['title']} x{qty} ({fmt_label})",
+        }],
+        source_type="catalog",
+        source_name=f"Catalogue · {fmt_label}",
+        source_ref=order_ref,
+        extra_tag=f"Catalogue MSF, {fmt_label}",
+        workspace_id=ws_id,
+    )
+
+    now = _now()
+    cid = None
+    with db.get_conn() as conn:
+        c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+        if not c_row and phone:
+            cid = wa_client.find_contact_id_by_phone(conn, phone)
+        elif c_row:
+            cid = int(c_row["id"])
+
+        if cid:
+            if rep_username:
+                conn.execute(
+                    "UPDATE contacts SET lead_score = MAX(COALESCE(lead_score, 0), 90), assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?), updated_at = ? WHERE id = ?",
+                    (rep_username, now, cid),
+                )
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
+                (
+                    cid,
+                    f"🛍️ Commande {order_ref} ({fmt_label}) : {item['title']} x{qty} = {int(total_amount)} {item['currency']}"
+                    + (f" · Rep: {rep_username}" if rep_username else ""),
+                    now,
+                ),
+            )
+
+        cur = conn.execute(
+            """
+            INSERT INTO catalog_orders (
+                order_ref, workspace_id, item_id, item_title, item_format, quantity,
+                unit_price, total_amount, customer_name, customer_phone, customer_email,
+                delivery_address, payment_method, payment_ref, payment_status,
+                rep_username, contact_id, download_token, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, '', ?)
+            """,
+            (
+                order_ref, ws_id, item["id"], item["title"], item["item_format"], qty,
+                unit_price, total_amount, name, phone, email, addr, pay_method, pay_ref,
+                rep_username, cid, now,
+            ),
+        )
+        oid = cur.lastrowid
+
+    try:
+        if wa_client.is_bridge_alive():
+            st = wa_client.bridge_get("/status", timeout=2.0)
+            if st.get("state") == "connected":
+                msg = (
+                    f"🛍️ *COMMANDE ENREGISTRÉE — {order_ref}*\n"
+                    f"Bonjour {name.split(' ')[0]} 👋\n"
+                    f"• Article : *{item['title']}* ({fmt_label})\n"
+                    f"• Quantité : {qty}\n"
+                    f"• Montant : *{int(total_amount):,} {item['currency']}*\n"
+                    f"• Mode : {pay_method}\n\n"
+                    f"Notre équipe valide votre règlement sous peu pour débloquer la livraison !"
+                ).replace(",", " ")
+                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
+    except Exception:
+        pass
+
+    return {"ok": True, "id": oid, "order_ref": order_ref, "total_amount": total_amount, "contact_id": cid}
+
+
+def list_orders(workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = int(workspace_id or 1)
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM catalog_orders WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT 200",
+            (ws_id,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = "") -> Dict[str, Any]:
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM catalog_orders WHERE id = ?", (order_id,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Commande introuvable."}
+        order = dict(row)
+        it_row = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (order["item_id"],)).fetchone()
+        item = dict(it_row) if it_row else {}
+
+    ws_id = int(order.get("workspace_id") or 1)
+    ws = db.get_workspace(ws_id)
+    pub_base = (base_url or ws.get("public_base_url") or "").strip().rstrip("/")
+    ref_final = (payment_ref or order.get("payment_ref") or order["order_ref"]).strip()
+    dl_token = order.get("download_token") or ""
+    if order["item_format"] == "ebook" and not dl_token:
+        dl_token = secrets.token_urlsafe(12)
+
+    if order.get("payment_status") != "paid":
+        payments_hub.create_payment({
+            "contact_id": order.get("contact_id"),
+            "student_name": order["customer_name"],
+            "student_phone": order["customer_phone"],
+            "student_email": order.get("customer_email") or "",
+            "course_name": f"{order['item_title']} ({order['order_ref']})",
+            "total_fee": float(order["total_amount"] or 0),
+            "amount_paid": float(order["total_amount"] or 0),
+            "payment_method": order.get("payment_method") or "TMoney",
+            "payment_ref": ref_final,
+            "notes": f"Catalogue MSF ({order['item_format']}) x{order['quantity']}",
+            "workspace_id": ws_id,
+        })
+        if item and item.get("stock") is not None and int(item["stock"]) > 0:
+            new_stock = max(0, int(item["stock"]) - int(order.get("quantity") or 1))
+            with db.get_conn() as conn:
+                conn.execute("UPDATE catalog_items SET stock = ? WHERE id = ?", (new_stock, item["id"]))
+
+    with db.get_conn() as conn:
+        conn.execute(
+            "UPDATE catalog_orders SET payment_status = 'paid', payment_ref = ?, download_token = ? WHERE id = ?",
+            (ref_final, dl_token, order_id),
+        )
+
+    dl_url = ""
+    if dl_token:
+        dl_url = (item.get("delivery_url") or "").strip() or (
+            f"{pub_base}/catalogue/download/{dl_token}" if pub_base.startswith("http") else f"/catalogue/download/{dl_token}"
+        )
+
+    # Best-effort internal WhatsApp + Direct Email delivery
+    if order.get("customer_phone"):
+        try:
+            if wa_client.is_bridge_alive():
+                extra = f"\n📥 *Téléchargez votre E-Book ici :*\n{dl_url}" if dl_url else (
+                    f"\n📦 *Livraison / Retrait :* Avédji Limousine (ou adresse : {order.get('delivery_address') or 'Lomé'})"
+                    if order["item_format"] == "physical_book"
+                    else "\n🎓 Notre équipe vous accueille au centre ou en ligne pour démarrer !"
+                )
+                msg = (
+                    f"✅ *PAIEMENT CONFIRMÉ — {order['order_ref']}*\n"
+                    f"Merci {order['customer_name']} !\n"
+                    f"• Article : *{order['item_title']}*\n"
+                    f"• Montant réglé : *{int(order['total_amount']):,} FCFA*{extra}"
+                ).replace(",", " ")
+                wa_client.bridge_post("/send", {"phone": order["customer_phone"], "text": msg}, timeout=10.0)
+        except Exception:
+            pass
+
+    if order.get("customer_email") and "@" in order["customer_email"]:
+        try:
+            extra_mail = f"<p>📥 <strong>Téléchargez votre E-Book :</strong> <a href=\"{dl_url}\">{dl_url}</a></p>" if dl_url else ""
+            campaigns.send_direct_email(
+                to_email=order["customer_email"],
+                subject=f"Confirmation & Livraison — {order['item_title']} ({order['order_ref']})",
+                body=(
+                    f"<p>Bonjour <strong>{order['customer_name']}</strong>,</p>"
+                    f"<p>Votre paiement pour <strong>{order['item_title']}</strong> (Réf. {order['order_ref']}) est bien confirmé ✅.</p>"
+                    f"{extra_mail}"
+                    f"<p>Merci pour votre confiance — MSF GROUP (Avédji Limousine, Lomé).</p>"
+                ),
+                to_name=order["customer_name"],
+                workspace_id=ws_id,
+                contact_id=order.get("contact_id"),
+            )
+        except Exception:
+            pass
+
+    return {"ok": True, "order_ref": order["order_ref"], "download_token": dl_token, "download_url": dl_url}
+
+
+def get_order_by_download_token(token: str) -> Optional[Dict[str, Any]]:
+    tok = (token or "").strip()
+    if not tok:
+        return None
+    with db.get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT o.*, i.delivery_url, i.subtitle, i.description
+            FROM catalog_orders o
+            LEFT JOIN catalog_items i ON i.id = o.item_id
+            WHERE o.download_token = ? AND o.payment_status = 'paid'
+            """,
+            (tok,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+# ---------------- SCORPION 90-DAY COMMERCIAL PLAN (VOUCHERS 15 000 FCFA & 1-3-7) ----------------
+
+
+def generate_voucher_batch(
+    workspace_id: int = 1,
+    channel_tag: str = "VIP15K",
+    count: int = 1,
+    rep_username: str = "",
+    value_amount: float = 15000.0,
+    expiry_days: int = 14,
+) -> Dict[str, Any]:
+    ws_id = int(workspace_id or 1)
+    ch = re.sub(r"[^A-Z0-9_-]", "", (channel_tag or "VIP15K").strip().upper())[:24] or "VIP15K"
+    qty = max(1, min(50, int(count or 1)))
+    rep = db.resolve_rep_username(rep_username, ws_id) if rep_username else ""
+    now = _now()
+    exp = (datetime.now() + timedelta(days=max(1, int(expiry_days or 14)))).strftime("%Y-%m-%d")
+    created: List[Dict[str, Any]] = []
+    with db.get_conn() as conn:
+        for _ in range(qty):
+            code = f"{ch}-{secrets.token_hex(2).upper()}"
+            cur = conn.execute(
+                """
+                INSERT INTO privilege_vouchers (
+                    code, workspace_id, channel_tag, rep_username, value_amount,
+                    status, expires_at, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'issued', ?, ?)
+                """,
+                (code, ws_id, ch, rep, float(value_amount or 15000), exp, now),
+            )
+            created.append({"id": cur.lastrowid, "code": code, "channel_tag": ch, "rep_username": rep, "expires_at": exp})
+    return {"ok": True, "created": created, "count": len(created)}
+
+
+def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = int(workspace_id or 1)
+    raw_code = re.sub(r"[^A-Z0-9_-]", "", (code_or_channel or "VIP15K").strip().upper())[:32] or "VIP15K"
+    name = (data.get("holder_name") or data.get("full_name") or "").strip()[:120]
+    phone = wa_client.format_plus_phone(data.get("holder_phone") or data.get("phone") or "")
+    email = (data.get("holder_email") or data.get("email") or "").strip().lower()[:160]
+    pole = (data.get("interest_pole") or "Pôle 1 · Langues").strip()[:120]
+    raw_rep = (data.get("rep") or data.get("rep_username") or "").strip()[:60]
+    if not name or not phone:
+        return {"ok": False, "error": "Votre nom complet et numéro WhatsApp sont requis."}
+
+    now = _now()
+    exp = (datetime.now() + timedelta(days=14)).strftime("%Y-%m-%d")
+    with db.get_conn() as conn:
+        existing = conn.execute("SELECT * FROM privilege_vouchers WHERE UPPER(code) = ?", (raw_code,)).fetchone()
+        if existing:
+            v = dict(existing)
+            ws_id = int(v.get("workspace_id") or ws_id)
+            ch_tag = v["channel_tag"]
+            rep = db.resolve_rep_username(raw_rep, ws_id) if raw_rep else (v.get("rep_username") or "")
+        else:
+            ch_tag = raw_code
+            rep = db.resolve_rep_username(raw_rep, ws_id) if raw_rep else ""
+            raw_code = f"{ch_tag}-{secrets.token_hex(2).upper()}"
+            conn.execute(
+                """
+                INSERT INTO privilege_vouchers (
+                    code, workspace_id, channel_tag, rep_username, value_amount,
+                    status, expires_at, created_at
+                ) VALUES (?, ?, ?, ?, 15000, 'issued', ?, ?)
+                """,
+                (raw_code, ws_id, ch_tag, rep, exp, now),
+            )
+            v = dict(conn.execute("SELECT * FROM privilege_vouchers WHERE code = ?", (raw_code,)).fetchone())
+
+    synth_email = email if (email and "@" in email) else f"bon.{secrets.token_hex(4)}@scorpion.local"
+    db.upsert_contacts(
+        records=[{
+            "email": synth_email,
+            "full_name": name,
+            "phone": phone,
+            "status": "followup",
+            "deal_value": 15000.0,
+            "notes": f"Bon Privilège 15 000 FCFA ({raw_code}) · Canal {ch_tag} · Intérêt: {pole}",
+        }],
+        source_type="scorpion_qr",
+        source_name=f"Bon 15k · {ch_tag}",
+        source_ref=raw_code,
+        extra_tag=f"Ticket 15000F, Canal {ch_tag}",
+        workspace_id=ws_id,
+    )
+
+    with db.get_conn() as conn:
+        c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+        cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone)
+        if cid:
+            if rep:
+                conn.execute(
+                    "UPDATE contacts SET lead_score = MAX(COALESCE(lead_score, 0), 92), assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?), updated_at = ? WHERE id = ?",
+                    (rep, now, cid),
+                )
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
+                (cid, f"🎫 Bon Privilège 15 000 F activé ({raw_code} · Canal {ch_tag}) — Intérêt : {pole}", now),
+            )
+        conn.execute(
+            """
+            UPDATE privilege_vouchers SET
+                holder_name = ?, holder_phone = ?, holder_email = ?, interest_pole = ?,
+                rep_username = COALESCE(NULLIF(TRIM(rep_username), ''), ?),
+                status = CASE WHEN status = 'issued' THEN 'claimed' ELSE status END,
+                contact_id = ?, expires_at = COALESCE(NULLIF(expires_at, ''), ?)
+            WHERE id = ?
+            """,
+            (name, phone, email, pole, rep, cid, exp, v["id"]),
+        )
+        updated = dict(conn.execute("SELECT * FROM privilege_vouchers WHERE id = ?", (v["id"],)).fetchone())
+
+    # Step 1 Anti-Fraude Happy Quinn: zero data money transferred remotely — only free Mini-Guide & center invitation
+    try:
+        if wa_client.is_bridge_alive():
+            st = wa_client.bridge_get("/status", timeout=2.0)
+            if st.get("state") == "connected":
+                msg = (
+                    f"👑 *BON PRIVILÈGE 15 000 FCFA ACTIVÉ — {raw_code}*\n"
+                    f"Bienvenue {name.split(' ')[0]} !\n\n"
+                    f"🎁 *Votre Mini-Guide Gratuit :* 10 phrases d'anglais pro + 5 prompts IA prêts à l'emploi.\n"
+                    f"📍 *Débloquez votre Wi-Fi & Pass Data 500F sur place* à Avédji Limousine (100m Léo 2000, face Opéra) "
+                    f"lors de la Masterclass du Samedi (8h30–11h) ou votre bilan gratuit !\n"
+                    f"⏳ Valable jusqu'au *{updated['expires_at']}*."
+                )
+                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
+    except Exception:
+        pass
+
+    return {"ok": True, "voucher": updated}
+
+
+def checkin_voucher(voucher_id: int, send_bonus_data: bool = True) -> Dict[str, Any]:
+    now = _now()
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM privilege_vouchers WHERE id = ?", (voucher_id,)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Bon privilège introuvable."}
+        v = dict(row)
+        conn.execute(
+            "UPDATE privilege_vouchers SET status = 'checked_in', bonus_data_sent = ?, checked_in_at = ? WHERE id = ?",
+            (1 if send_bonus_data else v.get("bonus_data_sent", 0), now, voucher_id),
+        )
+        if v.get("contact_id"):
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'meeting', ?, ?)",
+                (v["contact_id"], f"✅ Check-in physique Bon {v['code']} au centre + Pass Wi-Fi/Data débloqué", now),
+            )
+        updated = dict(conn.execute("SELECT * FROM privilege_vouchers WHERE id = ?", (voucher_id,)).fetchone())
+    return {"ok": True, "voucher": updated}
+
+
+SCORPION_SCRIPTS = {
+    "j1": (
+        "Bonjour {prenom}, c'est {rep} de MSF GROUP (Avédji Léo 2000). Ravi de notre échange ! "
+        "Votre bon privilège de 15 000 FCFA est réservé. On organise une session pratique Anglais + IA ce samedi à 8h30. "
+        "Je vous bloque une place ?"
+    ),
+    "j3": (
+        "Bonjour {prenom}, les participants de notre dernier atelier ont déjà pratiqué l'anglais et créé leur 1er outil IA. "
+        "Il reste 4 places gratuites pour ce samedi à 8h30 (Avédji Léo 2000) + bonus Wi-Fi/Data sur place. Vous passez ?"
+    ),
+    "j7": (
+        "Bonjour {prenom}, petit rappel : votre bon privilège de 15 000 FCFA expire dans 48h. "
+        "Préférez-vous passer 15 min cette semaine pour votre bilan gratuit, ou je libère le bon pour quelqu'un d'autre ?"
+    ),
+}
+
+
+def get_scorpion_dashboard(workspace_id: int = 1, public_base_url: str = "") -> Dict[str, Any]:
+    ws_id = int(workspace_id or 1)
+    ws = db.get_workspace(ws_id)
+    base = (public_base_url or ws.get("public_base_url") or "").strip().rstrip("/")
+    week_ago = (datetime.now() - timedelta(days=7)).isoformat(timespec="seconds")
+
+    with db.get_conn() as conn:
+        leads_week = conn.execute(
+            "SELECT COUNT(*) AS n FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND created_at >= ?",
+            (ws_id, week_ago),
+        ).fetchone()["n"]
+        relances_week = conn.execute(
+            """
+            SELECT COUNT(*) AS n FROM contact_activities ca
+            JOIN contacts c ON c.id = ca.contact_id
+            WHERE COALESCE(c.workspace_id, 1) = ? AND ca.created_at >= ? AND ca.kind LIKE 'scorpion_%'
+            """,
+            (ws_id, week_ago),
+        ).fetchone()["n"]
+        vouchers_checked = conn.execute(
+            "SELECT COUNT(*) AS n FROM privilege_vouchers WHERE COALESCE(workspace_id, 1) = ? AND status = 'checked_in'",
+            (ws_id,),
+        ).fetchone()["n"]
+        clients_week = conn.execute(
+            "SELECT COUNT(*) AS n FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND status = 'client' AND updated_at >= ?",
+            (ws_id, week_ago),
+        ).fetchone()["n"]
+        rdv_week = conn.execute(
+            "SELECT COUNT(*) AS n FROM appointments WHERE COALESCE(workspace_id, 1) = ? AND created_at >= ?",
+            (ws_id, week_ago),
+        ).fetchone()["n"]
+
+        channel_rows = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT channel_tag,
+                       COUNT(*) AS total,
+                       SUM(CASE WHEN status = 'claimed' THEN 1 ELSE 0 END) AS claimed,
+                       SUM(CASE WHEN status = 'checked_in' THEN 1 ELSE 0 END) AS checked_in
+                FROM privilege_vouchers
+                WHERE COALESCE(workspace_id, 1) = ?
+                GROUP BY channel_tag
+                ORDER BY checked_in DESC, claimed DESC, total DESC
+                """,
+                (ws_id,),
+            ).fetchall()
+        ]
+        vouchers = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM privilege_vouchers WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT 100",
+                (ws_id,),
+            ).fetchall()
+        ]
+        candidates = [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT id, full_name, first_name, phone, email, status, assigned_to, created_at
+                FROM contacts
+                WHERE COALESCE(workspace_id, 1) = ? AND status IN ('new', 'contacted', 'followup')
+                ORDER BY id DESC LIMIT 40
+                """,
+                (ws_id,),
+            ).fetchall()
+        ]
+        done_stages: Dict[int, set] = {}
+        if candidates:
+            cids = [str(int(c["id"])) for c in candidates]
+            arows = conn.execute(
+                f"SELECT contact_id, kind FROM contact_activities WHERE contact_id IN ({','.join(cids)}) AND kind IN ('scorpion_j1','scorpion_j3','scorpion_j7')"
+            ).fetchall()
+            for ar in arows:
+                done_stages.setdefault(int(ar["contact_id"]), set()).add(ar["kind"])
+
+    now_dt = datetime.now()
+    followup_queue: List[Dict[str, Any]] = []
+    for c in candidates:
+        cid = int(c["id"])
+        sent = done_stages.get(cid, set())
+        try:
+            age_days = max(0, (now_dt - datetime.fromisoformat(str(c["created_at"])[:19])).days)
+        except Exception:
+            age_days = 0
+        if "scorpion_j1" not in sent:
+            stage = "j1"
+            stage_label = "J+1 · Chaleur & Samedi 8h30"
+        elif "scorpion_j3" not in sent:
+            stage = "j3"
+            stage_label = "J+3 · Preuve Sociale Atelier"
+        elif "scorpion_j7" not in sent:
+            stage = "j7"
+            stage_label = "J+7 · Expiration Bon 15 000 F"
+        else:
+            continue
+        first = (c.get("first_name") or (c.get("full_name") or "").split(" ")[0] or "bonjour").strip()
+        rep_name = (c.get("assigned_to") or "L'équipe").strip()
+        preview = SCORPION_SCRIPTS[stage].format(prenom=first, rep=rep_name)
+        followup_queue.append({
+            "contact_id": cid,
+            "full_name": c.get("full_name") or c.get("email") or "Prospect",
+            "phone": c.get("phone") or "",
+            "email": c.get("email") or "",
+            "assigned_to": c.get("assigned_to") or "",
+            "age_days": age_days,
+            "stage": stage,
+            "stage_label": stage_label,
+            "suggested_message": preview,
+        })
+
+    for v in vouchers:
+        v["public_url"] = f"{base}/bon/{v['code']}" if base.startswith("http") else f"/bon/{v['code']}"
+
+    return {
+        "kpis": {
+            "leads_week": int(leads_week),
+            "leads_target": "80–120 / sem.",
+            "relances_week": int(relances_week),
+            "relances_target": "Protocole 1-3-7",
+            "vouchers_checked": int(vouchers_checked),
+            "vouchers_target": "20–35 / Samedi",
+            "clients_week": int(clients_week),
+            "clients_target": "5–12 inscrits/sem.",
+            "rdv_week": int(rdv_week),
+            "rdv_target": "3–5 RDV B2B/sem.",
+        },
+        "channels": channel_rows,
+        "vouchers": vouchers,
+        "followup_queue": followup_queue[:25],
+    }
+
+
+def send_scorpion_followup(
+    contact_id: int,
+    stage: str = "j1",
+    channel: str = "whatsapp",
+    workspace_id: int = 1,
+    custom_message: str = "",
+) -> Dict[str, Any]:
+    st = stage if stage in SCORPION_SCRIPTS else "j1"
+    ch = channel if channel in ("whatsapp", "email") else "whatsapp"
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM contacts WHERE id = ?", (int(contact_id),)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Contact introuvable."}
+        c = dict(row)
+
+    first = (c.get("first_name") or (c.get("full_name") or "").split(" ")[0] or "").strip() or "Client"
+    rep_name = (c.get("assigned_to") or "L'équipe").strip()
+    msg = (custom_message or "").strip() or SCORPION_SCRIPTS[st].format(prenom=first, rep=rep_name)
+
+    if ch == "whatsapp":
+        phone = (c.get("phone") or "").strip()
+        if not phone:
+            return {"ok": False, "error": "Ce contact n'a pas de numéro WhatsApp."}
+        res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=12.0)
+        if not res.get("ok"):
+            return {"ok": False, "error": res.get("error") or "WhatsApp interne non connecté."}
+    else:
+        email_addr = (c.get("email") or "").strip()
+        if not email_addr or "@" not in email_addr or email_addr.endswith(".local"):
+            return {"ok": False, "error": "Ce contact n'a pas d'email réel valide."}
+        subj_map = {
+            "j1": "Votre Bon Privilège 15 000 FCFA + Atelier Samedi 8h30 — MSF GROUP",
+            "j3": "Retour atelier Anglais & IA : 4 places gratuites samedi — MSF GROUP",
+            "j7": "Dernier rappel (48h) : Votre Bon Privilège 15 000 FCFA — MSF GROUP",
+        }
+        er = campaigns.send_direct_email(
+            to_email=email_addr,
+            subject=subj_map[st],
+            body=msg,
+            to_name=c.get("full_name") or first,
+            workspace_id=workspace_id,
+            contact_id=int(contact_id),
+        )
+        if not er.get("ok"):
+            return er
+
+    now = _now()
+    with db.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, ?, ?, ?)",
+            (int(contact_id), f"scorpion_{st}", f"🦂 Relance Scorpion {st.upper()} ({ch}) envoyée : {msg[:110]}", now),
+        )
+        conn.execute("UPDATE contacts SET last_contacted_at = ?, updated_at = ? WHERE id = ?", (now, now, int(contact_id)))
+    return {"ok": True, "stage": st, "channel": ch, "contact_id": int(contact_id)}

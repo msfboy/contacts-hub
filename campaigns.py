@@ -233,17 +233,7 @@ def send_single_tracked_email(
 
     now = datetime.now().isoformat(timespec="seconds")
     try:
-        server = smtplib.SMTP(smtp_acc["host"], int(smtp_acc.get("port") or 587), timeout=20)
-        try:
-            if smtp_acc.get("use_tls", 1):
-                server.starttls(context=ssl.create_default_context())
-            server.login(username, smtp_password)
-            server.sendmail(username, [to_email], msg.as_string())
-        finally:
-            try:
-                server.quit()
-            except Exception:
-                pass
+        _smtp_transmit(smtp_acc, msg, to_email)
 
         _increment_smtp_usage(smtp_acc.get("id") or 0)
         with db.get_conn() as conn:
@@ -279,6 +269,117 @@ def send_single_tracked_email(
                 (tracking_id, contact["id"], contact["email"], sequence_id, step_order, smtp_acc.get("id") or 0, subj, now, err),
             )
         return False, tracking_id, err
+
+
+def _smtp_transmit(smtp_acc: Dict[str, Any], msg: MIMEMultipart, to_email: str) -> None:
+    """Transmit a built MIME message over an SMTP account."""
+    username = _clean_header(smtp_acc["username"])
+    smtp_password = db.decrypt_secret(smtp_acc.get("password") or "")
+    server = smtplib.SMTP(smtp_acc["host"], int(smtp_acc.get("port") or 587), timeout=20)
+    try:
+        if smtp_acc.get("use_tls", 1):
+            server.starttls(context=ssl.create_default_context())
+        server.login(username, smtp_password)
+        server.sendmail(username, [to_email], msg.as_string())
+    finally:
+        try:
+            server.quit()
+        except Exception:
+            pass
+
+
+def send_direct_email(
+    to_email: str,
+    subject: str,
+    body: str,
+    to_name: str = "",
+    workspace_id: int = 1,
+    contact_id: Optional[int] = None,
+) -> Dict[str, Any]:
+    """Send an immediate 1-to-1 direct email (contact or team collaborator) using configured SMTP."""
+    recipient = _clean_header(to_email).lower()
+    if not recipient or "@" not in recipient:
+        return {"ok": False, "error": "Adresse email destinataire invalide."}
+    subj = _clean_header(subject)
+    body_raw = (body or "").strip()
+    if not subj or not body_raw:
+        return {"ok": False, "error": "Objet et message requis."}
+
+    smtp_acc = _pick_smtp_account()
+    if not smtp_acc:
+        return {
+            "ok": False,
+            "error": "Aucun serveur SMTP configuré. Configurez votre SMTP dans Emailing → Délivrabilité & Multi-SMTP.",
+        }
+
+    ws = db.get_workspace(int(workspace_id or 1))
+    sig = (ws.get("email_signature") or "").strip()
+    if to_name and "{prenom}" in body_raw:
+        body_raw = body_raw.replace("{prenom}", to_name.split(" ")[0])
+
+    if _looks_like_html(body_raw):
+        plain_body = _strip_html(body_raw)
+        html_body = body_raw
+    else:
+        plain_body = body_raw
+        html_body = "<br>".join(html.escape(ln) for ln in body_raw.splitlines())
+
+    if sig:
+        plain_body = f"{plain_body}\n\n--\n{sig}"
+        sig_html = "<br>".join(html.escape(ln) for ln in sig.splitlines())
+        html_body += f'<div style="margin-top:16px;padding-top:10px;border-top:1px solid #e2e8f0;color:#475569;font-size:13px;">{sig_html}</div>'
+
+    msg = MIMEMultipart("alternative")
+    msg["Subject"] = subj
+    from_name = _clean_header(smtp_acc.get("from_name") or ws.get("name") or "")
+    username = _clean_header(smtp_acc["username"])
+    msg["From"] = formataddr((from_name, username)) if from_name else username
+    msg["To"] = formataddr((_clean_header(to_name), recipient)) if to_name else recipient
+    msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+    msg.attach(MIMEText(
+        f'<html><body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;">{html_body}</body></html>',
+        "html",
+        "utf-8",
+    ))
+
+    tracking_id = uuid.uuid4().hex
+    now = datetime.now().isoformat(timespec="seconds")
+    try:
+        _smtp_transmit(smtp_acc, msg, recipient)
+        _increment_smtp_usage(smtp_acc.get("id") or 0)
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO email_logs (
+                    tracking_id, contact_id, email, sequence_id, step_order,
+                    smtp_account_id, subject, status, sent_at
+                ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'sent', ?)
+                """,
+                (tracking_id, contact_id, recipient, smtp_acc.get("id") or 0, subj, now),
+            )
+            if contact_id:
+                conn.execute(
+                    "UPDATE contacts SET last_contacted_at = ?, updated_at = ? WHERE id = ?",
+                    (now, now, int(contact_id)),
+                )
+                conn.execute(
+                    "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'email', ?, ?)",
+                    (int(contact_id), f"✉️ Email envoyé : {subj}", now),
+                )
+        return {"ok": True, "tracking_id": tracking_id, "to_email": recipient}
+    except Exception as exc:
+        err = str(exc)
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO email_logs (
+                    tracking_id, contact_id, email, sequence_id, step_order,
+                    smtp_account_id, subject, status, sent_at, error
+                ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'failed', ?, ?)
+                """,
+                (tracking_id, contact_id, recipient, smtp_acc.get("id") or 0, subj, now, err),
+            )
+        return {"ok": False, "error": err}
 
 
 # ---------------- SEQUENCE SCHEDULER ----------------

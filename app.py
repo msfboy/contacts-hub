@@ -23,6 +23,7 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 import ai_assistant
 import booking_hub
 import campaigns
+import catalog_hub
 import connectors
 import db
 import enrichment
@@ -174,6 +175,11 @@ PUBLIC_PREFIXES = (
     "/api/events/",
     "/f/",
     "/l/",
+    "/catalogue",
+    "/boutique",
+    "/bon/",
+    "/api/catalog/order",
+    "/api/scorpion/claim",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -189,6 +195,9 @@ CSRF_EXEMPT_PREFIXES = (
     "/rdv",
     "/api/quotes/",
     "/api/events/",
+    "/bon/",
+    "/api/catalog/order",
+    "/api/scorpion/claim",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -4001,14 +4010,16 @@ def api_crm_team_quick_add():
     if len(username) < 2:
         return jsonify({"ok": False, "error": "Identifiant invalide (min. 2 caractères a-z, 0-9, _)."}), 400
     display_name = display_name or username
+    phone = wa_client.format_plus_phone(data.get("phone") or "") if (data.get("phone") or "").strip() else ""
+    email_addr = (data.get("email") or "").strip().lower()[:160]
     raw_pwd = (data.get("password") or "").strip()
     temp_pwd = raw_pwd or secrets.token_urlsafe(8)
     now = datetime.now().isoformat(timespec="seconds")
     try:
         with db.get_conn() as conn:
             conn.execute(
-                "INSERT INTO users (username, display_name, role, password_hash, workspace_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                (username, display_name, role, _hash_password(temp_pwd), ws_id, now),
+                "INSERT INTO users (username, display_name, role, phone, email, password_hash, workspace_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (username, display_name, role, phone, email_addr, _hash_password(temp_pwd), ws_id, now),
             )
     except Exception:
         return jsonify({"ok": False, "error": f"L'identifiant « {username} » existe déjà."}), 409
@@ -4024,10 +4035,145 @@ def api_crm_team_quick_add():
     _log_audit("team_quick_add", f"Collaborateur ajouté : {username} ({role})")
     return jsonify({
         "ok": True,
-        "user": {"username": username, "display_name": display_name, "role": role},
+        "user": {"username": username, "display_name": display_name, "role": role, "phone": phone, "email": email_addr},
         "temp_password": temp_pwd if not raw_pwd else "",
         "links": links,
     }), 201
+
+
+@app.route("/api/crm/team/<username>/contact", methods=["POST"])
+def api_crm_team_contact(username: str):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    phone = wa_client.format_plus_phone(data.get("phone") or "") if (data.get("phone") or "").strip() else None
+    email_addr = (data.get("email") or "").strip().lower()[:160] if "email" in data else None
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ? AND COALESCE(workspace_id, 1) = ?",
+            (username, ws_id),
+        ).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "Collaborateur introuvable."}), 404
+        cur = dict(row)
+        new_phone = phone if phone is not None else (cur.get("phone") or "")
+        new_email = email_addr if email_addr is not None else (cur.get("email") or "")
+        conn.execute(
+            "UPDATE users SET phone = ?, email = ? WHERE id = ?",
+            (new_phone, new_email, cur["id"]),
+        )
+    return jsonify({"ok": True, "username": username, "phone": new_phone, "email": new_email})
+
+
+@app.route("/api/crm/team/<username>/send-kit", methods=["POST"])
+def api_crm_team_send_kit(username: str):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    channel = (data.get("channel") or "whatsapp").strip().lower()
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE username = ? AND COALESCE(workspace_id, 1) = ?",
+            (username, ws_id),
+        ).fetchone()
+        if not row:
+            return jsonify({"ok": False, "error": "Collaborateur introuvable."}), 404
+        u = dict(row)
+        phone = wa_client.format_plus_phone(data.get("phone") or "") if (data.get("phone") or "").strip() else (u.get("phone") or "").strip()
+        email_addr = (data.get("email") or "").strip().lower()[:160] or (u.get("email") or "").strip()
+        if phone != (u.get("phone") or "") or email_addr != (u.get("email") or ""):
+            conn.execute("UPDATE users SET phone = ?, email = ? WHERE id = ?", (phone, email_addr, u["id"]))
+
+    base_url = _public_base_url(ws_id)
+    slugs = executive_brief.get_workspace_tracking_slugs(ws_id)
+    links = executive_brief.build_rep_links(
+        u["username"],
+        base_url,
+        event_slug=slugs["event_slug"],
+        form_slug=slugs["form_slug"],
+    )
+    display_name = u.get("display_name") or u["username"]
+    ws = db.get_workspace(ws_id)
+    org_name = ws.get("name") or "MSF GROUP"
+
+    wa_text = (
+        f"Bonjour *{display_name}* 👋\n"
+        f"Voici votre *Kit de Liens Personnels {org_name}* (`?rep={u['username']}`) — chaque inscrit ou commande est automatiquement crédité(e) à votre nom :\n\n"
+        + (f"🛍️ *Librairie & 3 Pôles :* {links['catalog']}\n" if links.get("catalog") else "")
+        + (f"🎫 *Bon Privilège 15 000 F :* {links['voucher']}\n" if links.get("voucher") else "")
+        + (f"🎟️ *Événement VIP :* {links['event']}\n" if links.get("event") else "")
+        + (f"🎓 *Inscription Formation :* {links['form']}\n" if links.get("form") else "")
+        + (f"📅 *Prise de RDV :* {links['booking']}\n" if links.get("booking") else "")
+        + "\nBon succès commercial ! 🚀"
+    )
+
+    out: Dict[str, Any] = {"ok": True, "username": u["username"], "phone": phone, "email": email_addr, "links": links}
+    if channel in ("whatsapp", "both"):
+        if not phone:
+            return jsonify({"ok": False, "error": "Numéro WhatsApp du collaborateur requis pour l'envoi interne."}), 400
+        wa_res = wa_client.bridge_post("/send", {"phone": phone, "text": wa_text}, timeout=12.0)
+        out["whatsapp"] = wa_res
+        if not wa_res.get("ok"):
+            return jsonify({"ok": False, "error": wa_res.get("error") or "WhatsApp interne non connecté (connectez le QR dans WhatsApp Interne).", **out}), 400
+
+    if channel in ("email", "both"):
+        if not email_addr or "@" not in email_addr:
+            return jsonify({"ok": False, "error": "Adresse email du collaborateur requise."}), 400
+        html_rows = "".join(
+            f'<li><strong>{lbl} :</strong> <a href="{url}">{url}</a></li>'
+            for lbl, url in (
+                ("🛍️ Catalogue & Livres (3 Pôles)", links.get("catalog")),
+                ("🎫 Bon Privilège 15 000 FCFA", links.get("voucher")),
+                ("🎟️ Événement VIP", links.get("event")),
+                ("🎓 Formulaire Formation", links.get("form")),
+                ("📅 Prise de RDV", links.get("booking")),
+            )
+            if url
+        )
+        em_res = campaigns.send_direct_email(
+            to_email=email_addr,
+            subject=f"Votre Kit de Liens Personnels (?rep={u['username']}) — {org_name}",
+            body=(
+                f"<p>Bonjour <strong>{html_lib.escape(display_name)}</strong>,</p>"
+                f"<p>Voici vos liens de tracking personnels. Toutes les inscriptions, commandes de livres/formations et paiements issus de vos liens sont automatiquement attribués à votre compte :</p>"
+                f"<ul>{html_rows}</ul>"
+                f"<p>Excellentes ventes !<br/>L'équipe {html_lib.escape(org_name)}</p>"
+            ),
+            to_name=display_name,
+            workspace_id=ws_id,
+        )
+        out["email"] = em_res
+        if not em_res.get("ok"):
+            return jsonify({"ok": False, "error": em_res.get("error") or "Échec envoi email.", **out}), 400
+
+    _log_audit("team_send_kit", f"Kit envoyé à {u['username']} via {channel}")
+    return jsonify(out)
+
+
+@app.route("/api/email/send-direct", methods=["POST"])
+def api_email_send_direct():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    to_email = (data.get("to_email") or "").strip()
+    subject = (data.get("subject") or "").strip()
+    body = (data.get("body") or "").strip()
+    cid = data.get("contact_id")
+    to_name = (data.get("to_name") or "").strip()
+    if cid is not None and not to_email:
+        with db.get_conn() as conn:
+            r = conn.execute("SELECT email, full_name FROM contacts WHERE id = ?", (int(cid),)).fetchone()
+            if r:
+                to_email = r["email"] or ""
+                to_name = to_name or (r["full_name"] or "")
+    res = campaigns.send_direct_email(
+        to_email=to_email,
+        subject=subject,
+        body=body,
+        to_name=to_name,
+        workspace_id=ws_id,
+        contact_id=int(cid) if cid else None,
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
 
 
 @app.route("/api/contacts/<int:cid>/assign", methods=["POST"])
@@ -4478,6 +4624,165 @@ def legal_terms_page():
         workspace=ws,
         updated_date=datetime.now().strftime("%d/%m/%Y"),
     )
+
+
+# ---------------- CATALOGUE (3 PÔLES + LIVRES E-BOOK & PHYSIQUES) & PLAN SCORPION 90J ----------------
+
+
+@app.route("/catalogue", methods=["GET"])
+@app.route("/boutique", methods=["GET"])
+def public_catalog_page():
+    ws_id = _active_ws_id()
+    ws = db.get_workspace(ws_id)
+    rep_code = (request.args.get("rep") or "").strip()[:60]
+    items = catalog_hub.list_items(ws_id, active_only=True)
+    return render_template("catalog_public.html", workspace=ws, items=items, rep_code=rep_code)
+
+
+@app.route("/api/catalog/order", methods=["POST"])
+def api_catalog_order():
+    if not _check_rate_limit("cat_order", max_hits=20, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de commandes envoyées."}), 429
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.create_order(data, workspace_id=_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/catalogue/download/<token>", methods=["GET"])
+def public_catalog_download(token: str):
+    order = catalog_hub.get_order_by_download_token(token)
+    if not order:
+        return "Lien de téléchargement invalide ou paiement non encore validé.", 404
+    if (order.get("delivery_url") or "").startswith(("http://", "https://")):
+        return redirect(order["delivery_url"])
+    return (
+        f"<!DOCTYPE html><html lang='fr'><head><meta charset='UTF-8'><title>Téléchargement E-Book</title></head>"
+        f"<body style='font-family:Inter,sans-serif;background:#0b1220;color:#f8fafc;display:grid;place-items:center;min-height:100vh;padding:24px;'>"
+        f"<div style='max-width:520px;background:#111827;border:1px solid #334155;border-radius:16px;padding:28px;'>"
+        f"<h2 style='margin:0 0 8px;color:#fde047;'>📱 E-Book Débloqué — {html_lib.escape(order['item_title'])}</h2>"
+        f"<p>Réf. commande : <strong>{html_lib.escape(order['order_ref'])}</strong> · Client : {html_lib.escape(order['customer_name'])}</p>"
+        f"<p style='color:#cbd5e1;font-size:14px;'>Votre paiement est confirmé. Pour obtenir le fichier PDF directement sur WhatsApp ou y joindre un lien Drive, ajoutez l'URL du PDF sur la fiche produit dans le Back-Office.</p>"
+        f"</div></body></html>"
+    )
+
+
+@app.route("/api/catalog/items", methods=["GET", "POST"])
+def api_catalog_items():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = catalog_hub.create_item(ws_id, data)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        return jsonify(res), 201
+    cat = (request.args.get("category") or "").strip()
+    return jsonify({"items": catalog_hub.list_items(ws_id, category=cat, active_only=False)})
+
+
+@app.route("/api/catalog/items/<int:item_id>", methods=["PUT", "DELETE"])
+def api_catalog_item_detail(item_id: int):
+    if request.method == "DELETE":
+        return jsonify(catalog_hub.delete_item(item_id))
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.update_item(item_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/catalog/orders", methods=["GET"])
+def api_catalog_orders():
+    return jsonify({"orders": catalog_hub.list_orders(_active_ws_id())})
+
+
+@app.route("/api/catalog/orders/<int:oid>/confirm-payment", methods=["POST"])
+def api_catalog_confirm_payment(oid: int):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.confirm_order_payment(
+        oid,
+        payment_ref=data.get("payment_ref") or "",
+        base_url=_public_base_url(ws_id),
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("catalog_payment_confirmed", f"Commande {res.get('order_ref')} validée")
+    return jsonify(res)
+
+
+@app.route("/bon/<code_or_channel>", methods=["GET", "POST"])
+def public_voucher_page(code_or_channel: str):
+    ws_id = _active_ws_id()
+    ws = db.get_workspace(ws_id)
+    rep_code = (request.args.get("rep") or request.form.get("rep") or "").strip()[:60]
+    code_clean = re.sub(r"[^A-Z0-9_-]", "", (code_or_channel or "VIP15K").strip().upper())[:32] or "VIP15K"
+    if request.method == "POST":
+        if not _check_rate_limit("voucher_claim", max_hits=15, window_sec=60):
+            return render_template("voucher_public.html", workspace=ws, code_display=code_clean, rep_code=rep_code, voucher=None, error="Trop de demandes."), 429
+        res = catalog_hub.claim_voucher(code_clean, dict(request.form), workspace_id=ws_id)
+        if not res.get("ok"):
+            return render_template("voucher_public.html", workspace=ws, code_display=code_clean, rep_code=rep_code, voucher=None, error=res.get("error"))
+        return render_template("voucher_public.html", workspace=ws, code_display=code_clean, rep_code=rep_code, voucher=res["voucher"], error=None)
+    return render_template("voucher_public.html", workspace=ws, code_display=code_clean, rep_code=rep_code, voucher=None, error=None)
+
+
+@app.route("/api/scorpion/claim", methods=["POST"])
+def api_scorpion_claim():
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.claim_voucher(data.get("code") or "VIP15K", data, workspace_id=_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/scorpion/dashboard", methods=["GET"])
+def api_scorpion_dashboard():
+    ws_id = _active_ws_id()
+    return jsonify(catalog_hub.get_scorpion_dashboard(ws_id, _public_base_url(ws_id)))
+
+
+@app.route("/api/scorpion/vouchers/generate", methods=["POST"])
+def api_scorpion_vouchers_generate():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.generate_voucher_batch(
+        workspace_id=ws_id,
+        channel_tag=data.get("channel_tag") or "ZED-01",
+        count=int(data.get("count") or 1),
+        rep_username=data.get("rep_username") or "",
+        value_amount=float(data.get("value_amount") or 15000),
+        expiry_days=int(data.get("expiry_days") or 14),
+    )
+    _log_audit("scorpion_vouchers", f"Génération {res.get('count')} bon(s) canal={data.get('channel_tag')}")
+    return jsonify(res), 201
+
+
+@app.route("/api/scorpion/vouchers/<int:vid>/checkin", methods=["POST"])
+def api_scorpion_voucher_checkin(vid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.checkin_voucher(vid, send_bonus_data=bool(data.get("send_bonus_data", True)))
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("scorpion_checkin", f"Check-in bon id={vid}")
+    return jsonify(res)
+
+
+@app.route("/api/scorpion/followup/send", methods=["POST"])
+def api_scorpion_followup_send():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.send_scorpion_followup(
+        contact_id=int(data.get("contact_id") or 0),
+        stage=(data.get("stage") or "j1").strip().lower(),
+        channel=(data.get("channel") or "whatsapp").strip().lower(),
+        workspace_id=ws_id,
+        custom_message=data.get("message") or "",
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
 
 
 if __name__ == "__main__":

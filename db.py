@@ -1002,12 +1002,94 @@ def init_db() -> None:
         except sqlite3.IntegrityError:
             pass
 
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                slug TEXT UNIQUE NOT NULL,
+                workspace_id INTEGER DEFAULT 1,
+                category TEXT DEFAULT 'pole_1',
+                pole_label TEXT DEFAULT '',
+                title TEXT NOT NULL,
+                subtitle TEXT DEFAULT '',
+                description TEXT DEFAULT '',
+                item_format TEXT DEFAULT 'service',
+                price REAL DEFAULT 0,
+                currency TEXT DEFAULT 'FCFA',
+                delivery_url TEXT DEFAULT '',
+                stock INTEGER DEFAULT -1,
+                is_active INTEGER DEFAULT 1,
+                featured INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cat_items_ws ON catalog_items(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS catalog_orders (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                order_ref TEXT UNIQUE NOT NULL,
+                workspace_id INTEGER DEFAULT 1,
+                item_id INTEGER NOT NULL,
+                item_title TEXT NOT NULL,
+                item_format TEXT DEFAULT 'service',
+                quantity INTEGER DEFAULT 1,
+                unit_price REAL DEFAULT 0,
+                total_amount REAL DEFAULT 0,
+                customer_name TEXT NOT NULL,
+                customer_phone TEXT NOT NULL,
+                customer_email TEXT DEFAULT '',
+                delivery_address TEXT DEFAULT '',
+                payment_method TEXT DEFAULT 'TMoney',
+                payment_ref TEXT DEFAULT '',
+                payment_status TEXT DEFAULT 'pending',
+                rep_username TEXT DEFAULT '',
+                contact_id INTEGER,
+                download_token TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cat_orders_ws ON catalog_orders(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS privilege_vouchers (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                code TEXT UNIQUE NOT NULL,
+                workspace_id INTEGER DEFAULT 1,
+                channel_tag TEXT DEFAULT 'VIP15K',
+                rep_username TEXT DEFAULT '',
+                holder_name TEXT DEFAULT '',
+                holder_phone TEXT DEFAULT '',
+                holder_email TEXT DEFAULT '',
+                interest_pole TEXT DEFAULT '',
+                value_amount REAL DEFAULT 15000,
+                status TEXT DEFAULT 'issued',
+                expires_at TEXT DEFAULT '',
+                bonus_data_sent INTEGER DEFAULT 0,
+                contact_id INTEGER,
+                created_at TEXT NOT NULL,
+                checked_in_at TEXT DEFAULT ''
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_vouchers_ws ON privilege_vouchers(workspace_id)")
+
         # Add workspace_id column safely to secondary tables for SaaS multi-tenancy
         for tbl in ("lead_forms", "sequences", "smart_segments", "users"):
             tcols = {r["name"] for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()}
             if "workspace_id" not in tcols:
                 conn.execute(f"ALTER TABLE {tbl} ADD COLUMN workspace_id INTEGER DEFAULT 1")
                 conn.execute(f"UPDATE {tbl} SET workspace_id = 1 WHERE workspace_id IS NULL")
+
+        ucols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+        if "phone" not in ucols:
+            conn.execute("ALTER TABLE users ADD COLUMN phone TEXT DEFAULT ''")
+        if "email" not in ucols:
+            conn.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''")
 
         # Seed a default welcome template if none exists
         cnt = conn.execute("SELECT COUNT(*) FROM email_templates").fetchone()[0]

@@ -46,7 +46,7 @@ def get_workspace_tracking_slugs(workspace_id: int = 1) -> Dict[str, str]:
 
 
 def build_rep_links(username: str, base_url: str, event_slug: str = "", form_slug: str = "") -> Dict[str, str]:
-    """Build personalized ?rep= tracking links for Event, Form, and Booking."""
+    """Build personalized ?rep= tracking links for Event, Form, Booking, Catalog, and 15k Voucher."""
     uname = (username or "").strip()
     base = (base_url or "").strip().rstrip("/")
     if not uname or uname == "Non assigné":
@@ -57,6 +57,8 @@ def build_rep_links(username: str, base_url: str, event_slug: str = "", form_slu
         "event": f"{prefix}/event/{event_slug}?rep={q}" if event_slug else "",
         "form": f"{prefix}/f/{form_slug}?rep={q}" if form_slug else "",
         "booking": f"{prefix}/rdv?rep={q}",
+        "catalog": f"{prefix}/catalogue?rep={q}",
+        "voucher": f"{prefix}/bon/VIP15K?rep={q}",
     }
 
 
@@ -220,15 +222,19 @@ def compute_sales_leaderboard(workspace_id: int = 1, public_base_url: str = "") 
     base_url = (public_base_url or ws.get("public_base_url") or "").strip().rstrip("/")
     slugs = get_workspace_tracking_slugs(ws_id)
 
-    def _empty_rep(uname: str, display_name: str, role: str) -> Dict[str, Any]:
+    def _empty_rep(uname: str, display_name: str, role: str, phone: str = "", email: str = "") -> Dict[str, Any]:
         return {
             "username": uname,
             "display_name": display_name,
             "role": role,
+            "phone": phone,
+            "email": email,
             "leads_assigned": 0,
             "clients_closed": 0,
             "vip_tickets_total": 0,
             "vip_tickets_paid": 0,
+            "orders_total": 0,
+            "orders_paid": 0,
             "pipeline_value": 0.0,
             "revenue_collected": 0.0,
             "commission_earned": 0.0,
@@ -240,7 +246,7 @@ def compute_sales_leaderboard(workspace_id: int = 1, public_base_url: str = "") 
         users = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, username, display_name, role FROM users WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC",
+                "SELECT id, username, display_name, role, COALESCE(phone, '') AS phone, COALESCE(email, '') AS email FROM users WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC",
                 (ws_id,),
             ).fetchall()
         ]
@@ -253,6 +259,8 @@ def compute_sales_leaderboard(workspace_id: int = 1, public_base_url: str = "") 
                 uname,
                 (u.get("display_name") or uname).strip(),
                 u.get("role") or "commercial",
+                phone=(u.get("phone") or "").strip(),
+                email=(u.get("email") or "").strip(),
             )
 
         def _ensure_rep(rep_key: str) -> Dict[str, Any]:
@@ -312,6 +320,23 @@ def compute_sales_leaderboard(workspace_id: int = 1, public_base_url: str = "") 
             entry = _ensure_rep(r["rep"] or "Non assigné")
             entry["vip_tickets_total"] += int(r["tickets_total"] or 0)
             entry["vip_tickets_paid"] += int(r["tickets_paid"] or 0)
+
+        o_rows = conn.execute(
+            """
+            SELECT COALESCE(NULLIF(TRIM(co.rep_username), ''), NULLIF(TRIM(c.assigned_to), ''), 'Non assigné') AS rep,
+                   COUNT(*) AS orders_total,
+                   SUM(CASE WHEN co.payment_status = 'paid' THEN 1 ELSE 0 END) AS orders_paid
+            FROM catalog_orders co
+            LEFT JOIN contacts c ON c.id = co.contact_id
+            WHERE COALESCE(co.workspace_id, 1) = ?
+            GROUP BY rep
+            """,
+            (ws_id,),
+        ).fetchall()
+        for r in o_rows:
+            entry = _ensure_rep(r["rep"] or "Non assigné")
+            entry["orders_total"] += int(r["orders_total"] or 0)
+            entry["orders_paid"] += int(r["orders_paid"] or 0)
 
     ranked = []
     for rep in reps.values():

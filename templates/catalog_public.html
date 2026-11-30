@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Catalogue Officiel &amp; Librairie — {{ workspace.name or 'MSF GROUP' }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #0b1220; color: #f8fafc; line-height: 1.5;
+    }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 18px 60px; }
+    .hero {
+      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #172554 100%);
+      border: 1px solid rgba(250, 204, 21, 0.35); border-radius: 20px; padding: 30px 26px;
+      margin-bottom: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+    }
+    .pill {
+      display: inline-block; padding: 5px 12px; border-radius: 999px;
+      background: rgba(250, 204, 21, 0.16); color: #fde047; font-size: 12px; font-weight: 700;
+      margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 8px; font-size: clamp(24px, 3.6vw, 34px); }
+    .sub { color: #cbd5e1; margin: 0; font-size: 14.5px; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
+    .f-btn {
+      padding: 8px 14px; border-radius: 999px; border: 1px solid #334155; background: #111827;
+      color: #cbd5e1; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .f-btn.active { background: #eab308; color: #0f172a; border-color: #eab308; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+    .card {
+      background: #111827; border: 1px solid #1e293b; border-radius: 16px; padding: 18px;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
+      transition: transform .15s, border-color .15s;
+    }
+    .card:hover { transform: translateY(-2px); border-color: #eab308; }
+    .fmt { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; display: inline-block; }
+    .fmt-ebook { background: rgba(56,189,248,0.16); color: #38bdf8; }
+    .fmt-physical { background: rgba(251,191,36,0.16); color: #fbbf24; }
+    .fmt-service { background: rgba(74,222,128,0.14); color: #4ade80; }
+    .title { font-size: 16px; font-weight: 700; margin: 6px 0 4px; color: #f8fafc; }
+    .desc { font-size: 13px; color: #94a3b8; margin: 0; }
+    .price-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
+    .price { font-size: 18px; font-weight: 800; color: #fde047; }
+    .btn {
+      border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
+    }
+    .btn-gold { background: linear-gradient(135deg, #facc15, #eab308); color: #0f172a; }
+    .modal-bg {
+      position: fixed; inset: 0; background: rgba(2,6,23,0.78); display: none;
+      place-items: center; padding: 16px; z-index: 50;
+    }
+    .modal-bg.open { display: grid; }
+    .modal {
+      background: #0f172a; border: 1px solid #334155; border-radius: 18px;
+      width: 100%; max-width: 460px; padding: 24px;
+    }
+    label { display: block; font-size: 12px; color: #94a3b8; margin: 10px 0 4px; font-weight: 600; }
+    input, select {
+      width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #334155;
+      background: #020617; color: #f8fafc; font-size: 14px;
+    }
+    .ok-box {
+      background: rgba(34,197,94,0.12); border: 1px solid rgba(74,222,128,0.4);
+      padding: 14px; border-radius: 12px; color: #bbf7d0; font-size: 13.5px; margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="pill">🏛️ {{ workspace.name or 'MSF GROUP' }} · Avédji Limousine (100m Léo 2000, face Opéra)</div>
+      <h1>🛍️ Librairie &amp; Catalogue Officiel (3 Pôles)</h1>
+      <p class="sub">
+        Commandez nos <strong>Livres Électroniques (PDF immédiat)</strong>, <strong>Livres Physiques (Imprimés)</strong>
+        et nos programmes de formation &amp; d'automatisation sur mesure.
+        {% if rep_code %}<br/><span style="color:#fde047;">🤝 Conseiller dédié : <strong>{{ rep_code }}</strong></span>{% endif %}
+      </p>
+    </div>
+
+    <div class="filters">
+      <button class="f-btn active" data-cat="all">Tout voir ({{ items|length }})</button>
+      <button class="f-btn" data-cat="book_ebook">📱 E-Books PDF</button>
+      <button class="f-btn" data-cat="book_physical">📖 Livres Physiques</button>
+      <button class="f-btn" data-cat="pole_1">🌍 Pôle 1 · Langues</button>
+      <button class="f-btn" data-cat="pole_2">💻 Pôle 2 · Info &amp; IA</button>
+      <button class="f-btn" data-cat="pole_3">⚙️ Pôle 3 · Automatisation PME</button>
+    </div>
+
+    <div class="grid" id="catGrid">
+      {% for it in items %}
+      <article class="card cat-card" data-cat="{{ it.category }}">
+        <div>
+          {% if it.item_format == 'ebook' %}
+            <span class="fmt fmt-ebook">📱 E-Book PDF (Électronique)</span>
+          {% elif it.item_format == 'physical_book' %}
+            <span class="fmt fmt-physical">📖 Livre Physique (Papier)</span>
+          {% else %}
+            <span class="fmt fmt-service">🎓 {{ it.pole_label }}</span>
+          {% endif %}
+          <h2 class="title">{{ it.title }}</h2>
+          {% if it.subtitle %}<div style="font-size:12px;color:#cbd5e1;margin-bottom:6px;">{{ it.subtitle }}</div>{% endif %}
+          <p class="desc">{{ it.description }}</p>
+        </div>
+        <div class="price-row">
+          <div class="price">{{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }}</div>
+          <button type="button" class="btn btn-gold order-open-btn"
+                  data-id="{{ it.id }}"
+                  data-title="{{ it.title }}"
+                  data-format="{{ it.item_format }}"
+                  data-price="{{ it.price|int }}"
+                  data-currency="{{ it.currency }}">
+            Commander
+          </button>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="modal-bg" id="orderModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <h3 style="margin:0;font-size:17px;" id="mTitle">Commander</h3>
+        <button type="button" id="mClose" style="background:none;border:0;color:#94a3b8;font-size:18px;cursor:pointer;">✕</button>
+      </div>
+      <div id="mPrice" style="color:#fde047;font-weight:700;font-size:14px;margin-top:4px;"></div>
+      <form id="orderForm">
+        <input type="hidden" id="oItemId" />
+        <input type="hidden" id="oRep" value="{{ rep_code or '' }}" />
+        <label>Nom &amp; Prénom *</label>
+        <input id="oName" required placeholder="Ex: Koffi Mensah" />
+        <label>Téléphone WhatsApp *</label>
+        <input id="oPhone" required placeholder="+228 90 00 00 00" />
+        <label>Email (pour réception E-Book / facture)</label>
+        <input id="oEmail" type="email" placeholder="vous@email.com" />
+        <label>Quantité</label>
+        <input id="oQty" type="number" min="1" max="50" value="1" />
+        <div id="addrWrap">
+          <label>Adresse de livraison ou Retrait Avédji (Livre Physique)</label>
+          <input id="oAddr" placeholder="Ex: Retrait Avédji Limousine / Livraison Lomé" />
+        </div>
+        <label>Mode de règlement</label>
+        <select id="oPay">
+          <option value="TMoney">Mixx by Yas (TMoney)</option>
+          <option value="Flooz">Flooz (Moov Money)</option>
+          <option value="Espèces au centre">Espèces à Avédji Limousine</option>
+        </select>
+        <label>Réf. Transaction (optionnel)</label>
+        <input id="oPayRef" placeholder="Si déjà payé" />
+        <button type="submit" class="btn btn-gold" style="width:100%;margin-top:16px;" id="oSubmitBtn">✅ Valider ma commande</button>
+        <div id="oRes"></div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.querySelectorAll(".f-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        document.querySelectorAll(".f-btn").forEach((x) => x.classList.remove("active"));
+        b.classList.add("active");
+        const cat = b.dataset.cat;
+        document.querySelectorAll(".cat-card").forEach((c) => {
+          c.style.display = (cat === "all" || c.dataset.cat === cat) ? "flex" : "none";
+        });
+      });
+    });
+
+    const modal = document.getElementById("orderModal");
+    document.getElementById("mClose").addEventListener("click", () => modal.classList.remove("open"));
+    document.querySelectorAll(".order-open-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.getElementById("oItemId").value = btn.dataset.id;
+        document.getElementById("mTitle").textContent = btn.dataset.title;
+        document.getElementById("mPrice").textContent = `${Number(btn.dataset.price).toLocaleString("fr-FR")} ${btn.dataset.currency}`;
+        document.getElementById("addrWrap").style.display = btn.dataset.format === "ebook" ? "none" : "block";
+        document.getElementById("oRes").innerHTML = "";
+        modal.classList.add("open");
+      });
+    });
+
+    document.getElementById("orderForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const resBox = document.getElementById("oRes");
+      const btn = document.getElementById("oSubmitBtn");
+      btn.disabled = true;
+      resBox.innerHTML = "";
+      try {
+        const res = await fetch("/api/catalog/order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            item_id: Number(document.getElementById("oItemId").value),
+            customer_name: document.getElementById("oName").value,
+            customer_phone: document.getElementById("oPhone").value,
+            customer_email: document.getElementById("oEmail").value,
+            quantity: Number(document.getElementById("oQty").value || 1),
+            delivery_address: document.getElementById("oAddr").value,
+            payment_method: document.getElementById("oPay").value,
+            payment_ref: document.getElementById("oPayRef").value,
+            rep: document.getElementById("oRep").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur lors de la commande.");
+        resBox.innerHTML = `<div class="ok-box">🎉 Commande <strong>${data.order_ref}</strong> enregistrée ! Vous recevez la confirmation &amp; votre accès sur WhatsApp / Email dès validation.</div>`;
+        btn.disabled = false;
+      } catch (ex) {
+        resBox.innerHTML = `<div style="color:#f87171;margin-top:10px;font-size:13px;">${ex.message}</div>`;
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
