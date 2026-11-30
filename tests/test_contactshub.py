@@ -1193,6 +1193,57 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertEqual(r_wb.status_code, 200)
             self.assertTrue(r_wb.get_json()["email_sent"])
 
+    # --- 23. Hardened Auto-Merge All (Phone/Email/Name + Sequence Collision) & CSRF Refresh ---
+    def test_23_auto_merge_all_and_csrf_refresh(self):
+        r_csrf = self.client.get("/api/csrf")
+        self.assertEqual(r_csrf.status_code, 200)
+        tok = r_csrf.get_json().get("csrf_token")
+        self.assertTrue(bool(tok))
+        hdrs = {"X-CSRF-Token": tok}
+
+        now = "2026-11-30T10:00:00"
+        with db.get_conn() as conn:
+            c1 = conn.execute(
+                "INSERT INTO contacts (email, full_name, phone, tags, notes, workspace_id, created_at, updated_at) VALUES (?, ?, ?, 'A', '', 1, ?, ?)",
+                ("dup.ph.1@example.com", "Koffi Merge", "+22897112233", now, now),
+            ).lastrowid
+            c2 = conn.execute(
+                "INSERT INTO contacts (email, full_name, phone, tags, notes, workspace_id, created_at, updated_at) VALUES (?, ?, ?, 'B', '', 1, ?, ?)",
+                ("dup.ph.2@example.com", "", "97112233", now, now),
+            ).lastrowid
+            seq_id = conn.execute(
+                "INSERT INTO sequences (name, status, workspace_id, created_at) VALUES ('SeqMergeTest', 'draft', 1, ?)",
+                (now,),
+            ).lastrowid
+            conn.execute(
+                "INSERT INTO sequence_enrollments (sequence_id, contact_id, current_step, state, next_send_at, enrolled_at) VALUES (?, ?, 0, 'active', ?, ?)",
+                (seq_id, c1, now, now),
+            )
+            conn.execute(
+                "INSERT INTO sequence_enrollments (sequence_id, contact_id, current_step, state, next_send_at, enrolled_at) VALUES (?, ?, 0, 'active', ?, ?)",
+                (seq_id, c2, now, now),
+            )
+            conn.execute(
+                "INSERT INTO contacts (email, full_name, phone, tags, notes, workspace_id, created_at, updated_at) VALUES (?, ?, '', '', '', 1, ?, ?)",
+                ("namedup1@example.com", "Kodjo Homonyme", now, now),
+            )
+            conn.execute(
+                "INSERT INTO contacts (email, full_name, phone, tags, notes, workspace_id, created_at, updated_at) VALUES (?, ?, '', '', '', 1, ?, ?)",
+                ("namedup2@example.com", "Kodjo Homonyme", now, now),
+            )
+
+        r_all = self.client.post(
+            "/api/quality/auto-merge-all",
+            headers=hdrs,
+            json={"kinds": ["phone", "email_norm", "name"]},
+        )
+        self.assertEqual(r_all.status_code, 200)
+        d = r_all.get_json()
+        self.assertTrue(d["ok"])
+        self.assertGreaterEqual(d["merged_groups"], 2)
+        self.assertGreaterEqual(d["merged_contacts"], 2)
+        self.assertEqual(d["errors"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1714,7 +1714,7 @@ def merge_contacts(primary_id: int, secondary_ids: List[int]) -> Dict[str, Any]:
         best_deal = float(primary.get("deal_value") or 0)
 
         for o in others:
-            for field in ("first_name", "last_name", "full_name", "phone", "company", "role", "website", "country", "industry"):
+            for field in ("first_name", "last_name", "full_name", "phone", "company", "role", "website", "country", "industry", "assigned_to"):
                 if not (primary.get(field) or "").strip() and (o.get(field) or "").strip():
                     primary[field] = o[field]
             best_score = max(best_score, int(o.get("lead_score") or 0))
@@ -1736,29 +1736,45 @@ def merge_contacts(primary_id: int, secondary_ids: List[int]) -> Dict[str, Any]:
             UPDATE contacts SET
                 first_name = ?, last_name = ?, full_name = ?, phone = ?,
                 company = ?, role = ?, website = ?, country = ?, industry = ?,
-                lead_score = ?, deal_value = ?, tags = ?, notes = ?, updated_at = ?
+                assigned_to = ?, lead_score = ?, deal_value = ?, tags = ?, notes = ?, updated_at = ?
             WHERE id = ?
             """,
             (
                 primary["first_name"], primary["last_name"], primary["full_name"],
                 primary["phone"], primary["company"], primary["role"],
                 primary.get("website") or "", primary.get("country") or "", primary.get("industry") or "",
+                primary.get("assigned_to") or "",
                 best_score, best_deal, tags, notes, now, primary_id,
             ),
         )
 
-        # Re-link all child records so no history/payments/messages are orphaned
+        # Avoid UNIQUE(sequence_id, contact_id) collision before relinking sequence_enrollments
+        try:
+            conn.execute(
+                f"""
+                DELETE FROM sequence_enrollments
+                WHERE contact_id IN ({placeholders})
+                  AND sequence_id IN (SELECT sequence_id FROM sequence_enrollments WHERE contact_id = ?)
+                """,
+                [*secondary_ids, primary_id],
+            )
+        except sqlite3.OperationalError:
+            pass
+
+        # Re-link all child records so no history/payments/orders/messages are orphaned
         for tbl in (
             "contact_activities", "contact_tasks", "email_logs", "sequence_enrollments",
             "form_submissions", "student_payments", "appointments",
             "whatsapp_contacts", "whatsapp_messages", "wa_broadcast_recipients", "click_events",
+            "social_messages", "quotes", "event_registrations", "catalog_orders",
+            "privilege_vouchers", "placement_tests", "certificates",
         ):
             try:
                 conn.execute(
                     f"UPDATE {tbl} SET contact_id = ? WHERE contact_id IN ({placeholders})",
                     [primary_id, *secondary_ids],
                 )
-            except sqlite3.OperationalError:
+            except (sqlite3.OperationalError, sqlite3.IntegrityError):
                 pass
 
         conn.execute(f"DELETE FROM contacts WHERE id IN ({placeholders})", secondary_ids)
@@ -1766,12 +1782,15 @@ def merge_contacts(primary_id: int, secondary_ids: List[int]) -> Dict[str, Any]:
     return {"merged": len(others), "primary_id": primary_id}
 
 
-def auto_merge_phone_duplicates() -> Dict[str, Any]:
-    groups = [g for g in find_duplicate_groups() if g.get("kind") == "phone"]
+def auto_merge_duplicates(kinds: Optional[List[str]] = None) -> Dict[str, Any]:
+    allowed = set(kinds or ["phone"])
+    groups = [g for g in find_duplicate_groups() if g.get("kind") in allowed]
     merged_groups = 0
     merged_contacts = 0
+    consumed_ids = set()
+    errors: List[str] = []
     for g in groups:
-        cs = g["contacts"]
+        cs = [c for c in g["contacts"] if c["id"] not in consumed_ids]
         if len(cs) < 2:
             continue
         primary_id = cs[0]["id"]
@@ -1781,9 +1800,21 @@ def auto_merge_phone_duplicates() -> Dict[str, Any]:
             if res.get("merged", 0) > 0:
                 merged_groups += 1
                 merged_contacts += res["merged"]
-        except Exception:
-            continue
-    return {"ok": True, "merged_groups": merged_groups, "merged_contacts": merged_contacts}
+                consumed_ids.update(sec_ids)
+        except Exception as exc:
+            errors.append(f"{g.get('reason', '')}: {exc}")
+    remaining = len(find_duplicate_groups())
+    return {
+        "ok": True,
+        "merged_groups": merged_groups,
+        "merged_contacts": merged_contacts,
+        "remaining_groups": remaining,
+        "errors": errors[:5],
+    }
+
+
+def auto_merge_phone_duplicates() -> Dict[str, Any]:
+    return auto_merge_duplicates(["phone"])
 
 
 def get_quality_health() -> Dict[str, Any]:

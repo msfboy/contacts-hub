@@ -919,10 +919,26 @@ def api_quality_health():
     return jsonify(db.get_quality_health())
 
 
+@app.route("/api/csrf", methods=["GET"])
+def api_get_csrf():
+    return jsonify({"csrf_token": _get_csrf_token()})
+
+
 @app.route("/api/quality/auto-merge-phones", methods=["POST"])
 def api_quality_auto_merge_phones():
-    res = db.auto_merge_phone_duplicates()
-    _log_audit("quality_auto_merge", f"{res['merged_contacts']} doublon(s) téléphone fusionné(s)")
+    data = request.get_json(silent=True) or {}
+    kinds = data.get("kinds") if isinstance(data.get("kinds"), list) and data.get("kinds") else ["phone"]
+    res = db.auto_merge_duplicates(kinds)
+    _log_audit("quality_auto_merge", f"{res['merged_contacts']} doublon(s) fusionné(s) ({','.join(kinds)})")
+    return jsonify(res)
+
+
+@app.route("/api/quality/auto-merge-all", methods=["POST"])
+def api_quality_auto_merge_all():
+    data = request.get_json(silent=True) or {}
+    kinds = data.get("kinds") if isinstance(data.get("kinds"), list) and data.get("kinds") else ["phone", "email_norm", "name"]
+    res = db.auto_merge_duplicates(kinds)
+    _log_audit("quality_auto_merge_all", f"{res['merged_contacts']} doublon(s) fusionné(s) ({','.join(kinds)})")
     return jsonify(res)
 
 

@@ -86,7 +86,25 @@ function toast(msg, type = "") {
   setTimeout(() => el.remove(), 4400);
 }
 
-async function api(url, opts = {}) {
+async function refreshCsrfToken() {
+  try {
+    const r = await fetch("/api/csrf");
+    const d = await r.json();
+    if (d && d.csrf_token) {
+      let meta = document.querySelector('meta[name="csrf-token"]');
+      if (!meta) {
+        meta = document.createElement("meta");
+        meta.setAttribute("name", "csrf-token");
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute("content", d.csrf_token);
+      return d.csrf_token;
+    }
+  } catch (_) {}
+  return "";
+}
+
+async function api(url, opts = {}, _retriedCsrf = false) {
   const method = (opts.method || "GET").toUpperCase();
   const headers = new Headers(opts.headers || {});
   if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS") {
@@ -97,6 +115,14 @@ async function api(url, opts = {}) {
   }
   const res = await fetch(url, { ...opts, headers });
   const data = await res.json().catch(() => ({}));
+  if (res.status === 403 && !_retriedCsrf && String(data.error || "").toUpperCase().includes("CSRF")) {
+    const fresh = await refreshCsrfToken();
+    if (fresh) {
+      const retryHeaders = new Headers(opts.headers || {});
+      retryHeaders.set("X-CSRF-Token", fresh);
+      return api(url, { ...opts, headers: retryHeaders }, true);
+    }
+  }
   if (!res.ok) throw new Error(data.error || `Erreur HTTP ${res.status}`);
   return data;
 }
@@ -1339,16 +1365,25 @@ function renderDuplicateGroups() {
       const gIdx = Number(btn.dataset.group);
       const group = groups[gIdx];
       const checked = document.querySelector(`input[name="primary-${gIdx}"]:checked`);
+      if (!group || !checked) return;
       const primaryId = Number(checked.value);
       const secondaryIds = group.contacts.map((c) => c.id).filter((id) => id !== primaryId);
-      await api("/api/quality/merge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ primary_id: primaryId, secondary_ids: secondaryIds }),
-      });
-      toast("Doublons fusionnés avec succès !", "success");
-      loadDuplicates();
-      refreshAll();
+      btn.disabled = true;
+      btn.textContent = "⏳ Fusion…";
+      try {
+        await api("/api/quality/merge", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ primary_id: primaryId, secondary_ids: secondaryIds }),
+        });
+        toast("Doublons fusionnés avec succès !", "success");
+        loadDuplicates();
+        refreshAll();
+      } catch (e) {
+        toast(e.message, "error");
+        btn.disabled = false;
+        btn.textContent = "Fusionner vers le contact principal";
+      }
     });
   });
 }
@@ -1368,20 +1403,52 @@ async function loadDuplicates() {
 $("refreshDuplicatesBtn")?.addEventListener("click", loadDuplicates);
 $("dupKindFilter")?.addEventListener("change", renderDuplicateGroups);
 
-$("autoMergePhonesBtn")?.addEventListener("click", async () => {
-  if (!confirm("Fusionner automatiquement tous les groupes de contacts ayant le même numéro de téléphone ? (Les tags, notes, paiements et historiques seront tous conservés.)")) return;
-  const btn = $("autoMergePhonesBtn");
+async function runAutoMerge(btn, endpoint, kinds, confirmMsg) {
+  if (!confirm(confirmMsg)) return;
+  const origLabel = btn.textContent;
   btn.disabled = true;
+  btn.textContent = "⏳ Fusion en cours…";
   try {
-    const res = await api("/api/quality/auto-merge-phones", { method: "POST" });
-    toast(`${res.merged_groups || 0} groupe(s) fusionné(s) (${res.merged_contacts || 0} doublon(s) supprimé(s)) !`, "success");
-    loadDuplicates();
+    const res = await api(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kinds }),
+    });
+    const summary = `✅ ${res.merged_groups || 0} groupe(s) fusionné(s) (${res.merged_contacts || 0} doublon(s) supprimé(s)). Restant : ${res.remaining_groups ?? 0} groupe(s).`;
+    const box = $("normalizeResultBox");
+    if (box) {
+      box.classList.remove("hidden");
+      box.textContent = summary;
+    }
+    toast(summary, "success");
+    await loadDuplicates();
     refreshAll();
   } catch (e) {
     toast(e.message, "error");
   } finally {
     btn.disabled = false;
+    btn.textContent = origLabel;
   }
+}
+
+$("autoMergePhonesBtn")?.addEventListener("click", () => {
+  runAutoMerge(
+    $("autoMergePhonesBtn"),
+    "/api/quality/auto-merge-phones",
+    ["phone", "email_norm"],
+    "Fusionner automatiquement tous les doublons par téléphone et par email similaire ? (Tags, notes, paiements et historiques seront tous conservés.)"
+  );
+});
+
+$("autoMergeAllBtn")?.addEventListener("click", () => {
+  const filterKind = $("dupKindFilter")?.value || "";
+  const kinds = filterKind ? [filterKind] : ["phone", "email_norm", "name"];
+  runAutoMerge(
+    $("autoMergeAllBtn"),
+    "/api/quality/auto-merge-all",
+    kinds,
+    "Fusionner TOUS les groupes de doublons affichés (téléphone, email similaire et même nom) ? Toutes les données et historiques seront conservés."
+  );
 });
 
 $("normalizeBaseBtn")?.addEventListener("click", async () => {
