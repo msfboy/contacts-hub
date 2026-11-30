@@ -46,38 +46,49 @@
       </div>
 
       <nav class="nav">
-        <button class="nav-item active" data-tab="contacts">
+        <div class="nav-section-label">Pilotage</div>
+        <button class="nav-item active" data-tab="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>Tableau de bord</span>
+        </button>
+
+        <div class="nav-section-label">CRM &amp; Croissance</div>
+        <button class="nav-item" data-tab="contacts">
           <span class="nav-icon">👥</span>
           <span>Contacts</span>
           <span class="nav-badge" id="navTotalBadge">0</span>
         </button>
         <button class="nav-item" data-tab="crm">
           <span class="nav-icon">📌</span>
-          <span>Pipeline & CRM</span>
+          <span>Pipeline &amp; Workflows</span>
         </button>
         <button class="nav-item" data-tab="conversion">
           <span class="nav-icon">🔥</span>
-          <span>Conversion & WhatsApp</span>
+          <span>WhatsApp &amp; Prospection</span>
         </button>
-        <button class="nav-item" data-tab="training-forms">
-          <span class="nav-icon">🎓</span>
-          <span>Formulaires Formation</span>
+        <button class="nav-item" data-tab="emailing">
+          <span class="nav-icon">✉️</span>
+          <span>Emailing &amp; Séquences</span>
         </button>
+
+        <div class="nav-section-label">Finances &amp; Événements</div>
         <button class="nav-item" data-tab="payments">
           <span class="nav-icon">💰</span>
-          <span>Paiements & Reçus</span>
+          <span>Finances &amp; Devis</span>
+        </button>
+        <button class="nav-item" data-tab="training-forms">
+          <span class="nav-icon">🎟️</span>
+          <span>Événements &amp; Formulaires</span>
         </button>
         <button class="nav-item" data-tab="booking">
           <span class="nav-icon">📅</span>
-          <span>RDV & Test Niveau</span>
+          <span>Agenda &amp; RDV</span>
         </button>
-        <button class="nav-item" data-tab="dashboard">
-          <span class="nav-icon">📊</span>
-          <span>Tableau de bord</span>
-        </button>
+
+        <div class="nav-section-label">Données &amp; Système</div>
         <button class="nav-item" data-tab="quality">
           <span class="nav-icon">✨</span>
-          <span>Qualité & Nettoyage</span>
+          <span>Qualité &amp; Doublons</span>
         </button>
         <button class="nav-item" data-tab="gdrive">
           <span class="nav-icon">☁️</span>
@@ -89,11 +100,7 @@
         </button>
         <button class="nav-item" data-tab="connectors">
           <span class="nav-icon">🔌</span>
-          <span>Connecteurs & OCR</span>
-        </button>
-        <button class="nav-item" data-tab="emailing">
-          <span class="nav-icon">✉️</span>
-          <span>Emailing & Modèles</span>
+          <span>Connecteurs &amp; OCR</span>
         </button>
         <button class="nav-item" data-tab="history">
           <span class="nav-icon">🕘</span>
@@ -101,7 +108,7 @@
         </button>
         <button class="nav-item" data-tab="admin">
           <span class="nav-icon">⚙️</span>
-          <span>Admin & Sécurité</span>
+          <span>Admin &amp; Sécurité</span>
         </button>
       </nav>
 
@@ -133,8 +140,24 @@
 
     <!-- Main content -->
     <main class="main">
+      <!-- Desktop Executive Topbar -->
+      <div class="desktop-topbar">
+        <button type="button" class="topbar-search-btn" id="topbarCmdBtn">
+          <span>🔍 Rechercher un contact, un devis ou lancer une action…</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+        <div class="topbar-actions">
+          <a class="btn btn-ghost btn-sm" href="/war-room" target="_blank" rel="noopener noreferrer">📺 War Room</a>
+          <button type="button" class="btn btn-ghost btn-sm" id="topbarNotifBtn" title="Notifications">
+            🔔 <span class="badge badge-st-followup" id="topbarNotifBadge">0</span>
+          </button>
+          <button type="button" class="btn btn-secondary btn-sm" id="topbarBoardroomBtn" title="Basculer Mode Boardroom (Obsidian & Gold)">👑 Boardroom</button>
+          <button type="button" class="btn btn-primary btn-sm" id="topbarAddContactBtn">+ Contact</button>
+        </div>
+      </div>
+
       <!-- TAB 1: CONTACTS -->
-      <section class="tab-panel active" id="tab-contacts">
+      <section class="tab-panel" id="tab-contacts">
         <header class="page-header">
           <div>
             <h1>Tous vos contacts email</h1>
@@ -445,7 +468,7 @@
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
-                  <tr><th>Règle</th><th>Déclencheur (SI)</th><th>Action (ALORS)</th><th>Exécutions</th><th>Statut</th><th class="col-actions">Actions</th></tr>
+                  <tr><th style="width:54px;">Actif</th><th>Règle</th><th>Déclencheur (SI)</th><th>Action (ALORS)</th><th>Exécutions</th><th class="col-actions">Action</th></tr>
                 </thead>
                 <tbody id="wfTbody">
                   <tr><td colspan="6" class="empty-cell">Chargement des automatisations…</td></tr>
@@ -494,13 +517,13 @@
           </div>
 
           <!-- #2 WhatsApp AI 24/7 Autopilot Bar -->
-          <div class="card" style="padding:12px 16px;margin-bottom:12px;background:#f0fdf4;border:1px solid #bbf7d0;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
-            <label style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;color:#166534;cursor:pointer;">
+          <div class="card callout-success" style="padding:12px 16px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <label class="callout-success-title" style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:13.5px;cursor:pointer;">
               <input type="checkbox" id="waAutopilotToggle" />
               <span>🤖 Pilote Automatique WhatsApp IA 24h/24 (répond seul &amp; escalade si paiement/urgence)</span>
             </label>
             <div style="display:flex;gap:8px;align-items:center;flex:1;min-width:240px;justify-content:flex-end;">
-              <input type="text" id="waAutopilotEscInput" class="input input-sm" style="flex:1;max-width:340px;background:#fff;" placeholder="Mots-clés escalade humain (ex: payer, remise, directeur…)" />
+              <input type="text" id="waAutopilotEscInput" class="input input-sm" style="flex:1;max-width:340px;" placeholder="Mots-clés escalade humain (ex: payer, remise, directeur…)" />
               <button type="button" class="btn btn-primary btn-sm" id="saveWaAutopilotBtn">💾 Enregistrer</button>
             </div>
           </div>
@@ -1061,12 +1084,12 @@
         </div>
       </section>
 
-      <!-- TAB: STUDENT PAYMENTS & RECEIPTS (TMONEY / FLOOZ / CASH) -->
+      <!-- TAB: STUDENT PAYMENTS & RECEIPTS (TMONEY / FLOOZ / CASH) & B2B QUOTES -->
       <section class="tab-panel" id="tab-payments">
         <header class="page-header">
           <div>
-            <h1>Suivi des Paiements & Reçus PDF</h1>
-            <p class="subtitle">Encaissez vos inscriptions (TMoney, Flooz, Espèces, Virement), relancez les soldes impayés sur WhatsApp et exportez votre journal de caisse.</p>
+            <h1>Finances, Paiements &amp; Devis B2B</h1>
+            <p class="subtitle">Encaissez vos règlements (TMoney, Flooz, Espèces, En ligne), gérez vos Devis/Proforma signés et relancez les impayés en 1 clic.</p>
           </div>
           <div class="header-actions">
             <input type="month" id="payExportMonth" class="input input-sm" style="width:155px;" title="Filtrer le journal de caisse par mois (optionnel)" />
@@ -1077,485 +1100,521 @@
 
         <div class="kpi-grid" style="margin-bottom:16px;">
           <div class="card kpi-card"><div class="kpi-label">Total encaissé</div><div class="kpi-value" id="payKpiCollected">0 FCFA</div></div>
-          <div class="card kpi-card"><div class="kpi-label">Reste à recouvrer</div><div class="kpi-value" id="payKpiRemaining" style="color:#b45309;">0 FCFA</div></div>
+          <div class="card kpi-card"><div class="kpi-label">Reste à recouvrer</div><div class="kpi-value" id="payKpiRemaining" style="color:#d97706;">0 FCFA</div></div>
           <div class="card kpi-card"><div class="kpi-label">Reçus émis</div><div class="kpi-value" id="payKpiCount">0</div></div>
           <div class="card kpi-card"><div class="kpi-label">Répartition Modes</div><div id="payKpiMethods" style="font-size:12.5px;margin-top:4px;color:var(--muted);">—</div></div>
         </div>
 
-        <div class="card" style="padding:18px;margin-bottom:16px;">
-          <h3 style="margin:0 0 12px;">➕ Enregistrer un paiement / Générer un reçu</h3>
-          <div style="background:#eff6ff;border:1px solid #bfdbfe;border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-            <span style="font-weight:700;font-size:13px;color:#1e40af;">🎓 Remplissage auto depuis une inscription :</span>
-            <select id="payRegistrationSelect" class="select" style="flex:1;min-width:260px;background:#fff;">
-              <option value="">— Choisir un(e) nouvel(le) inscrit(e) pour pré-remplir —</option>
-            </select>
-          </div>
-          <div class="form-grid">
-            <label class="field"><span>Nom complet de l'apprenant *</span><input type="text" id="payStudentName" class="input" placeholder="Ex: Koffi Mensah" /></label>
-            <label class="field"><span>Téléphone WhatsApp</span><input type="text" id="payStudentPhone" class="input" placeholder="+228 90 00 00 00" /></label>
-            <label class="field"><span>Email (optionnel)</span><input type="email" id="payStudentEmail" class="input" placeholder="apprenant@email.com" /></label>
-            <label class="field"><span>Formation / Session *</span><input type="text" id="payCourseName" class="input" value="Formation Intensive Anglais" /></label>
-            <label class="field"><span>Frais total formation (FCFA)</span><input type="number" id="payTotalFee" class="input" value="35000" min="0" step="500" /></label>
-            <label class="field"><span>Montant payé ce jour (FCFA) *</span><input type="number" id="payAmountPaid" class="input" placeholder="20000" min="1" step="500" /></label>
-            <label class="field">
-              <span>Mode de paiement</span>
-              <select id="payMethod" class="select">
-                <option value="TMoney">TMoney (Yas)</option>
-                <option value="Flooz">Flooz (Moov)</option>
-                <option value="Espèces">Espèces</option>
-                <option value="Virement">Virement bancaire</option>
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="pay-receipts">🧾 Encaissements &amp; Reçus</button>
+          <button class="subtab" data-subtab="pay-unpaid">⚠️ Relance Impayés</button>
+          <button class="subtab" data-subtab="pay-quotes">📄 Devis &amp; Proforma B2B</button>
+          <button class="subtab" data-subtab="pay-gateway">💳 Passerelle En Ligne</button>
+        </div>
+
+        <div class="subtab-panel active" id="subtab-pay-receipts">
+          <div class="card" style="padding:18px;margin-bottom:16px;">
+            <h3 style="margin:0 0 12px;">➕ Enregistrer un paiement / Générer un reçu</h3>
+            <div class="callout-info" style="border-radius:10px;padding:12px 14px;margin-bottom:14px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              <span class="callout-info-title" style="font-weight:700;font-size:13px;">🎓 Remplissage auto depuis une inscription :</span>
+              <select id="payRegistrationSelect" class="select" style="flex:1;min-width:260px;">
+                <option value="">— Choisir un(e) nouvel(le) inscrit(e) pour pré-remplir —</option>
               </select>
-            </label>
-            <label class="field"><span>Référence transaction</span><input type="text" id="payRef" class="input" placeholder="Ex: TM-84739201" /></label>
-            <label class="field"><span>Date du paiement</span><input type="date" id="payDate" class="input" /></label>
-            <label class="field"><span>Notes (tranche 1, solde…)</span><input type="text" id="payNotes" class="input" placeholder="Ex: 1ère tranche + inscription" /></label>
+            </div>
+            <div class="form-grid">
+              <label class="field"><span>Nom complet de l'apprenant *</span><input type="text" id="payStudentName" class="input" placeholder="Ex: Koffi Mensah" /></label>
+              <label class="field"><span>Téléphone WhatsApp</span><input type="text" id="payStudentPhone" class="input" placeholder="+228 90 00 00 00" /></label>
+              <label class="field"><span>Email (optionnel)</span><input type="email" id="payStudentEmail" class="input" placeholder="apprenant@email.com" /></label>
+              <label class="field"><span>Formation / Session *</span><input type="text" id="payCourseName" class="input" value="Formation Intensive Anglais" /></label>
+              <label class="field"><span>Frais total formation (FCFA)</span><input type="number" id="payTotalFee" class="input" value="35000" min="0" step="500" /></label>
+              <label class="field"><span>Montant payé ce jour (FCFA) *</span><input type="number" id="payAmountPaid" class="input" placeholder="20000" min="1" step="500" /></label>
+              <label class="field">
+                <span>Mode de paiement</span>
+                <select id="payMethod" class="select">
+                  <option value="TMoney">TMoney (Yas)</option>
+                  <option value="Flooz">Flooz (Moov)</option>
+                  <option value="Espèces">Espèces</option>
+                  <option value="Virement">Virement bancaire</option>
+                </select>
+              </label>
+              <label class="field"><span>Référence transaction</span><input type="text" id="payRef" class="input" placeholder="Ex: TM-84739201" /></label>
+              <label class="field"><span>Date du paiement</span><input type="date" id="payDate" class="input" /></label>
+              <label class="field"><span>Notes (tranche 1, solde…)</span><input type="text" id="payNotes" class="input" placeholder="Ex: 1ère tranche + inscription" /></label>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+              <button class="btn btn-primary" id="savePaymentBtn">🧾 Enregistrer le paiement &amp; créer le reçu</button>
+              <a id="lastReceiptDownloadBtn" class="btn btn-secondary hidden" href="#" target="_blank" rel="noopener noreferrer">⬇️ Télécharger le reçu signé (PDF)</a>
+            </div>
           </div>
-          <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
-            <button class="btn btn-primary" id="savePaymentBtn">🧾 Enregistrer le paiement & créer le reçu</button>
-            <a id="lastReceiptDownloadBtn" class="btn btn-secondary hidden" href="#" target="_blank" rel="noopener noreferrer">⬇️ Télécharger le reçu signé (PDF)</a>
+
+          <div class="card" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <h3 style="margin:0;">Historique des Paiements &amp; Reçus</h3>
+              <input type="search" id="paySearchInput" class="input input-sm" style="max-width:280px;" placeholder="🔍 Rechercher reçu, nom, réf…" />
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>N° Reçu</th><th>Apprenant</th><th>Formation</th><th>Mode &amp; Réf</th><th>Payé</th><th>Reste</th><th>Date</th><th class="col-actions">Actions</th></tr></thead>
+                <tbody id="paymentsTbody"><tr><td colspan="8" class="empty-cell">Aucun paiement enregistré.</td></tr></tbody>
+              </table>
+            </div>
           </div>
         </div>
 
         <!-- Unpaid Balances / 1-Click WhatsApp Reminder -->
-        <div class="card" style="padding:18px;margin-bottom:16px;border-left:4px solid #d97706;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0;">⚠️ Relance Impayés &amp; Tranches restantes</h3>
-              <p class="subtitle" style="margin:2px 0 0;">Apprenants ayant un solde à régler — envoyez un rappel cordial WhatsApp en 1 clic.</p>
+        <div class="subtab-panel" id="subtab-pay-unpaid">
+          <div class="card card-accent-gold" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">⚠️ Relance Impayés &amp; Tranches restantes</h3>
+                <p class="subtitle" style="margin:2px 0 0;">Apprenants ayant un solde à régler — envoyez un rappel cordial WhatsApp en 1 clic.</p>
+              </div>
+              <span class="badge badge-st-followup" id="unpaidCountBadge">0 impayé(s)</span>
             </div>
-            <span class="badge badge-st-followup" id="unpaidCountBadge">0 impayé(s)</span>
-          </div>
-          <div class="table-wrap" style="max-height:260px;overflow:auto;">
-            <table class="data-table">
-              <thead><tr><th>Apprenant</th><th>Formation</th><th>Déjà versé</th><th>Reste à payer</th><th class="col-actions">Relance</th></tr></thead>
-              <tbody id="unpaidBalancesTbody"><tr><td colspan="5" class="empty-cell">Aucun solde impayé 🎉</td></tr></tbody>
-            </table>
-          </div>
-        </div>
-
-        <div class="card" style="padding:18px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-            <h3 style="margin:0;">Historique des Paiements & Reçus</h3>
-            <input type="search" id="paySearchInput" class="input input-sm" style="max-width:280px;" placeholder="🔍 Rechercher reçu, nom, réf…" />
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead><tr><th>N° Reçu</th><th>Apprenant</th><th>Formation</th><th>Mode & Réf</th><th>Payé</th><th>Reste</th><th>Date</th><th class="col-actions">Actions</th></tr></thead>
-              <tbody id="paymentsTbody"><tr><td colspan="8" class="empty-cell">Aucun paiement enregistré.</td></tr></tbody>
-            </table>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Apprenant</th><th>Formation</th><th>Déjà versé</th><th>Reste à payer</th><th class="col-actions">Relance</th></tr></thead>
+                <tbody id="unpaidBalancesTbody"><tr><td colspan="5" class="empty-cell">Aucun solde impayé 🎉</td></tr></tbody>
+              </table>
+            </div>
           </div>
         </div>
 
         <!-- #4 B2B Quotes & Signed Proforma Invoices -->
-        <div class="card" style="padding:18px;margin-top:16px;border-left:4px solid #1d4ed8;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-            <div>
-              <h3 style="margin:0;">📄 Devis &amp; Factures Proforma B2B Signés</h3>
-              <p class="subtitle" style="margin:2px 0 0;">Créez des offres chiffrées avec cachet &amp; signature, envoyez-les sur WhatsApp et convertissez-les en paiement + reçu en 1 clic.</p>
+        <div class="subtab-panel" id="subtab-pay-quotes">
+          <div class="card card-accent-primary" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0;">📄 Devis &amp; Factures Proforma B2B Signés</h3>
+                <p class="subtitle" style="margin:2px 0 0;">Offres chiffrées avec signature tactile SHA-256, envoi WhatsApp et conversion en paiement + reçu en 1 clic.</p>
+              </div>
+              <span class="badge badge-st-contacted" id="quotesSummaryBadge">0 devis</span>
             </div>
-            <span class="badge badge-st-contacted" id="quotesSummaryBadge">0 devis</span>
-          </div>
-          <div class="form-grid" style="margin-bottom:12px;">
-            <label class="field">
-              <span>Type de document</span>
-              <select id="qDocType" class="select">
-                <option value="devis">Devis Commercial</option>
-                <option value="proforma">Facture Proforma</option>
-              </select>
-            </label>
-            <label class="field"><span>Client / Contact *</span><input type="text" id="qClientName" class="input" placeholder="Ex: M. Kodjo Agbé" /></label>
-            <label class="field"><span>Entreprise / Organisation</span><input type="text" id="qClientCompany" class="input" placeholder="Ex: Ecobank Togo" /></label>
-            <label class="field"><span>Téléphone WhatsApp</span><input type="text" id="qClientPhone" class="input" placeholder="+228 90 00 00 00" /></label>
-            <label class="field"><span>Email client</span><input type="email" id="qClientEmail" class="input" placeholder="client@entreprise.com" /></label>
-            <label class="field"><span>Objet du devis *</span><input type="text" id="qTitle" class="input" placeholder="Ex: Formation Anglais Business (10 cadres)" /></label>
-            <label class="field full">
-              <span>Lignes du devis (1 par ligne au format : <code>Désignation | Qté | Prix unitaire</code>) *</span>
-              <textarea id="qItemsText" class="input" rows="3" placeholder="Formation Anglais Business (24h) | 10 | 35000&#10;Supports pédagogiques &amp; Certificats | 10 | 5000"></textarea>
-            </label>
-            <label class="field"><span>Remise (FCFA)</span><input type="number" id="qDiscount" class="input" value="0" min="0" step="500" /></label>
-            <label class="field"><span>TVA (%)</span><input type="number" id="qTaxRate" class="input" value="0" min="0" max="50" step="1" /></label>
-            <label class="field"><span>Valable jusqu'au</span><input type="date" id="qValidUntil" class="input" /></label>
-            <label class="field"><span>Conditions / Notes</span><input type="text" id="qNotes" class="input" placeholder="Ex: 50% à la commande, 50% à la livraison" /></label>
-          </div>
-          <div style="margin-bottom:14px;">
-            <button class="btn btn-primary" id="createQuoteBtn">📄 Générer le Devis / Proforma PDF</button>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead><tr><th>Réf</th><th>Client</th><th>Objet</th><th>Total TTC</th><th>Statut</th><th class="col-actions">Actions</th></tr></thead>
-              <tbody id="quotesTbody"><tr><td colspan="6" class="empty-cell">Aucun devis créé pour le moment.</td></tr></tbody>
-            </table>
+            <div class="form-grid" style="margin-bottom:12px;">
+              <label class="field">
+                <span>Type de document</span>
+                <select id="qDocType" class="select">
+                  <option value="devis">Devis Commercial</option>
+                  <option value="proforma">Facture Proforma</option>
+                </select>
+              </label>
+              <label class="field"><span>Client / Contact *</span><input type="text" id="qClientName" class="input" placeholder="Ex: M. Kodjo Agbé" /></label>
+              <label class="field"><span>Entreprise / Organisation</span><input type="text" id="qClientCompany" class="input" placeholder="Ex: Ecobank Togo" /></label>
+              <label class="field"><span>Téléphone WhatsApp</span><input type="text" id="qClientPhone" class="input" placeholder="+228 90 00 00 00" /></label>
+              <label class="field"><span>Email client</span><input type="email" id="qClientEmail" class="input" placeholder="client@entreprise.com" /></label>
+              <label class="field"><span>Objet du devis *</span><input type="text" id="qTitle" class="input" placeholder="Ex: Formation Anglais Business (10 cadres)" /></label>
+              <label class="field full">
+                <span>Lignes du devis (1 par ligne au format : <code>Désignation | Qté | Prix unitaire</code>) *</span>
+                <textarea id="qItemsText" class="input" rows="3" placeholder="Formation Anglais Business (24h) | 10 | 35000&#10;Supports pédagogiques &amp; Certificats | 10 | 5000"></textarea>
+              </label>
+              <label class="field"><span>Remise (FCFA)</span><input type="number" id="qDiscount" class="input" value="0" min="0" step="500" /></label>
+              <label class="field"><span>TVA (%)</span><input type="number" id="qTaxRate" class="input" value="0" min="0" max="50" step="1" /></label>
+              <label class="field"><span>Valable jusqu'au</span><input type="date" id="qValidUntil" class="input" /></label>
+              <label class="field"><span>Conditions / Notes</span><input type="text" id="qNotes" class="input" placeholder="Ex: 50% à la commande, 50% à la livraison" /></label>
+            </div>
+            <div style="margin-bottom:14px;">
+              <button class="btn btn-primary" id="createQuoteBtn">📄 Générer le Devis / Proforma PDF</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Réf</th><th>Client</th><th>Objet</th><th>Total TTC</th><th>Statut</th><th class="col-actions">Actions</th></tr></thead>
+                <tbody id="quotesTbody"><tr><td colspan="6" class="empty-cell">Aucun devis créé pour le moment.</td></tr></tbody>
+              </table>
+            </div>
           </div>
         </div>
 
         <!-- #5 Online Payment Gateway (Mobile Money / Card) -->
-        <div class="card" style="padding:18px;margin-top:16px;border-left:4px solid #16a34a;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0;">💳 Encaissement Mobile Money &amp; Carte en Ligne Automatique</h3>
-              <p class="subtitle" style="margin:2px 0 0;">Connectez FedaPay, CinetPay, PayGate, Stripe ou votre lien de paiement : vos devis et relances WhatsApp incluent le bouton « Payer en ligne » et chaque paiement crée son reçu automatiquement via webhook.</p>
-            </div>
-            <label style="display:flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;">
-              <input type="checkbox" id="gwEnabledChk" />
-              <span>Activer le paiement en ligne</span>
-            </label>
-          </div>
-          <div class="form-grid">
-            <label class="field">
-              <span>Passerelle</span>
-              <select id="gwProviderSel" class="select">
-                <option value="fedapay">FedaPay (TMoney / Flooz / Carte)</option>
-                <option value="cinetpay">CinetPay (Afrique de l'Ouest &amp; Centrale)</option>
-                <option value="paygate">PayGate Global (Togo TMoney/Flooz)</option>
-                <option value="stripe">Stripe (Carte Internationale)</option>
-                <option value="custom_link">Lien de paiement personnalisé</option>
-              </select>
-            </label>
-            <label class="field">
-              <span>Lien / Modèle de paiement (variables : <code>{amount}</code>, <code>{ref}</code>, <code>{name}</code>)</span>
-              <input type="url" id="gwCheckoutTpl" class="input" placeholder="https://me.fedapay.com/mon-academie?amount={amount}&ref={ref}" />
-            </label>
-            <label class="field"><span>Clé publique (optionnelle)</span><input type="text" id="gwPublicKey" class="input" placeholder="pk_live_..." /></label>
-            <label class="field"><span>Clé secrète API (chiffrée)</span><input type="password" id="gwSecretKey" class="input" placeholder="Laissez vide pour conserver l'actuelle" /></label>
-            <label class="field"><span>Secret Webhook (header X-Webhook-Secret)</span><input type="password" id="gwWebhookSecret" class="input" placeholder="Auto-généré si vide" /></label>
-            <label class="field">
-              <span>URL Webhook d'auto-réconciliation</span>
-              <div style="display:flex;gap:6px;">
-                <input type="text" id="gwWebhookUrl" class="input" readonly />
-                <button type="button" class="btn btn-secondary btn-sm" id="copyGwWebhookBtn">📋</button>
+        <div class="subtab-panel" id="subtab-pay-gateway">
+          <div class="card card-accent-primary" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">💳 Encaissement Mobile Money &amp; Carte en Ligne Automatique</h3>
+                <p class="subtitle" style="margin:2px 0 0;">Connectez FedaPay, CinetPay, PayGate, Stripe ou votre lien de paiement : vos devis et relances WhatsApp incluent le bouton « Payer en ligne » et chaque paiement crée son reçu automatiquement via webhook.</p>
               </div>
-            </label>
-          </div>
-          <div style="margin-top:10px;display:flex;gap:10px;align-items:center;">
-            <button class="btn btn-primary btn-sm" id="saveGwCfgBtn">💾 Enregistrer la passerelle</button>
-            <span class="subtitle" id="gwStatusHint" style="font-size:12px;"></span>
+              <label style="display:flex;align-items:center;gap:6px;font-weight:700;cursor:pointer;">
+                <input type="checkbox" id="gwEnabledChk" />
+                <span>Activer le paiement en ligne</span>
+              </label>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                <span>Passerelle</span>
+                <select id="gwProviderSel" class="select">
+                  <option value="fedapay">FedaPay (TMoney / Flooz / Carte)</option>
+                  <option value="cinetpay">CinetPay (Afrique de l'Ouest &amp; Centrale)</option>
+                  <option value="paygate">PayGate Global (Togo TMoney/Flooz)</option>
+                  <option value="stripe">Stripe (Carte Internationale)</option>
+                  <option value="custom_link">Lien de paiement personnalisé</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Lien / Modèle de paiement (variables : <code>{amount}</code>, <code>{ref}</code>, <code>{name}</code>)</span>
+                <input type="url" id="gwCheckoutTpl" class="input" placeholder="https://me.fedapay.com/mon-academie?amount={amount}&ref={ref}" />
+              </label>
+              <label class="field"><span>Clé publique (optionnelle)</span><input type="text" id="gwPublicKey" class="input" placeholder="pk_live_..." /></label>
+              <label class="field"><span>Clé secrète API (chiffrée)</span><input type="password" id="gwSecretKey" class="input" placeholder="Laissez vide pour conserver l'actuelle" /></label>
+              <label class="field"><span>Secret Webhook (header X-Webhook-Secret)</span><input type="password" id="gwWebhookSecret" class="input" placeholder="Auto-généré si vide" /></label>
+              <label class="field">
+                <span>URL Webhook d'auto-réconciliation</span>
+                <div style="display:flex;gap:6px;">
+                  <input type="text" id="gwWebhookUrl" class="input" readonly />
+                  <button type="button" class="btn btn-secondary btn-sm" id="copyGwWebhookBtn">📋</button>
+                </div>
+              </label>
+            </div>
+            <div style="margin-top:10px;display:flex;gap:10px;align-items:center;">
+              <button class="btn btn-primary btn-sm" id="saveGwCfgBtn">💾 Enregistrer la passerelle</button>
+              <span class="subtitle" id="gwStatusHint" style="font-size:12px;"></span>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- TAB 1D: TRAINING FORMS BUILDER & REGISTRATIONS -->
+      <!-- TAB 1D: VIP EVENTS & TRAINING FORMS BUILDER -->
       <section class="tab-panel" id="tab-training-forms">
         <header class="page-header">
           <div>
-            <h1>Créateur de Formulaires d'Inscription (Formations)</h1>
-            <p class="subtitle">Créez des fiches d'inscription officielles (format A4 imprimable, signature, Mobile Money, WhatsApp) connectées directement à votre base ContactsHub.</p>
+            <h1>Événements VIP &amp; Formulaires d'Inscription</h1>
+            <p class="subtitle">Pilotez votre billetterie QR Code (12 Déc. 2026) et créez vos fiches d'inscription A4 connectées au CRM.</p>
           </div>
           <button class="btn btn-primary" id="newTrainingFormBtn">+ Nouveau formulaire de formation</button>
         </header>
 
-        <!-- Form Builder Card -->
-        <div class="card hidden" id="tfBuilderCard" style="padding:20px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
-            <h3 style="margin:0;" id="tfBuilderTitle">Créer un formulaire de formation</h3>
-            <button class="icon-btn" id="closeTfBuilderBtn">✕</button>
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="evt-vip">🎟️ Événement VIP &amp; QR Code (Lomé)</button>
+          <button class="subtab" data-subtab="evt-forms">🎓 Formulaires Formation</button>
+        </div>
+
+        <div class="subtab-panel active" id="subtab-evt-vip">
+          <div class="card card-accent-gold" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">🎟️ Événement VIP &amp; Billetterie QR Code (Lomé — 10 000 FCFA)</h3>
+                <div class="subtitle" style="margin-top:2px;">Gérez votre événement de lancement, les tailles de T-shirts, les validations de paiement et l'envoi automatique des clés 7 jours gratuits.</div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a class="btn btn-primary btn-sm" id="evtPublicLinkBtn" href="/event/lome-digital-ai-summit" target="_blank" rel="noopener noreferrer">🌐 Page Billetterie VIP</a>
+                <a class="btn btn-secondary btn-sm" id="evtCheckinLinkBtn" href="/event/lome-digital-ai-summit/checkin" target="_blank" rel="noopener noreferrer">📱 Scanner Check-In Jour J</a>
+                <button class="btn btn-ghost btn-sm" id="refreshVipEventBtn">↻</button>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-bottom:10px;">
+              <label class="field"><span>Titre de l'événement</span><input type="text" id="evtTitleInput" class="input" /></label>
+              <label class="field"><span>Date</span><input type="date" id="evtDateInput" class="input" /></label>
+              <label class="field"><span>Heure</span><input type="text" id="evtTimeInput" class="input" placeholder="08h30 – 11h30" /></label>
+              <label class="field"><span>Lieu</span><input type="text" id="evtLocationInput" class="input" /></label>
+              <label class="field"><span>Prix ticket (FCFA)</span><input type="number" id="evtPriceInput" class="input" value="10000" /></label>
+              <label class="field"><span>Capacité (places)</span><input type="number" id="evtCapInput" class="input" value="100" /></label>
+            </div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="btn btn-primary btn-sm" id="saveVipEventBtn">💾 Enregistrer l'événement</button>
+                <button class="btn btn-secondary btn-sm" id="remindPendingVipBtn">⚡ Relancer impayés (WhatsApp)</button>
+              </div>
+              <div id="evtStatsBar" class="subtitle" style="font-size:12.5px;font-weight:600;"></div>
+            </div>
+            <div class="table-wrap" style="max-height:320px;overflow:auto;">
+              <table class="data-table">
+                <thead><tr><th>Billet</th><th>Invité VIP</th><th>T-Shirt</th><th>Paiement</th><th>Check-In</th><th>Action</th></tr></thead>
+                <tbody id="evtRegsTbody"><tr><td colspan="6" class="empty-cell">Chargement des réservations VIP…</td></tr></tbody>
+              </table>
+            </div>
           </div>
-          <input type="hidden" id="tfEditId" />
-          <div class="form-grid">
-            <label class="field"><span>Nom de l'académie / organisme *</span><input type="text" id="tfOrgName" class="input" value="MSF'S English Learning Academy" /></label>
-            <label class="field"><span>Titre de la formation *</span><input type="text" id="tfTitle" class="input" placeholder="Ex: Formation Intensive Anglais — Mars 2027" /></label>
-            <label class="field"><span>Slug URL (ex: rentree-mars-2027)</span><input type="text" id="tfSlug" class="input" placeholder="rentree-mars-2027" /></label>
-            <label class="field"><span>Badge / Date de rentrée</span><input type="text" id="tfBadge" class="input" placeholder="Ex: Rentrée 15 Mars 2027" /></label>
-            <label class="field"><span>Lieu / Adresse</span><input type="text" id="tfLocation" class="input" value="Lomé — Carrefour Adroukpapé, Avedji Limosine" /></label>
-            <label class="field"><span>N° WhatsApp de confirmation (ex: +22890000000)</span><input type="text" id="tfWhatsapp" class="input" placeholder="+228 90 00 00 00" /></label>
-            <label class="field"><span>Tarif formation</span><input type="text" id="tfTuition" class="input" value="30 000 FCFA" /></label>
-            <label class="field"><span>Frais d'inscription</span><input type="text" id="tfRegFee" class="input" value="5 000 FCFA" /></label>
-            <label class="field"><span>Total (Paiement intégral)</span><input type="text" id="tfTotalFee" class="input" value="35 000 FCFA" /></label>
-            <label class="field"><span>Préfixe N° Dossier</span><input type="text" id="tfPrefix" class="input" value="MSF-2026" /></label>
-            <label class="field"><span>Couleur du thème</span><input type="color" id="tfColor" class="input" value="#0077e6" style="height:38px;padding:3px;" /></label>
-            <label class="field"><span>Tag CRM appliqué aux inscrits</span><input type="text" id="tfTag" class="input" value="Inscrit Formation" /></label>
-            <label class="field full"><span>Sous-titre / Description</span><input type="text" id="tfSubtitle" class="input" placeholder="Formulaire officiel d'inscription..." /></label>
-            <label class="field"><span>Sessions / Horaires (1 par ligne)</span><textarea id="tfSessions" class="input" rows="4">☀️ Session Matin (08h00 - 11h00)
+        </div>
+
+        <div class="subtab-panel" id="subtab-evt-forms">
+          <!-- Form Builder Card -->
+          <div class="card hidden" id="tfBuilderCard" style="padding:20px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <h3 style="margin:0;" id="tfBuilderTitle">Créer un formulaire de formation</h3>
+              <button class="icon-btn" id="closeTfBuilderBtn">✕</button>
+            </div>
+            <input type="hidden" id="tfEditId" />
+            <div class="form-grid">
+              <label class="field"><span>Nom de l'académie / organisme *</span><input type="text" id="tfOrgName" class="input" value="MSF'S English Learning Academy" /></label>
+              <label class="field"><span>Titre de la formation *</span><input type="text" id="tfTitle" class="input" placeholder="Ex: Formation Intensive Anglais — Mars 2027" /></label>
+              <label class="field"><span>Slug URL (ex: rentree-mars-2027)</span><input type="text" id="tfSlug" class="input" placeholder="rentree-mars-2027" /></label>
+              <label class="field"><span>Badge / Date de rentrée</span><input type="text" id="tfBadge" class="input" placeholder="Ex: Rentrée 15 Mars 2027" /></label>
+              <label class="field"><span>Lieu / Adresse</span><input type="text" id="tfLocation" class="input" value="Lomé — Carrefour Adroukpapé, Avedji Limosine" /></label>
+              <label class="field"><span>N° WhatsApp de confirmation (ex: +22890000000)</span><input type="text" id="tfWhatsapp" class="input" placeholder="+228 90 00 00 00" /></label>
+              <label class="field"><span>Tarif formation</span><input type="text" id="tfTuition" class="input" value="30 000 FCFA" /></label>
+              <label class="field"><span>Frais d'inscription</span><input type="text" id="tfRegFee" class="input" value="5 000 FCFA" /></label>
+              <label class="field"><span>Total (Paiement intégral)</span><input type="text" id="tfTotalFee" class="input" value="35 000 FCFA" /></label>
+              <label class="field"><span>Préfixe N° Dossier</span><input type="text" id="tfPrefix" class="input" value="MSF-2026" /></label>
+              <label class="field"><span>Couleur du thème</span><input type="color" id="tfColor" class="input" value="#0077e6" style="height:38px;padding:3px;" /></label>
+              <label class="field"><span>Tag CRM appliqué aux inscrits</span><input type="text" id="tfTag" class="input" value="Inscrit Formation" /></label>
+              <label class="field full"><span>Sous-titre / Description</span><input type="text" id="tfSubtitle" class="input" placeholder="Formulaire officiel d'inscription..." /></label>
+              <label class="field"><span>Sessions / Horaires (1 par ligne)</span><textarea id="tfSessions" class="input" rows="4">☀️ Session Matin (08h00 - 11h00)
 🌤️ Session Midi (12h30 - 14h00)
 🌙 Session Soir (18h30 - 20h00)</textarea></label>
-            <label class="field"><span>Niveaux disponibles (1 par ligne)</span><textarea id="tfLevels" class="input" rows="4">Débutant (A1)
+              <label class="field"><span>Niveaux disponibles (1 par ligne)</span><textarea id="tfLevels" class="input" rows="4">Débutant (A1)
 Élémentaire (A2)
 Intermédiaire (B1/B2)
 Avancé (C1)</textarea></label>
-            <label class="field"><span>Modes de paiement (1 par ligne)</span><textarea id="tfPayMethods" class="input" rows="4">Espèces (sur place)
+              <label class="field"><span>Modes de paiement (1 par ligne)</span><textarea id="tfPayMethods" class="input" rows="4">Espèces (sur place)
 Mixx by Yas (TMoney)
 Flooz (Moov Money)
 Virement</textarea></label>
-            <label class="field"><span>Champs supplémentaires optionnels (1 par ligne)</span><textarea id="tfCustomFields" class="input" rows="4" placeholder="Ex: Comment nous avez-vous connu ?&#10;Code promo"></textarea></label>
+              <label class="field"><span>Champs supplémentaires optionnels (1 par ligne)</span><textarea id="tfCustomFields" class="input" rows="4" placeholder="Ex: Comment nous avez-vous connu ?&#10;Code promo"></textarea></label>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
+              <button class="btn btn-ghost" id="cancelTfBtn">Annuler</button>
+              <button class="btn btn-primary" id="saveTfBtn">💾 Enregistrer le formulaire</button>
+            </div>
           </div>
-          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;">
-            <button class="btn btn-ghost" id="cancelTfBtn">Annuler</button>
-            <button class="btn btn-primary" id="saveTfBtn">💾 Enregistrer le formulaire</button>
-          </div>
-        </div>
 
-        <!-- Existing Forms List -->
-        <div class="card" style="padding:18px;margin-bottom:16px;border-left:4px solid #d4af37;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0;">🎟️ Événement VIP &amp; Billetterie QR Code (Lomé — 10 000 FCFA)</h3>
-              <div class="subtitle" style="margin-top:2px;">Gérez votre événement de lancement, les tailles de T-shirts, les validations de paiement et l'envoi automatique des clés 7 jours gratuits.</div>
+          <!-- Existing Forms List -->
+          <div class="card table-card">
+            <div class="browser-header">
+              <strong>Mes formulaires d'inscription</strong>
+              <button class="btn btn-ghost btn-sm" id="refreshTfBtn">↻ Actualiser</button>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-primary btn-sm" id="evtPublicLinkBtn" href="/event/lome-digital-ai-summit" target="_blank" rel="noopener noreferrer">🌐 Page Billetterie VIP</a>
-              <a class="btn btn-secondary btn-sm" id="evtCheckinLinkBtn" href="/event/lome-digital-ai-summit/checkin" target="_blank" rel="noopener noreferrer">📱 Scanner Check-In Jour J</a>
-              <button class="btn btn-ghost btn-sm" id="refreshVipEventBtn">↻</button>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Formation</th><th>Type</th><th>Lien public</th><th>Tag CRM</th><th>Inscrits</th><th class="col-actions" style="width:180px;">Actions</th></tr>
+                </thead>
+                <tbody id="tfListTbody"><tr><td colspan="6" class="empty-cell">Chargement…</td></tr></tbody>
+              </table>
             </div>
           </div>
-          <div class="form-grid" style="margin-bottom:10px;">
-            <label class="field"><span>Titre de l'événement</span><input type="text" id="evtTitleInput" class="input" /></label>
-            <label class="field"><span>Date</span><input type="date" id="evtDateInput" class="input" /></label>
-            <label class="field"><span>Heure</span><input type="text" id="evtTimeInput" class="input" placeholder="09:00" /></label>
-            <label class="field"><span>Lieu</span><input type="text" id="evtLocationInput" class="input" /></label>
-            <label class="field"><span>Prix ticket (FCFA)</span><input type="number" id="evtPriceInput" class="input" value="10000" /></label>
-            <label class="field"><span>Capacité (places)</span><input type="number" id="evtCapInput" class="input" value="100" /></label>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-primary btn-sm" id="saveVipEventBtn">💾 Enregistrer l'événement</button>
-              <button class="btn btn-secondary btn-sm" id="remindPendingVipBtn">⚡ Relancer impayés (WhatsApp)</button>
-            </div>
-            <div id="evtStatsBar" class="subtitle" style="font-size:12.5px;font-weight:600;"></div>
-          </div>
-          <div class="table-wrap" style="max-height:280px;overflow:auto;">
-            <table class="data-table">
-              <thead><tr><th>Billet</th><th>Invité VIP</th><th>T-Shirt</th><th>Paiement</th><th>Check-In</th><th>Action</th></tr></thead>
-              <tbody id="evtRegsTbody"><tr><td colspan="6" class="empty-cell">Chargement des réservations VIP…</td></tr></tbody>
-            </table>
-          </div>
-        </div>
 
-        <div class="card table-card">
-          <div class="browser-header">
-            <strong>Mes formulaires d'inscription</strong>
-            <button class="btn btn-ghost btn-sm" id="refreshTfBtn">↻ Actualiser</button>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>Formation</th><th>Type</th><th>Lien public</th><th>Tag CRM</th><th>Inscrits</th><th class="col-actions" style="width:180px;">Actions</th></tr>
-              </thead>
-              <tbody id="tfListTbody"><tr><td colspan="6" class="empty-cell">Chargement…</td></tr></tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Submissions Viewer -->
-        <div class="card table-card hidden" id="tfSubmissionsCard">
-          <div class="browser-header">
-            <div>
-              <strong id="tfSubTitle">Inscrits à la formation</strong>
-              <span class="subtitle" id="tfSubCount" style="margin-left:8px;"></span>
+          <!-- Submissions Viewer -->
+          <div class="card table-card hidden" id="tfSubmissionsCard">
+            <div class="browser-header">
+              <div>
+                <strong id="tfSubTitle">Inscrits à la formation</strong>
+                <span class="subtitle" id="tfSubCount" style="margin-left:8px;"></span>
+              </div>
+              <a class="btn btn-secondary btn-sm" id="tfExportSubsBtn" href="#">⬇ Exporter les inscrits (CSV)</a>
             </div>
-            <a class="btn btn-secondary btn-sm" id="tfExportSubsBtn" href="#">⬇ Exporter les inscrits (CSV)</a>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>N° Dossier</th><th>Candidat</th><th>Email & Tél</th><th>Session & Niveau</th><th>Paiement / Réf.</th><th>Date</th></tr>
-              </thead>
-              <tbody id="tfSubsTbody"><tr><td colspan="6" class="empty-cell">Aucun inscrit pour le moment.</td></tr></tbody>
-            </table>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>N° Dossier</th><th>Candidat</th><th>Email &amp; Tél</th><th>Session &amp; Niveau</th><th>Paiement / Réf.</th><th>Date</th></tr>
+                </thead>
+                <tbody id="tfSubsTbody"><tr><td colspan="6" class="empty-cell">Aucun inscrit pour le moment.</td></tr></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- TAB 2: EXECUTIVE COMMERCIAL DASHBOARD & BACKUP -->
-      <section class="tab-panel" id="tab-dashboard">
+      <section class="tab-panel active" id="tab-dashboard">
         <header class="page-header">
           <div>
-            <h1>Tableau de bord — Centre de Pilotage Commercial</h1>
-            <p class="subtitle">Trésorerie, pipeline CA, acquisition multicanale, prospects chauds et agenda du jour en un coup d'œil.</p>
+            <h1>Tableau de bord — Centre de Pilotage Exécutif</h1>
+            <p class="subtitle">Trésorerie, briefing IA vocal, prévisions 90j, équipe commerciale et carte géographique.</p>
           </div>
           <div class="header-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
-            <a class="btn btn-primary btn-sm" href="/war-room" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#070a12,#d4af37);color:#fff;">📺 War Room TV</a>
-            <a class="btn btn-primary btn-sm" href="/executive-report" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(135deg,#0f172a,#b45309);">👑 Rapport Direction PDF</a>
+            <a class="btn btn-primary btn-sm" href="/war-room" target="_blank" rel="noopener noreferrer">📺 War Room TV</a>
+            <a class="btn btn-secondary btn-sm" href="/executive-report" target="_blank" rel="noopener noreferrer">👑 Rapport PDF A4</a>
             <button class="btn btn-secondary btn-sm" id="dashRefreshBtn">↻ Actualiser</button>
             <a class="btn btn-secondary btn-sm" href="/api/backup/download">⬇ Backup (.db)</a>
-            <button class="btn btn-primary btn-sm" id="backupDriveBtn">☁️ Backup Drive</button>
+            <button class="btn btn-secondary btn-sm" id="backupDriveBtn">☁️ Backup Drive</button>
           </div>
         </header>
 
         <!-- Quick Commercial Shortcuts -->
         <div class="dash-quickbar">
-          <button class="btn btn-secondary btn-sm" onclick="switchTab('conversion')">💬 Ouvrir WhatsApp Interne</button>
-          <button class="btn btn-secondary btn-sm" onclick="switchTab('payments')">💰 Enregistrer un Paiement</button>
-          <button class="btn btn-secondary btn-sm" onclick="switchTab('booking')">📅 Gérer les RDV</button>
-          <a class="btn btn-secondary btn-sm" href="/rdv" target="_blank">🔗 Page publique RDV</a>
+          <button class="btn btn-secondary btn-sm" onclick="switchTab('conversion')">💬 WhatsApp IA</button>
+          <button class="btn btn-secondary btn-sm" onclick="switchTab('payments')">💰 Finances &amp; Devis</button>
+          <button class="btn btn-secondary btn-sm" onclick="switchTab('training-forms')">🎟️ Événement VIP</button>
+          <button class="btn btn-secondary btn-sm" onclick="switchTab('booking')">📅 Agenda RDV</button>
           <button class="btn btn-secondary btn-sm" onclick="switchTab('crm')">📌 Pipeline Kanban</button>
         </div>
 
-        <!-- #1 Presidential Daily Brief Card -->
-        <div class="card" id="execBriefCard" style="padding:18px;margin-bottom:16px;border-left:4px solid #c8a45d;background:linear-gradient(135deg,#fffbeb 0%,#ffffff 100%);">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0;">👑 Briefing Exécutif IA du Jour</h3>
-              <div class="subtitle" id="execBriefSub" style="margin-top:2px;">Synthèse stratégique et cap sur l'objectif mensuel</div>
-            </div>
-            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
-              <span style="font-size:12px;font-weight:600;color:var(--muted);">Objectif mois :</span>
-              <input type="number" id="execTargetInput" class="input input-sm" style="width:130px;" min="0" step="50000" value="1500000" />
-              <button type="button" class="btn btn-secondary btn-sm" id="saveExecTargetBtn">💾 Fixer</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="speakExecBriefBtn" title="Écouter le débriefing exécutif à voix haute (IA Vocale)">🔊 Écouter le Débriefing</button>
-              <a class="btn btn-primary btn-sm" href="/executive-report" target="_blank" rel="noopener noreferrer">⬇️ PDF A4</a>
-            </div>
-          </div>
-          <div style="background:#e2e8f0;border-radius:999px;height:10px;overflow:hidden;margin-bottom:12px;">
-            <div id="execTargetBar" style="height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#16a34a);transition:width .35s;"></div>
-          </div>
-          <ul id="execRecList" style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px;font-size:13px;color:#334155;"></ul>
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="dash-overview">👑 Direction &amp; Synthèse</button>
+          <button class="subtab" data-subtab="dash-forecast">🔮 Prévisionnel &amp; CA en Danger</button>
+          <button class="subtab" data-subtab="dash-team">🏆 Équipe &amp; Carte Geo</button>
         </div>
 
-        <!-- #6 Sales Team Leaderboard Card -->
-        <div class="card" id="leaderboardCard" style="padding:18px;margin-bottom:16px;border-left:4px solid #2563eb;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0;">🏆 Leaderboard Équipe Commerciale &amp; Performance CA</h3>
-              <div class="subtitle" style="margin-top:2px;">Classement en temps réel par chiffre d'affaires encaissé, clients closés et pipeline actif.</div>
-            </div>
-            <button class="btn btn-secondary btn-sm" id="refreshLeaderboardBtn">↻ Actualiser</button>
-          </div>
-          <div class="table-wrap">
-            <table class="data-table">
-              <thead>
-                <tr><th>Rang</th><th>Commercial</th><th>Leads assignés</th><th>Clients closés</th><th>Conv.</th><th>Pipeline</th><th>CA encaissé</th></tr>
-              </thead>
-              <tbody id="leaderboardTbody">
-                <tr><td colspan="7" class="empty-cell">Chargement du classement…</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- #8 Interactive Geo-Intelligence Map -->
-        <div class="card" id="geoMapCard" style="padding:18px;margin-bottom:16px;border-left:4px solid #0d9488;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-            <div>
-              <h3 style="margin:0;">🌍 Carte Interactive Geo-Intelligence</h3>
-              <div class="subtitle" style="margin-top:2px;">Répartition géographique de vos prospects, clients et valeur de pipeline par ville.</div>
-            </div>
-            <div style="display:flex;gap:8px;align-items:center;">
-              <span class="badge badge-st-contacted" id="geoSummaryBadge">0 ville(s)</span>
-              <button class="btn btn-secondary btn-sm" id="refreshGeoMapBtn">↻ Actualiser</button>
-            </div>
-          </div>
-          <div id="geoMapContainer" style="height:340px;width:100%;border-radius:10px;border:1px solid #e2e8f0;z-index:1;"></div>
-        </div>
-
-        <!-- Pack 4: #12 What-If Revenue Forecaster (30/60/90d) + #13 Radar CA en Danger -->
-        <div class="emailing-grid" style="margin-bottom:16px;">
-          <div class="card" style="padding:18px;border-left:4px solid #7c3aed;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div class="subtab-panel active" id="subtab-dash-overview">
+          <!-- #1 Presidential Daily Brief Card -->
+          <div class="card exec-brief-card" id="execBriefCard" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
               <div>
-                <h3 style="margin:0;">🔮 Prévisionnel CA &amp; Simulateur « What-If » (90j)</h3>
-                <div class="subtitle" style="margin-top:2px;">Ajustez les curseurs pour simuler votre croissance en direct.</div>
+                <h3 style="margin:0;">👑 Briefing Exécutif IA du Jour</h3>
+                <div class="subtitle" id="execBriefSub" style="margin-top:2px;">Synthèse stratégique et cap sur l'objectif mensuel</div>
               </div>
-              <button class="btn btn-ghost btn-sm" id="resetForecastBtn">↺ Base réelle</button>
+              <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                <span style="font-size:12px;font-weight:600;color:var(--muted);">Objectif mois :</span>
+                <input type="number" id="execTargetInput" class="input input-sm" style="width:130px;" min="0" step="50000" value="1500000" />
+                <button type="button" class="btn btn-secondary btn-sm" id="saveExecTargetBtn">💾 Fixer</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="speakExecBriefBtn" title="Écouter le débriefing exécutif à voix haute (IA Vocale)">🔊 Écouter le Débriefing</button>
+                <a class="btn btn-primary btn-sm" href="/executive-report" target="_blank" rel="noopener noreferrer">⬇️ PDF A4</a>
+              </div>
             </div>
-            <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
-              <div class="stat-card"><div class="stat-label">Projeté 30j</div><div class="stat-value" id="fc30Val" style="font-size:17px;color:#2563eb;">0</div></div>
-              <div class="stat-card"><div class="stat-label">Projeté 60j</div><div class="stat-value" id="fc60Val" style="font-size:17px;color:#7c3aed;">0</div></div>
-              <div class="stat-card"><div class="stat-label">Projeté 90j</div><div class="stat-value" id="fc90Val" style="font-size:17px;color:#16a34a;">0</div></div>
+            <div class="exec-progress-track">
+              <div id="execTargetBar" style="height:100%;width:0%;background:linear-gradient(90deg,#2563eb,#16a34a);transition:width .35s;"></div>
             </div>
-            <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
-              <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                <span>Leads / mois : <strong id="fcLeadsLbl">20</strong></span>
-                <input type="range" id="fcLeadsSlider" min="5" max="500" step="5" value="20" style="width:55%;" />
-              </label>
-              <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                <span>Taux closing : <strong id="fcConvLbl">20%</strong></span>
-                <input type="range" id="fcConvSlider" min="5" max="80" step="1" value="20" style="width:55%;" />
-              </label>
-              <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
-                <span>Panier moyen : <strong id="fcTicketLbl">35 000</strong></span>
-                <input type="range" id="fcTicketSlider" min="5000" max="500000" step="5000" value="35000" style="width:55%;" />
-              </label>
+            <ul id="execRecList" class="exec-rec-list"></ul>
+          </div>
+
+          <!-- 6 Executive KPI Cards -->
+          <div class="dash-kpi-grid">
+            <div class="card dash-kpi accent-green">
+              <div class="dash-kpi-top"><span>💰 Total encaissé</span><span class="dash-kpi-pill" id="dashPayCount">0 reçu</span></div>
+              <div class="dash-kpi-val" id="dashCollected">0 FCFA</div>
+              <div class="dash-kpi-sub" id="dashRemaining">Reste à recouvrer : 0 FCFA</div>
+            </div>
+            <div class="card dash-kpi accent-blue">
+              <div class="dash-kpi-top"><span>📈 CA Pipeline en cours</span><span class="dash-kpi-pill" id="dashConvRate">0% closing</span></div>
+              <div class="dash-kpi-val" id="dashPipeline">0 FCFA</div>
+              <div class="dash-kpi-sub" id="dashClientsSub">0 client(s) actif(s)</div>
+            </div>
+            <div class="card dash-kpi accent-amber">
+              <div class="dash-kpi-top"><span>🔥 Prospects chauds</span><span class="dash-kpi-pill" id="dashTotalPill">0 contacts</span></div>
+              <div class="dash-kpi-val" id="dashHotLeads">0</div>
+              <div class="dash-kpi-sub">Score ≥ 70 prêts à closer</div>
+            </div>
+            <div class="card dash-kpi accent-purple">
+              <div class="dash-kpi-top"><span>📅 RDV à venir</span><span class="dash-kpi-pill">Tests Niveau</span></div>
+              <div class="dash-kpi-val" id="dashUpcomingAppts">0</div>
+              <div class="dash-kpi-sub">Confirmés dans l'agenda</div>
+            </div>
+            <div class="card dash-kpi accent-teal">
+              <div class="dash-kpi-top"><span>⚡ Activité (7 jours)</span><span class="dash-kpi-pill">Multicanal</span></div>
+              <div class="dash-kpi-val" id="dashActivity7d">0</div>
+              <div class="dash-kpi-sub" id="dashActivityBreak">0 WA · 0 appels · 0 emails</div>
+            </div>
+            <div class="card dash-kpi accent-slate">
+              <div class="dash-kpi-top"><span>✉️ Santé Base Email</span><span class="dash-kpi-pill" id="dashImportsPill">0 imports</span></div>
+              <div class="dash-kpi-val" id="dashMxValid">0</div>
+              <div class="dash-kpi-sub" id="dashDomainsSub">MX valides · 0 domaines</div>
             </div>
           </div>
 
-          <div class="card" style="padding:18px;border-left:4px solid #dc2626;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+          <!-- Actionable Cockpit Row: Top Hot Leads + Agenda & Reminders -->
+          <div class="emailing-grid" style="margin-bottom:18px;">
+            <div class="card" style="padding:18px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="margin:0;">🔥 Top Prospects Chauds à contacter maintenant</h3>
+                <button class="btn btn-ghost btn-sm" onclick="switchTab('contacts')">Voir tous →</button>
+              </div>
+              <div id="dashHotLeadsList" class="dash-action-list">
+                <div class="empty-cell">Chargement…</div>
+              </div>
+            </div>
+
+            <div class="card" style="padding:18px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="margin:0;">📅 Prochains RDV &amp; ⏰ Rappels prioritaires</h3>
+                <button class="btn btn-ghost btn-sm" onclick="switchTab('booking')">Agenda →</button>
+              </div>
+              <div id="dashAgendaList" class="dash-action-list">
+                <div class="empty-cell">Aucun RDV ni rappel en attente.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Charts Grid -->
+          <div class="charts-grid">
+            <div class="card chart-card">
+              <h3>🎯 Entonnoir de Conversion Commerciale</h3>
+              <div class="chart-box"><canvas id="chartFunnel"></canvas></div>
+            </div>
+            <div class="card chart-card">
+              <h3>📣 Acquisition par Canal (WhatsApp, FB, TikTok, Maps…)</h3>
+              <div class="chart-box"><canvas id="chartSource"></canvas></div>
+            </div>
+            <div class="card chart-card">
+              <h3>💳 Encaissements par Mode de Paiement</h3>
+              <div class="chart-box"><canvas id="chartPayMethods"></canvas></div>
+            </div>
+            <div class="card chart-card">
+              <h3>✉️ Qualité Email &amp; Top Domaines</h3>
+              <div class="chart-box" style="height:170px;margin-bottom:10px;"><canvas id="chartEmailType"></canvas></div>
+              <div id="topDomainsList" class="domains-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="subtab-dash-forecast">
+          <!-- Pack 4: What-If Revenue Forecaster (30/60/90d) + Radar CA en Danger -->
+          <div class="emailing-grid" style="margin-bottom:16px;">
+            <div class="card card-accent-primary" style="padding:18px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <div>
+                  <h3 style="margin:0;">🔮 Prévisionnel CA &amp; Simulateur « What-If » (90j)</h3>
+                  <div class="subtitle" style="margin-top:2px;">Ajustez les curseurs pour simuler votre croissance en direct.</div>
+                </div>
+                <button class="btn btn-ghost btn-sm" id="resetForecastBtn">↺ Base réelle</button>
+              </div>
+              <div class="stats-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px;">
+                <div class="stat-card"><div class="stat-label">Projeté 30j</div><div class="stat-value" id="fc30Val" style="font-size:17px;color:#3b82f6;">0</div></div>
+                <div class="stat-card"><div class="stat-label">Projeté 60j</div><div class="stat-value" id="fc60Val" style="font-size:17px;color:#8b5cf6;">0</div></div>
+                <div class="stat-card"><div class="stat-label">Projeté 90j</div><div class="stat-value" id="fc90Val" style="font-size:17px;color:#16a34a;">0</div></div>
+              </div>
+              <div style="display:flex;flex-direction:column;gap:8px;font-size:12.5px;">
+                <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <span>Leads / mois : <strong id="fcLeadsLbl">20</strong></span>
+                  <input type="range" id="fcLeadsSlider" min="5" max="500" step="5" value="20" style="width:55%;" />
+                </label>
+                <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <span>Taux closing : <strong id="fcConvLbl">20%</strong></span>
+                  <input type="range" id="fcConvSlider" min="5" max="80" step="1" value="20" style="width:55%;" />
+                </label>
+                <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+                  <span>Panier moyen : <strong id="fcTicketLbl">35 000</strong></span>
+                  <input type="range" id="fcTicketSlider" min="5000" max="500000" step="5000" value="35000" style="width:55%;" />
+                </label>
+              </div>
+            </div>
+
+            <div class="card card-accent-danger" style="padding:18px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+                <div>
+                  <h3 style="margin:0;">🚨 Radar « CA en Danger » (Win-Back)</h3>
+                  <div class="subtitle" style="margin-top:2px;">Devis en attente, leads chauds refroidis &amp; clients dormants.</div>
+                </div>
+                <span class="badge badge-st-followup" id="atRiskTotalBadge">0 FCFA à récupérer</span>
+              </div>
+              <div id="atRiskList" class="dash-action-list" style="max-height:280px;">
+                <div class="empty-cell">Analyse des opportunités à risque…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="subtab-dash-team">
+          <!-- #6 Sales Team Leaderboard Card -->
+          <div class="card card-accent-gold" id="leaderboardCard" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
               <div>
-                <h3 style="margin:0;">🚨 Radar « CA en Danger » (Win-Back)</h3>
-                <div class="subtitle" style="margin-top:2px;">Devis en attente, leads chauds refroidis &amp; clients dormants.</div>
+                <h3 style="margin:0;">🏆 Leaderboard Équipe Commerciale &amp; Performance CA</h3>
+                <div class="subtitle" style="margin-top:2px;">Classement en temps réel par chiffre d'affaires encaissé, clients closés et pipeline actif.</div>
               </div>
-              <span class="badge badge-st-followup" id="atRiskTotalBadge">0 FCFA à récupérer</span>
+              <button class="btn btn-secondary btn-sm" id="refreshLeaderboardBtn">↻ Actualiser</button>
             </div>
-            <div id="atRiskList" class="dash-action-list" style="max-height:240px;">
-              <div class="empty-cell">Analyse des opportunités à risque…</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 6 Executive KPI Cards -->
-        <div class="dash-kpi-grid">
-          <div class="card dash-kpi accent-green">
-            <div class="dash-kpi-top"><span>💰 Total encaissé</span><span class="dash-kpi-pill" id="dashPayCount">0 reçu</span></div>
-            <div class="dash-kpi-val" id="dashCollected">0 FCFA</div>
-            <div class="dash-kpi-sub" id="dashRemaining">Reste à recouvrer : 0 FCFA</div>
-          </div>
-          <div class="card dash-kpi accent-blue">
-            <div class="dash-kpi-top"><span>📈 CA Pipeline en cours</span><span class="dash-kpi-pill" id="dashConvRate">0% closing</span></div>
-            <div class="dash-kpi-val" id="dashPipeline">0 FCFA</div>
-            <div class="dash-kpi-sub" id="dashClientsSub">0 client(s) actif(s)</div>
-          </div>
-          <div class="card dash-kpi accent-amber">
-            <div class="dash-kpi-top"><span>🔥 Prospects chauds</span><span class="dash-kpi-pill" id="dashTotalPill">0 contacts</span></div>
-            <div class="dash-kpi-val" id="dashHotLeads">0</div>
-            <div class="dash-kpi-sub">Score ≥ 70 prêts à closer</div>
-          </div>
-          <div class="card dash-kpi accent-purple">
-            <div class="dash-kpi-top"><span>📅 RDV à venir</span><span class="dash-kpi-pill">Tests Niveau</span></div>
-            <div class="dash-kpi-val" id="dashUpcomingAppts">0</div>
-            <div class="dash-kpi-sub">Confirmés dans l'agenda</div>
-          </div>
-          <div class="card dash-kpi accent-teal">
-            <div class="dash-kpi-top"><span>⚡ Activité (7 jours)</span><span class="dash-kpi-pill">Multicanal</span></div>
-            <div class="dash-kpi-val" id="dashActivity7d">0</div>
-            <div class="dash-kpi-sub" id="dashActivityBreak">0 WA · 0 appels · 0 emails</div>
-          </div>
-          <div class="card dash-kpi accent-slate">
-            <div class="dash-kpi-top"><span>✉️ Santé Base Email</span><span class="dash-kpi-pill" id="dashImportsPill">0 imports</span></div>
-            <div class="dash-kpi-val" id="dashMxValid">0</div>
-            <div class="dash-kpi-sub" id="dashDomainsSub">MX valides · 0 domaines</div>
-          </div>
-        </div>
-
-        <!-- Actionable Cockpit Row: Top Hot Leads + Agenda & Reminders -->
-        <div class="emailing-grid" style="margin-bottom:18px;">
-          <div class="card" style="padding:18px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <h3 style="margin:0;">🔥 Top Prospects Chauds à contacter maintenant</h3>
-              <button class="btn btn-ghost btn-sm" onclick="switchTab('contacts')">Voir tous →</button>
-            </div>
-            <div id="dashHotLeadsList" class="dash-action-list">
-              <div class="empty-cell">Chargement…</div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Rang</th><th>Commercial</th><th>Leads assignés</th><th>Clients closés</th><th>Conv.</th><th>Pipeline</th><th>CA encaissé</th></tr>
+                </thead>
+                <tbody id="leaderboardTbody">
+                  <tr><td colspan="7" class="empty-cell">Chargement du classement…</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
 
-          <div class="card" style="padding:18px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <h3 style="margin:0;">📅 Prochains RDV & ⏰ Rappels prioritaires</h3>
-              <button class="btn btn-ghost btn-sm" onclick="switchTab('booking')">Agenda →</button>
+          <!-- #8 Interactive Geo-Intelligence Map -->
+          <div class="card card-accent-primary" id="geoMapCard" style="padding:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">🌍 Carte Interactive Geo-Intelligence</h3>
+                <div class="subtitle" style="margin-top:2px;">Répartition géographique de vos prospects, clients et valeur de pipeline par ville.</div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <span class="badge badge-st-contacted" id="geoSummaryBadge">0 ville(s)</span>
+                <button class="btn btn-secondary btn-sm" id="refreshGeoMapBtn">↻ Actualiser</button>
+              </div>
             </div>
-            <div id="dashAgendaList" class="dash-action-list">
-              <div class="empty-cell">Aucun RDV ni rappel en attente.</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Charts Grid -->
-        <div class="charts-grid">
-          <div class="card chart-card">
-            <h3>🎯 Entonnoir de Conversion Commerciale</h3>
-            <div class="chart-box"><canvas id="chartFunnel"></canvas></div>
-          </div>
-          <div class="card chart-card">
-            <h3>📣 Acquisition par Canal (WhatsApp, FB, TikTok, Maps…)</h3>
-            <div class="chart-box"><canvas id="chartSource"></canvas></div>
-          </div>
-          <div class="card chart-card">
-            <h3>💳 Encaissements par Mode de Paiement</h3>
-            <div class="chart-box"><canvas id="chartPayMethods"></canvas></div>
-          </div>
-          <div class="card chart-card">
-            <h3>✉️ Qualité Email & Top Domaines</h3>
-            <div class="chart-box" style="height:170px;margin-bottom:10px;"><canvas id="chartEmailType"></canvas></div>
-            <div id="topDomainsList" class="domains-list"></div>
+            <div id="geoMapContainer" style="height:360px;width:100%;border-radius:10px;border:1px solid var(--border);z-index:1;"></div>
           </div>
         </div>
       </section>
@@ -1673,7 +1732,7 @@ Virement</textarea></label>
         </header>
 
         <!-- OAuth2 Connection Banner -->
-        <div class="card" id="driveOauthBar" style="padding:14px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;background:#f8fafc;">
+        <div class="card callout-soft" id="driveOauthBar" style="padding:14px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <div>
             <div style="font-weight:700;font-size:14px;" id="driveOauthStatusTitle">🔗 Connexion Google Drive (SaaS OAuth2)</div>
             <div style="font-size:12.5px;color:var(--muted);margin-top:2px;" id="driveOauthStatusSub">Vérification de l'état de connexion…</div>
@@ -1685,11 +1744,11 @@ Virement</textarea></label>
         </div>
 
         <!-- 1-Click Google Sheets / Drive Link Import -->
-        <div class="card" style="padding:14px 18px;margin-bottom:14px;background:#eff6ff;border:1px solid #bfdbfe;">
-          <div style="font-weight:700;font-size:13.5px;color:#1e40af;margin-bottom:8px;">⚡ Import rapide par lien Google Sheets / Drive (sans configuration requise)</div>
+        <div class="card callout-info" style="padding:14px 18px;margin-bottom:14px;">
+          <div class="callout-info-title" style="font-weight:700;font-size:13.5px;margin-bottom:8px;">⚡ Import rapide par lien Google Sheets / Drive (sans configuration requise)</div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input type="url" id="driveLinkInput" class="input" style="flex:2;min-width:260px;background:#fff;" placeholder="Collez un lien Google Sheets ou Drive (ex: https://docs.google.com/spreadsheets/d/…)" />
-            <input type="text" id="driveLinkTagInput" class="input input-sm" style="width:180px;background:#fff;" placeholder="Tag (ex: Leads Sheet)" />
+            <input type="url" id="driveLinkInput" class="input" style="flex:2;min-width:260px;" placeholder="Collez un lien Google Sheets ou Drive (ex: https://docs.google.com/spreadsheets/d/…)" />
+            <input type="text" id="driveLinkTagInput" class="input input-sm" style="width:180px;" placeholder="Tag (ex: Leads Sheet)" />
             <button class="btn btn-primary" id="driveLinkImportBtn">⚡ Importer ce lien</button>
           </div>
         </div>
@@ -1812,7 +1871,7 @@ Virement</textarea></label>
                 <button type="button" class="btn btn-primary" id="browseFolderBtn">📂 Scanner un dossier entier du PC (sous-dossiers inclus)</button>
                 <button type="button" class="btn btn-secondary" id="browseFilesBtn">📄 Choisir des fichiers</button>
               </div>
-              <p style="font-size:12px;margin-top:10px;color:#475569;">Astuce : sélectionnez <strong>Bureau</strong>, <strong>Documents</strong> ou <strong>Téléchargements</strong> — ContactsHub filtre automatiquement les fichiers de contacts dans tous les sous-dossiers et ignore les autres fichiers.</p>
+              <p class="subtitle" style="font-size:12px;margin-top:10px;">Astuce : sélectionnez <strong>Bureau</strong>, <strong>Documents</strong> ou <strong>Téléchargements</strong> — ContactsHub filtre automatiquement les fichiers de contacts dans tous les sous-dossiers et ignore les autres fichiers.</p>
             </div>
             <div id="folderScanSummary" class="info-box hidden" style="margin-top:12px;"></div>
             <div class="upload-footer">
@@ -2217,7 +2276,7 @@ Virement</textarea></label>
         </header>
 
         <!-- SaaS Licenses, Subscriptions & Commercial Landing Page -->
-        <div class="card" style="padding:18px;margin-bottom:16px;background:#f8fafc;border:1px solid #cbd5e1;">
+        <div class="card callout-soft" style="padding:18px;margin-bottom:16px;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <div>
               <h3 style="margin:0 0 4px;">🔑 Licences SaaS, Abonnements Clients &amp; Page Vitrine</h3>
@@ -2451,8 +2510,8 @@ Virement</textarea></label>
       <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
         <input type="hidden" id="profContactId" />
         <div id="profMetaBar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;"></div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;padding:8px 12px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;">
-          <span style="font-size:12.5px;font-weight:600;color:#475569;">👤 Commercial assigné :</span>
+        <div class="callout-soft" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;padding:8px 12px;border-radius:8px;">
+          <span class="subtitle" style="font-size:12.5px;font-weight:600;">👤 Commercial assigné :</span>
           <select id="profAssignSelect" class="select input-sm" style="min-width:170px;">
             <option value="">— Non assigné —</option>
           </select>

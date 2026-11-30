@@ -261,6 +261,14 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "conv-links") { loadTrackedLinks(); loadHotSignals(); }
     if (btn.dataset.subtab === "conv-forms") loadLeadForms();
     if (btn.dataset.subtab === "conv-b2b") loadClosingSettings();
+    if (btn.dataset.subtab === "dash-forecast") loadForecastAndAtRisk();
+    if (btn.dataset.subtab === "dash-team") {
+      loadSalesLeaderboard();
+      setTimeout(() => { if (_geoMap) _geoMap.invalidateSize(); else loadGeoMap(); }, 120);
+    }
+    if (btn.dataset.subtab === "pay-quotes") loadQuotes();
+    if (btn.dataset.subtab === "pay-gateway") loadPaymentGateway();
+    if (btn.dataset.subtab === "evt-vip") loadVipEventAdmin();
   });
 });
 
@@ -492,7 +500,13 @@ async function loadDashboard() {
   }
 }
 
-$("dashRefreshBtn")?.addEventListener("click", () => { loadDashboard(); loadExecutiveBrief(); });
+$("dashRefreshBtn")?.addEventListener("click", () => {
+  loadDashboard();
+  loadExecutiveBrief();
+  loadSalesLeaderboard();
+  loadForecastAndAtRisk();
+  loadGeoMap();
+});
 
 // ---------------- #1 PRESIDENTIAL EXECUTIVE BRIEF (+ VOCAL DEBRIEFING) ----------------
 let _lastExecBrief = null;
@@ -613,7 +627,7 @@ $("saveWaAutopilotBtn")?.addEventListener("click", async () => {
 
 // ---------------- #3 WORKFLOWS SI -> ALORS ----------------
 async function loadWorkflows() {
-  const tbody = $("workflowsTbody");
+  const tbody = $("wfTbody");
   if (!tbody) return;
   try {
     const data = await api("/api/workflows");
@@ -656,11 +670,13 @@ async function loadWorkflows() {
     toast(e.message, "error");
   }
 }
-$("createWfBtn")?.addEventListener("click", async () => {
+$("wfRefreshBtn")?.addEventListener("click", loadWorkflows);
+$("wfCreateBtn")?.addEventListener("click", async () => {
   const name = ($("wfName")?.value || "").trim();
   const trigger_event = $("wfTrigger")?.value || "form_submitted";
-  const action_type = $("wfAction")?.value || "add_tag";
-  const val = ($("wfActionVal")?.value || "").trim();
+  const rawAction = $("wfAction")?.value || "add_tag";
+  const action_type = rawAction === "set_status" ? "update_status" : rawAction;
+  const val = ($("wfActionParam")?.value || "").trim();
   if (!name || !val) return toast("Nom de la règle et valeur d'action requis.", "error");
   const action_config =
     action_type === "add_tag" ? { tag: val }
@@ -673,8 +689,8 @@ $("createWfBtn")?.addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, trigger_event, action_type, action_config }),
     });
-    $("wfName").value = "";
-    $("wfActionVal").value = "";
+    if ($("wfName")) $("wfName").value = "";
+    if ($("wfActionParam")) $("wfActionParam").value = "";
     toast("Automatisation créée et activée !", "success");
     loadWorkflows();
   } catch (e) {
@@ -4422,6 +4438,7 @@ function refreshAll() {
 loadWorkspaces();
 checkDriveStatus();
 refreshAll();
+switchTab("dashboard");
 
 
 // ---------------- WHATSAPP BROADCASTS & AUTO-WELCOME ----------------
@@ -5583,12 +5600,15 @@ $("profPortalBtn")?.addEventListener("click", async () => {
 // #10 Real-Time Notification Center + Boardroom / Dark Luxury Mode
 async function loadNotifications() {
   const badge = $("notifBadge");
+  const topBadge = $("topbarNotifBadge");
   const listEl = $("notifList");
   if (!badge || !listEl) return;
   try {
     const data = await api("/api/notifications");
     const items = data.items || [];
-    badge.textContent = String(data.count || 0);
+    const cnt = String(data.count || 0);
+    badge.textContent = cnt;
+    if (topBadge) topBadge.textContent = cnt;
     if (!items.length) {
       listEl.innerHTML = '<div class="empty-cell" style="padding:20px;">Aucune alerte active ✅</div>';
       return;
@@ -5624,6 +5644,10 @@ $("notifBellBtn")?.addEventListener("click", () => {
   if (opening) loadNotifications();
 });
 $("closeNotifDrawerBtn")?.addEventListener("click", () => $("notifDrawer")?.classList.add("hidden"));
+$("topbarNotifBtn")?.addEventListener("click", () => $("notifBellBtn")?.click());
+$("topbarCmdBtn")?.addEventListener("click", () => $("openCmdPaletteBtn")?.click());
+$("topbarBoardroomBtn")?.addEventListener("click", () => $("boardroomToggleBtn")?.click());
+$("topbarAddContactBtn")?.addEventListener("click", () => $("openAddModalBtn")?.click());
 
 (function initBoardroomMode() {
   const btn = $("boardroomToggleBtn");
@@ -5741,7 +5765,8 @@ $("resetForecastBtn")?.addEventListener("click", loadForecastAndAtRisk);
     { icon: "👑", label: "Télécharger le Rapport Direction PDF (A4)", run: () => window.open("/executive-report", "_blank", "noopener") },
     { icon: "🖤", label: "Basculer Mode Boardroom (Obsidian & Gold)", run: () => $("boardroomToggleBtn")?.click() },
     { icon: "➕", label: "Créer un nouveau contact CRM", run: () => { switchTab("contacts"); $("openAddModalBtn")?.click(); } },
-    { icon: "📄", label: "Créer un Devis / Facture Proforma B2B", run: () => switchTab("payments") },
+    { icon: "📄", label: "Créer un Devis / Facture Proforma B2B", run: () => { switchTab("payments"); document.querySelector('[data-subtab="pay-quotes"]')?.click(); } },
+    { icon: "🎟️", label: "Ouvrir Événement VIP (Billetterie & QR Code)", run: () => { switchTab("training-forms"); document.querySelector('[data-subtab="evt-vip"]')?.click(); } },
     { icon: "⚡", label: "Ouvrir les Automatisations No-Code (Si → Alors)", run: () => { switchTab("crm"); document.querySelector('[data-subtab="crm-workflows"]')?.click(); } },
     { icon: "💬", label: "Ouvrir WhatsApp Interne & Pilote IA", run: () => switchTab("conversion") },
     { icon: "📊", label: "Ouvrir le Tableau de bord Exécutif", run: () => switchTab("dashboard") },
