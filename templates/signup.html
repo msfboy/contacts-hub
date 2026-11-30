@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Activer mon Espace SaaS (Clé VIP) — ContactsHub</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px 16px;
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #172038 0%, #070a12 65%);
+      color: #f8fafc;
+    }
+    .card {
+      width: 100%;
+      max-width: 500px;
+      background: #111827;
+      border: 1px solid rgba(212, 175, 55, 0.35);
+      border-radius: 18px;
+      padding: 28px;
+      box-shadow: 0 22px 55px rgba(0, 0, 0, 0.55);
+    }
+    .pill {
+      display: inline-block;
+      background: rgba(212, 175, 55, 0.16);
+      border: 1px solid rgba(212, 175, 55, 0.5);
+      color: #f5d77a;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+    h1 { margin: 12px 0 6px; font-size: 23px; }
+    .sub { color: #9ca3af; font-size: 13.5px; margin-bottom: 20px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 13px; }
+    .field label { font-size: 12.5px; font-weight: 600; color: #cbd5e1; }
+    .input {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid #334155;
+      background: #0b101d;
+      color: #fff;
+      font-size: 14px;
+    }
+    .btn-gold {
+      width: 100%;
+      padding: 13px;
+      border: 0;
+      border-radius: 11px;
+      background: linear-gradient(135deg, #d4af37, #b58d22);
+      color: #070a12;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+      margin-top: 6px;
+    }
+    .btn-gold:disabled { opacity: 0.6; cursor: not-allowed; }
+    .err { color: #f87171; font-size: 13px; margin-top: 10px; }
+    .footer { margin-top: 16px; text-align: center; font-size: 12.5px; color: #9ca3af; }
+    .footer a { color: #f5d77a; text-decoration: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <span class="pill">🚀 Activation Autonome SaaS</span>
+    <h1>Créer votre Espace ContactsHub</h1>
+    <p class="sub">Entrez votre clé de licence (7 jours gratuits ou abonnement) pour déployer instantanément votre CRM privé.</p>
+
+    <form id="signupForm">
+      <div class="field">
+        <label>Clé de Licence (CHUB-...) *</label>
+        <input class="input" id="sKey" required value="{{ prefill_key }}" placeholder="CHUB-..." style="font-family:monospace;" />
+      </div>
+      <div class="field">
+        <label>Nom de votre Entreprise / Académie *</label>
+        <input class="input" id="sCompany" required placeholder="Ex: Cabinet Excellence Lomé" />
+      </div>
+      <div class="field">
+        <label>Votre Nom Complet *</label>
+        <input class="input" id="sFullName" required placeholder="Ex: Koffi Mensah" />
+      </div>
+      <div class="field">
+        <label>Identifiant de connexion (sans espace) *</label>
+        <input class="input" id="sUsername" required placeholder="Ex: koffi" />
+      </div>
+      <div class="field">
+        <label>Mot de passe (min. 6 caractères) *</label>
+        <input class="input" type="password" id="sPassword" required minlength="6" placeholder="••••••" />
+      </div>
+      <button class="btn-gold" type="submit" id="signupBtn">✨ Activer &amp; Ouvrir mon Espace SaaS</button>
+      <div class="err" id="signupErr"></div>
+    </form>
+
+    <div class="footer">
+      Vous avez déjà un espace ? <a href="/login">Se connecter</a>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById("signupForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("signupBtn");
+      const err = document.getElementById("signupErr");
+      err.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "Déploiement de votre espace isolé…";
+      try {
+        const res = await fetch("/api/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            license_key: document.getElementById("sKey").value.trim(),
+            company_name: document.getElementById("sCompany").value.trim(),
+            full_name: document.getElementById("sFullName").value.trim(),
+            username: document.getElementById("sUsername").value.trim(),
+            password: document.getElementById("sPassword").value,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur d'activation.");
+        window.location.href = data.redirect || "/";
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.disabled = false;
+        btn.textContent = "✨ Activer & Ouvrir mon Espace SaaS";
+      }
+    });
+  </script>
+</body>
+</html>

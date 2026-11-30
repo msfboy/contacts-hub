@@ -144,6 +144,8 @@ campaigns.start_sequence_scheduler(interval_seconds=45)
 PUBLIC_PREFIXES = (
     "/healthz",
     "/landing",
+    "/signup",
+    "/api/signup",
     "/privacy",
     "/terms",
     "/license",
@@ -161,6 +163,7 @@ PUBLIC_PREFIXES = (
     "/webhooks/tiktok",
     "/rdv",
     "/api/booking/slots",
+    "/api/booking/ics/",
     "/receipt/",
     "/quote/",
     "/api/quotes/",
@@ -172,6 +175,7 @@ PUBLIC_PREFIXES = (
 )
 
 CSRF_EXEMPT_PREFIXES = (
+    "/api/signup",
     "/api/webhooks/contacts",
     "/api/webhooks/payment",
     "/api/webhooks/gateway/",
@@ -606,6 +610,32 @@ def api_dashboard_executive():
         ).fetchall()
         by_channel = {r["src"]: r["cnt"] for r in src_rows}
 
+        # 6-month revenue trend + month-over-month comparison
+        now_dt = datetime.now()
+        months_6 = []
+        y, m = now_dt.year, now_dt.month
+        for _ in range(6):
+            months_6.append(f"{y:04d}-{m:02d}")
+            m -= 1
+            if m == 0:
+                m = 12
+                y -= 1
+        months_6.reverse()
+        trend_rows = conn.execute(
+            """
+            SELECT SUBSTR(paid_at, 1, 7) AS ym, COALESCE(SUM(amount_paid), 0) AS total
+            FROM student_payments
+            WHERE COALESCE(workspace_id, 1) = ? AND paid_at != ''
+            GROUP BY ym
+            """,
+            (ws_id,),
+        ).fetchall()
+        trend_map = {r["ym"]: float(r["total"] or 0) for r in trend_rows}
+        revenue_trend_6m = [{"month": ym, "total": trend_map.get(ym, 0.0)} for ym in months_6]
+        cur_m_rev = revenue_trend_6m[-1]["total"]
+        prev_m_rev = revenue_trend_6m[-2]["total"]
+        mom_growth_pct = round(((cur_m_rev - prev_m_rev) / prev_m_rev) * 100.0, 1) if prev_m_rev > 0 else None
+
     by_st = stats.get("by_status") or {}
     funnel = [
         {"label": "Nouveaux prospects", "count": by_st.get("new", 0), "color": "#64748b"},
@@ -632,7 +662,9 @@ def api_dashboard_executive():
             "wa_messages_7d": wa_7d,
             "calls_7d": calls_7d,
             "emails_7d": emails_7d,
+            "mom_growth_pct": mom_growth_pct,
         },
+        "revenue_trend_6m": revenue_trend_6m,
         "funnel": funnel,
         "by_channel": by_channel,
         "top_hot_leads": top_hot,
@@ -800,6 +832,13 @@ def api_bulk_contacts():
             conn.execute(
                 f"UPDATE contacts SET status = ?, updated_at = ? WHERE id IN ({placeholders})",
                 [status, now] + ids,
+            )
+            return jsonify({"ok": True, "affected": len(ids)})
+        if action == "assign":
+            rep = (data.get("assigned_to") or "").strip()[:80]
+            conn.execute(
+                f"UPDATE contacts SET assigned_to = ?, updated_at = ? WHERE id IN ({placeholders})",
+                [rep, now] + ids,
             )
             return jsonify({"ok": True, "affected": len(ids)})
 
@@ -4135,6 +4174,203 @@ def api_event_remind_pending(event_id: int):
     if not res.get("ok"):
         return jsonify(res), 400
     return jsonify(res)
+
+
+@app.route("/api/events/<int:event_id>/remind-j1", methods=["POST"])
+def api_event_remind_j1(event_id: int):
+    res = events_hub.remind_confirmed_j1(event_id, public_base_url=_public_base_url(_active_ws_id()))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/events/<int:event_id>/export", methods=["GET"])
+def api_event_export(event_id: int):
+    raw = events_hub.export_event_xlsx(event_id)
+    if not raw:
+        return jsonify({"error": "Événement introuvable."}), 404
+    return send_file(
+        io.BytesIO(raw),
+        as_attachment=True,
+        download_name=f"emargement_tshirts_event_{event_id}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
+@app.route("/signup", methods=["GET"])
+def public_signup_page():
+    prefill_key = (request.args.get("key") or "").strip()
+    return render_template("signup.html", prefill_key=prefill_key)
+
+
+@app.route("/api/signup", methods=["POST"])
+def api_public_signup():
+    if not _check_rate_limit("public_signup", max_hits=10, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de tentatives. Réessayez dans une minute."}), 429
+    data = request.get_json(force=True, silent=True) or {}
+    license_key = (data.get("license_key") or "").strip()
+    company_name = (data.get("company_name") or "").strip()
+    full_name = (data.get("full_name") or "").strip()
+    username = (data.get("username") or "").strip().lower()
+    password = data.get("password") or ""
+
+    if not license_key or not company_name or not full_name or not username or len(password) < 6:
+        return jsonify({"ok": False, "error": "Tous les champs sont requis (mot de passe min. 6 caractères)."}), 400
+    if not username.isalnum() and not all(ch.isalnum() or ch in "._-" for ch in username):
+        return jsonify({"ok": False, "error": "Identifiant invalide (lettres, chiffres, . _ - uniquement)."}), 400
+
+    ver = licensing.verify_license_key(license_key)
+    if not ver.get("valid"):
+        return jsonify({"ok": False, "error": ver.get("error") or "Clé de licence invalide ou expirée."}), 400
+
+    with db.get_conn() as conn:
+        exists = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
+        if exists:
+            return jsonify({"ok": False, "error": f"L'identifiant '{username}' est déjà utilisé."}), 409
+
+    ws = db.create_workspace(name=company_name, plan=ver.get("plan") or "pro")
+    now = datetime.now().isoformat(timespec="seconds")
+    with db.get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO users (username, display_name, role, password_hash, workspace_id, created_at) VALUES (?, ?, 'admin', ?, ?, ?)",
+            (username, full_name, _hash_password(password), int(ws["id"]), now),
+        )
+        uid = cur.lastrowid
+    db.set_app_setting(f"license_key_ws_{int(ws['id'])}", license_key)
+    if _get_setting("auth_enabled", "0") != "1":
+        _set_setting("auth_enabled", "1")
+
+    session.clear()
+    session.permanent = True
+    session["user_id"] = uid
+    session["username"] = username
+    session["display_name"] = full_name
+    session["role"] = "admin"
+    session["workspace_id"] = int(ws["id"])
+    _log_audit("self_signup", f"Nouveau client SaaS '{company_name}' ({username}, WS#{ws['id']})")
+    return jsonify({"ok": True, "workspace": ws, "redirect": "/"}), 201
+
+
+@app.route("/api/executive/director-wa", methods=["GET", "POST"])
+def api_executive_director_wa():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        phone = executive_brief.set_director_wa_phone(data.get("phone") or "", workspace_id=ws_id)
+        return jsonify({"ok": True, "phone": phone})
+    return jsonify({"phone": executive_brief.get_director_wa_phone(ws_id)})
+
+
+@app.route("/api/executive/send-wa", methods=["POST"])
+def api_executive_send_wa():
+    data = request.get_json(force=True, silent=True) or {}
+    res = executive_brief.send_daily_brief_whatsapp(
+        workspace_id=_active_ws_id(),
+        phone_override=data.get("phone") or "",
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/booking/ics/<booking_ref>", methods=["GET"])
+def api_booking_ics(booking_ref: str):
+    ref = (booking_ref or "").strip()
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM appointments WHERE booking_ref = ?", (ref,)).fetchone()
+    if not row:
+        return "Rendez-vous introuvable", 404
+    a = dict(row)
+    ws = db.get_workspace(int(a.get("workspace_id") or 1))
+    cfg = booking_hub.get_booking_settings()
+    try:
+        dt_start = datetime.strptime(f"{a['appointment_date']} {a['appointment_time']}", "%Y-%m-%d %H:%M")
+    except Exception:
+        dt_start = datetime.now()
+    dt_end = dt_start + timedelta(minutes=45)
+    ics_lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//ContactsHub//Booking//FR",
+        "BEGIN:VEVENT",
+        f"UID:{a['booking_ref']}@contactshub",
+        f"DTSTAMP:{datetime.now().strftime('%Y%m%dT%H%M%S')}",
+        f"DTSTART:{dt_start.strftime('%Y%m%dT%H%M%S')}",
+        f"DTEND:{dt_end.strftime('%Y%m%dT%H%M%S')}",
+        f"SUMMARY:{a.get('topic') or 'Rendez-vous'} — {ws.get('name') or 'ContactsHub'}",
+        f"LOCATION:{cfg.get('location') or 'En ligne'}",
+        f"DESCRIPTION:Référence {a['booking_ref']} · Mode : {a.get('mode') or ''}",
+        "END:VEVENT",
+        "END:VCALENDAR",
+    ]
+    return Response(
+        "\r\n".join(ics_lines) + "\r\n",
+        mimetype="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="rdv-{a["booking_ref"]}.ics"'},
+    )
+
+
+@app.route("/api/admin/integrations-health", methods=["GET"])
+def api_admin_integrations_health():
+    ws_id = _active_ws_id()
+    wa_st = wa_client.bridge_get("/status", timeout=1.5) if wa_client.is_bridge_alive() else {}
+    wa_ok = (wa_st.get("state") == "connected")
+    gd_st = gdrive_client.check_status(workspace_id=ws_id)
+    gd_ok = bool(gd_st.get("connected"))
+    ai_cfg = ai_assistant.get_ai_config()
+    gw_cfg = payments_hub.get_gateway_config(ws_id, include_secrets=False)
+    lic_st = licensing.get_current_license_status()
+
+    with db.get_conn() as conn:
+        smtp_row = conn.execute("SELECT host, username FROM smtp_config WHERE id = 1").fetchone()
+        smtp_cnt = int(conn.execute("SELECT COUNT(*) FROM smtp_accounts WHERE enabled = 1").fetchone()[0] or 0)
+    smtp_ok = bool((smtp_row and smtp_row["host"] and smtp_row["username"]) or smtp_cnt > 0)
+
+    items = [
+        {
+            "key": "whatsapp",
+            "name": "WhatsApp Bridge",
+            "ok": wa_ok,
+            "detail": f"Connecté ({wa_st.get('phone') or 'actif'})" if wa_ok else "Non scanné / Hors ligne",
+            "tab": "conversion",
+        },
+        {
+            "key": "gdrive",
+            "name": "Google Drive OAuth2",
+            "ok": gd_ok,
+            "detail": f"Connecté ({gd_st.get('email') or gd_st.get('mode')})" if gd_ok else "Non connecté",
+            "tab": "gdrive",
+        },
+        {
+            "key": "smtp",
+            "name": "Emailing SMTP",
+            "ok": smtp_ok,
+            "detail": f"{smtp_cnt} compte(s) / SMTP prêt" if smtp_ok else "Serveur SMTP à configurer",
+            "tab": "emailing",
+        },
+        {
+            "key": "ai",
+            "name": "Assistant IA Commercial",
+            "ok": True,
+            "detail": f"Moteur actif : {ai_cfg.get('provider') or 'builtin'}",
+            "tab": "conversion",
+        },
+        {
+            "key": "gateway",
+            "name": "Paiement Mobile Money / Carte",
+            "ok": bool(gw_cfg.get("enabled")),
+            "detail": f"Actif ({gw_cfg.get('provider')})" if gw_cfg.get("enabled") else "Désactivé",
+            "tab": "payments",
+        },
+        {
+            "key": "license",
+            "name": "Licence SaaS",
+            "ok": bool(lic_st.get("valid")),
+            "detail": f"Plan {lic_st.get('plan') or 'owner'}" if lic_st.get("valid") else "Inactive",
+            "tab": "admin",
+        },
+    ]
+    return jsonify({"items": items})
 
 
 @app.route("/privacy", methods=["GET"])

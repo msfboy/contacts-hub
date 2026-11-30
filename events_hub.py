@@ -402,3 +402,117 @@ def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Di
             failed += 1
     return {"ok": True, "sent": sent, "failed": failed, "total_pending": len(pending)}
 
+
+def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, Any]:
+    """Send J-1 WhatsApp reminder with QR Code link, exact venue & T-shirt size to all paid guests."""
+    with db.get_conn() as conn:
+        ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
+        if not ev_row:
+            return {"ok": False, "error": "Événement introuvable."}
+        ev = dict(ev_row)
+        confirmed = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM event_registrations WHERE event_id = ? AND payment_status = 'paid' AND phone != ''",
+                (event_id,),
+            ).fetchall()
+        ]
+    if not confirmed:
+        return {"ok": True, "sent": 0, "failed": 0, "message": "Aucun invité confirmé avec téléphone."}
+
+    sent = 0
+    failed = 0
+    for r in confirmed:
+        first = (r["full_name"] or "").split(" ")[0] or "Cher invité"
+        ticket_url = f"{public_base_url.rstrip('/')}/event/ticket/{r['ticket_code']}" if public_base_url else ""
+        msg = (
+            f"📣 *RAPPEL J-1 — {ev['title']}*\n"
+            f"Bonjour {first} 👋 Nous avons hâte de vous accueillir demain !\n\n"
+            f"• 📅 Date : *{ev.get('event_date')}*\n"
+            f"• ⏰ Heure : *{ev.get('event_time')}*\n"
+            f"• 📍 Lieu : *{ev.get('location')}*\n"
+            f"• 👕 Votre T-Shirt VIP : *Taille {r['tshirt_size']}* (réservé à l'entrée)\n"
+            f"• 🎟️ Billet N° : *{r['ticket_code']}*\n"
+            + (f"\n🔗 Affichez votre QR Code d'entrée ici :\n{ticket_url}\n" if ticket_url else "")
+            + "\nÀ demain dès 08h15 pour le check-in VIP ! 🚀"
+        )
+        res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0)
+        if res.get("ok"):
+            sent += 1
+        else:
+            failed += 1
+    return {"ok": True, "sent": sent, "failed": failed, "total_confirmed": len(confirmed)}
+
+
+def export_event_xlsx(event_id: int) -> Optional[bytes]:
+    """Export alphabetical attendance checklist + T-shirt order breakdown (S/M/L/XL/XXL) as XLSX."""
+    import io
+    import openpyxl
+
+    with db.get_conn() as conn:
+        ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
+        if not ev_row:
+            return None
+        ev = dict(ev_row)
+        regs = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM event_registrations WHERE event_id = ? ORDER BY LOWER(full_name) ASC, id ASC",
+                (event_id,),
+            ).fetchall()
+        ]
+
+    wb = openpyxl.Workbook()
+    s1 = wb.active
+    s1.title = "Liste d'Émargement"
+    s1.append([
+        "N° Billet", "Nom & Prénom", "Téléphone", "Email", "Entreprise",
+        "Taille T-Shirt", "Paiement", f"Montant ({ev.get('currency') or 'FCFA'})",
+        "Référence", "Check-In", "Signature Accueil",
+    ])
+    sizes = ["S", "M", "L", "XL", "XXL"]
+    counts_all = {sz: 0 for sz in sizes}
+    counts_paid = {sz: 0 for sz in sizes}
+
+    for r in regs:
+        sz = (r.get("tshirt_size") or "L").upper()
+        if sz not in counts_all:
+            counts_all[sz] = 0
+            counts_paid[sz] = 0
+        counts_all[sz] += 1
+        is_paid = r.get("payment_status") == "paid"
+        if is_paid:
+            counts_paid[sz] += 1
+        s1.append([
+            r.get("ticket_code") or "",
+            r.get("full_name") or "",
+            r.get("phone") or "",
+            r.get("email") or "",
+            r.get("company") or "",
+            sz,
+            "PAYÉ" if is_paid else "EN ATTENTE",
+            float(r.get("amount_paid") or 0),
+            r.get("payment_ref") or "",
+            "Présent" if r.get("checked_in") else "",
+            "",
+        ])
+
+    s2 = wb.create_sheet("Commande T-Shirts")
+    s2.append(["Événement", ev.get("title") or ""])
+    s2.append(["Date & Lieu", f"{ev.get('event_date') or ''} · {ev.get('location') or ''}"])
+    s2.append([])
+    s2.append(["Taille", "Total Inscrits", "Inscrits Payés Confirmés", "Marge sécurité recommandée (+1)"])
+    for sz in sizes:
+        s2.append([sz, counts_all.get(sz, 0), counts_paid.get(sz, 0), counts_all.get(sz, 0) + 1])
+    s2.append([
+        "TOTAL GÉNÉRAL",
+        sum(counts_all.values()),
+        sum(counts_paid.values()),
+        sum(counts_all.values()) + len(sizes),
+    ])
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+

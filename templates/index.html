@@ -293,6 +293,10 @@
               <option value="unsubscribed">Ne plus contacter</option>
             </select>
             <button class="btn btn-secondary btn-sm" id="bulkStatusBtn">Appliquer</button>
+            <select id="bulkAssignSelect" class="select input-sm">
+              <option value="">Assigner commercial…</option>
+            </select>
+            <button class="btn btn-secondary btn-sm" id="bulkAssignBtn">Assigner</button>
             <input type="text" id="bulkTagInput" class="input input-sm" placeholder="Nom du tag…" />
             <button class="btn btn-secondary btn-sm" id="bulkTagBtn">Ajouter tag</button>
             <button class="btn btn-danger btn-sm" id="bulkDeleteBtn">Supprimer</button>
@@ -1203,10 +1207,19 @@
               <label class="field"><span>Téléphone WhatsApp</span><input type="text" id="qClientPhone" class="input" placeholder="+228 90 00 00 00" /></label>
               <label class="field"><span>Email client</span><input type="email" id="qClientEmail" class="input" placeholder="client@entreprise.com" /></label>
               <label class="field"><span>Objet du devis *</span><input type="text" id="qTitle" class="input" placeholder="Ex: Formation Anglais Business (10 cadres)" /></label>
-              <label class="field full">
-                <span>Lignes du devis (1 par ligne au format : <code>Désignation | Qté | Prix unitaire</code>) *</span>
-                <textarea id="qItemsText" class="input" rows="3" placeholder="Formation Anglais Business (24h) | 10 | 35000&#10;Supports pédagogiques &amp; Certificats | 10 | 5000"></textarea>
-              </label>
+              <div class="field full">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                  <span>Lignes du devis / facture proforma *</span>
+                  <button type="button" class="btn btn-secondary btn-sm" id="addQuoteLineBtn">+ Ajouter une ligne</button>
+                </div>
+                <div id="quoteLinesContainer" style="display:flex;flex-direction:column;gap:8px;"></div>
+                <div class="callout-soft" style="display:flex;gap:18px;flex-wrap:wrap;justify-content:flex-end;margin-top:10px;padding:10px 14px;border-radius:10px;font-size:13px;">
+                  <span>Sous-total HT : <strong id="qLiveSubtotal">0</strong></span>
+                  <span>Remise : <strong id="qLiveDiscount">0</strong></span>
+                  <span>TVA : <strong id="qLiveTax">0</strong></span>
+                  <span style="font-size:14.5px;">Total TTC : <strong id="qLiveTotal" style="color:var(--primary);">0</strong></span>
+                </div>
+              </div>
               <label class="field"><span>Remise (FCFA)</span><input type="number" id="qDiscount" class="input" value="0" min="0" step="500" /></label>
               <label class="field"><span>TVA (%)</span><input type="number" id="qTaxRate" class="input" value="0" min="0" max="50" step="1" /></label>
               <label class="field"><span>Valable jusqu'au</span><input type="date" id="qValidUntil" class="input" /></label>
@@ -1296,6 +1309,7 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <a class="btn btn-primary btn-sm" id="evtPublicLinkBtn" href="/event/lome-digital-ai-summit" target="_blank" rel="noopener noreferrer">🌐 Page Billetterie VIP</a>
                 <a class="btn btn-secondary btn-sm" id="evtCheckinLinkBtn" href="/event/lome-digital-ai-summit/checkin" target="_blank" rel="noopener noreferrer">📱 Scanner Check-In Jour J</a>
+                <a class="btn btn-secondary btn-sm" id="exportVipEventXlsxBtn" href="#">📊 Émargement &amp; T-Shirts (Excel)</a>
                 <button class="btn btn-ghost btn-sm" id="refreshVipEventBtn">↻</button>
               </div>
             </div>
@@ -1311,6 +1325,7 @@
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
                 <button class="btn btn-primary btn-sm" id="saveVipEventBtn">💾 Enregistrer l'événement</button>
                 <button class="btn btn-secondary btn-sm" id="remindPendingVipBtn">⚡ Relancer impayés (WhatsApp)</button>
+                <button class="btn btn-secondary btn-sm" id="remindJ1VipBtn">📣 Rappel J-1 Confirmés (WA)</button>
               </div>
               <div id="evtStatsBar" class="subtitle" style="font-size:12.5px;font-weight:600;"></div>
             </div>
@@ -1445,6 +1460,7 @@ Virement</textarea></label>
                 <input type="number" id="execTargetInput" class="input input-sm" style="width:130px;" min="0" step="50000" value="1500000" />
                 <button type="button" class="btn btn-secondary btn-sm" id="saveExecTargetBtn">💾 Fixer</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="speakExecBriefBtn" title="Écouter le débriefing exécutif à voix haute (IA Vocale)">🔊 Écouter le Débriefing</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="sendBriefWaBtn" title="Envoyer le briefing exécutif du jour sur WhatsApp au Directeur">📲 Briefing WhatsApp</button>
                 <a class="btn btn-primary btn-sm" href="/executive-report" target="_blank" rel="noopener noreferrer">⬇️ PDF A4</a>
               </div>
             </div>
@@ -1457,7 +1473,7 @@ Virement</textarea></label>
           <!-- 6 Executive KPI Cards -->
           <div class="dash-kpi-grid">
             <div class="card dash-kpi accent-green">
-              <div class="dash-kpi-top"><span>💰 Total encaissé</span><span class="dash-kpi-pill" id="dashPayCount">0 reçu</span></div>
+              <div class="dash-kpi-top"><span>💰 Total encaissé</span><span class="dash-kpi-pill" id="dashMomBadge">—</span><span class="dash-kpi-pill" id="dashPayCount">0 reçu</span></div>
               <div class="dash-kpi-val" id="dashCollected">0 FCFA</div>
               <div class="dash-kpi-sub" id="dashRemaining">Reste à recouvrer : 0 FCFA</div>
             </div>
@@ -1512,6 +1528,10 @@ Virement</textarea></label>
           </div>
 
           <!-- Charts Grid -->
+          <div class="card chart-card" style="margin-bottom:16px;">
+            <h3>📈 Évolution du Chiffre d'Affaires (6 derniers mois)</h3>
+            <div class="chart-box" style="height:220px;"><canvas id="chartRevenue6m"></canvas></div>
+          </div>
           <div class="charts-grid">
             <div class="card chart-card">
               <h3>🎯 Entonnoir de Conversion Commerciale</h3>
@@ -2274,6 +2294,20 @@ Virement</textarea></label>
             <button class="btn btn-secondary" id="refreshAdminBtn">↻ Actualiser</button>
           </div>
         </header>
+
+        <!-- Integrations Health Unified Dashboard -->
+        <div class="card card-accent-primary" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+            <div>
+              <h3 style="margin:0;">🩺 Centre de Santé des Intégrations</h3>
+              <div class="subtitle" style="margin-top:2px;">État en direct de vos 6 moteurs clés (WhatsApp, Google Drive, Email SMTP, IA, Paiements, Licence).</div>
+            </div>
+            <button type="button" class="btn btn-ghost btn-sm" id="refreshHealthGridBtn">↻ Tester</button>
+          </div>
+          <div id="integrationsHealthGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;">
+            <div class="empty-cell">Vérification…</div>
+          </div>
+        </div>
 
         <!-- SaaS Licenses, Subscriptions & Commercial Landing Page -->
         <div class="card callout-soft" style="padding:18px;margin-bottom:16px;">

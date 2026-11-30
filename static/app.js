@@ -323,6 +323,16 @@ async function loadDashboard() {
     if ($("dashCollected")) $("dashCollected").textContent = fmtM(k.total_collected);
     if ($("dashRemaining")) $("dashRemaining").textContent = `Reste à recouvrer : ${fmtM(k.total_remaining)}`;
     if ($("dashPayCount")) $("dashPayCount").textContent = `${k.payments_count || 0} reçu(s)`;
+    const momEl = $("dashMomBadge");
+    if (momEl) {
+      if (k.mom_growth_pct === null || k.mom_growth_pct === undefined) {
+        momEl.textContent = "Mois 1";
+      } else {
+        const sign = k.mom_growth_pct >= 0 ? "+" : "";
+        momEl.textContent = `${sign}${k.mom_growth_pct}% vs M-1`;
+        momEl.style.color = k.mom_growth_pct >= 0 ? "#16a34a" : "#dc2626";
+      }
+    }
     if ($("dashPipeline")) $("dashPipeline").textContent = fmtM(k.pipeline_value);
     if ($("dashConvRate")) $("dashConvRate").textContent = `${k.conversion_rate || 0}% closing`;
     if ($("dashClientsSub")) $("dashClientsSub").textContent = `${k.clients_count || 0} client(s) actif(s)`;
@@ -495,6 +505,30 @@ async function loadDashboard() {
       },
       options: { maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } },
     });
+
+    // 5. 6-Month Revenue Trend (Line)
+    const rev6 = data.revenue_trend_6m || [];
+    renderChart("rev6m", "chartRevenue6m", {
+      type: "line",
+      data: {
+        labels: rev6.map((r) => r.month),
+        datasets: [{
+          label: `CA encaissé (${cur})`,
+          data: rev6.map((r) => r.total),
+          borderColor: "#d4af37",
+          backgroundColor: "rgba(212, 175, 55, 0.16)",
+          fill: true,
+          tension: 0.35,
+          pointRadius: 4,
+          pointBackgroundColor: "#d4af37",
+        }],
+      },
+      options: {
+        maintainAspectRatio: false,
+        plugins: { legend: { display: false } },
+        scales: { y: { beginAtZero: true } },
+      },
+    });
   } catch (e) {
     toast(e.message, "error");
   }
@@ -587,6 +621,21 @@ async function toggleSpeakExecutiveBrief() {
 }
 
 $("speakExecBriefBtn")?.addEventListener("click", toggleSpeakExecutiveBrief);
+$("sendBriefWaBtn")?.addEventListener("click", async () => {
+  try {
+    const cur = await api("/api/executive/director-wa");
+    const phone = prompt("Numéro WhatsApp du Directeur (ex: +22890000000) :", cur.phone || "");
+    if (!phone || !phone.trim()) return;
+    const res = await api("/api/executive/send-wa", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: phone.trim() }),
+    });
+    toast(`📲 Briefing Exécutif envoyé sur WhatsApp (${res.phone}) !`, "success");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
 $("saveExecTargetBtn")?.addEventListener("click", async () => {
   try {
     await api("/api/executive/target", {
@@ -957,6 +1006,19 @@ $("bulkStatusBtn").addEventListener("click", async () => {
     body: JSON.stringify({ action: "set_status", ids, status }),
   });
   toast(`Statut mis à jour pour ${ids.length} contact(s)`, "success");
+  refreshAll();
+});
+
+$("bulkAssignBtn")?.addEventListener("click", async () => {
+  const rep = $("bulkAssignSelect")?.value ?? "";
+  if (!rep) return toast("Choisissez un commercial à assigner.", "error");
+  const ids = [...state.selectedContactIds];
+  await api("/api/contacts/bulk", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "assign", ids, assigned_to: rep }),
+  });
+  toast(`${ids.length} contact(s) assigné(s) à ${rep} !`, "success");
   refreshAll();
 });
 
@@ -2521,8 +2583,15 @@ async function loadKanban() {
         return;
       }
       box.innerHTML = colData.items
-        .map(
-          (c) => `
+        .map((c) => {
+          const updatedAt = c.updated_at ? new Date(c.updated_at) : null;
+          const staleDays = updatedAt && !Number.isNaN(updatedAt.getTime())
+            ? Math.floor((Date.now() - updatedAt.getTime()) / 86400000)
+            : 0;
+          const staleBadge = stage !== "client" && staleDays >= 7
+            ? `<span class="badge badge-st-followup" style="font-size:10.5px;">⏳ ${staleDays}j sans suivi</span>`
+            : "";
+          return `
           <div class="kanban-card" draggable="true" data-cid="${c.id}">
             <div class="kanban-card-title">${esc(c.full_name || "Sans nom")}</div>
             <div class="kanban-card-email">${esc(c.email)}</div>
@@ -2530,10 +2599,14 @@ async function loadKanban() {
               <span>${esc(c.company || c.country || "—")}</span>
               ${scoreBadge(c.lead_score)}
             </div>
-            ${Number(c.deal_value) > 0 ? `<div class="kanban-deal-pill">💰 ${fmtMoney(c.deal_value)}</div>` : ""}
+            ${c.assigned_to ? `<div class="subtitle" style="font-size:11px;margin-top:4px;">👤 ${esc(c.assigned_to)}</div>` : ""}
+            <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px;">
+              ${Number(c.deal_value) > 0 ? `<span class="kanban-deal-pill">💰 ${fmtMoney(c.deal_value)}</span>` : ""}
+              ${staleBadge}
+            </div>
           </div>
-        `
-        )
+        `;
+        })
         .join("");
 
       box.querySelectorAll(".kanban-card").forEach((card) => {
@@ -4002,7 +4075,34 @@ $("copyLicenseBtn")?.addEventListener("click", async () => {
   }
 });
 
+async function loadIntegrationsHealth() {
+  const grid = $("integrationsHealthGrid");
+  if (!grid) return;
+  try {
+    const res = await api("/api/admin/integrations-health");
+    const items = res.items || [];
+    grid.innerHTML = items
+      .map(
+        (it) => `
+        <div class="callout-soft" style="padding:12px 14px;border-radius:10px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+          <div style="min-width:0;">
+            <div style="font-weight:700;font-size:13px;">${it.ok ? "🟢" : "🟠"} ${esc(it.name)}</div>
+            <div class="subtitle" style="font-size:12px;margin-top:2px;">${esc(it.detail || "")}</div>
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm health-goto-btn" data-tab="${esc(it.tab || "admin")}">Ouvrir →</button>
+        </div>
+      `
+      )
+      .join("");
+    grid.querySelectorAll(".health-goto-btn").forEach((b) => {
+      b.addEventListener("click", () => switchTab(b.dataset.tab));
+    });
+  } catch (_) {}
+}
+$("refreshHealthGridBtn")?.addEventListener("click", loadIntegrationsHealth);
+
 async function loadAdmin() {
+  loadIntegrationsHealth();
   loadAdminLicense();
   try {
     const data = await api("/api/admin/status");
@@ -4438,6 +4538,7 @@ function refreshAll() {
 loadWorkspaces();
 checkDriveStatus();
 refreshAll();
+loadSalesLeaderboard();
 switchTab("dashboard");
 
 
@@ -5303,15 +5404,66 @@ async function loadQuotes() {
   }
 }
 
+function recalcQuoteTotals() {
+  const rows = document.querySelectorAll("#quoteLinesContainer .quote-line-row");
+  let subtotal = 0;
+  rows.forEach((row) => {
+    const qty = Math.max(1, parseFloat(row.querySelector(".q-line-qty")?.value || "1") || 1);
+    const price = Math.max(0, parseFloat(row.querySelector(".q-line-price")?.value || "0") || 0);
+    const lineTot = qty * price;
+    subtotal += lineTot;
+    const totSpan = row.querySelector(".q-line-total");
+    if (totSpan) totSpan.textContent = `${Math.round(lineTot).toLocaleString("fr-FR")}`;
+  });
+  const discount = Math.max(0, parseFloat($("qDiscount")?.value || "0") || 0);
+  const taxRate = Math.max(0, parseFloat($("qTaxRate")?.value || "0") || 0);
+  const taxable = Math.max(0, subtotal - discount);
+  const tax = taxable * (taxRate / 100);
+  const total = taxable + tax;
+  if ($("qLiveSubtotal")) $("qLiveSubtotal").textContent = Math.round(subtotal).toLocaleString("fr-FR");
+  if ($("qLiveDiscount")) $("qLiveDiscount").textContent = Math.round(discount).toLocaleString("fr-FR");
+  if ($("qLiveTax")) $("qLiveTax").textContent = Math.round(tax).toLocaleString("fr-FR");
+  if ($("qLiveTotal")) $("qLiveTotal").textContent = Math.round(total).toLocaleString("fr-FR");
+}
+
+function addQuoteLineRow(label = "", qty = 1, price = 0) {
+  const box = $("quoteLinesContainer");
+  if (!box) return;
+  const row = document.createElement("div");
+  row.className = "quote-line-row";
+  row.style.cssText = "display:grid;grid-template-columns:2fr 80px 130px 100px 36px;gap:8px;align-items:center;";
+  row.innerHTML = `
+    <input type="text" class="input input-sm q-line-label" value="${esc(label)}" placeholder="Désignation (ex: Formation Anglais Business)" />
+    <input type="number" class="input input-sm q-line-qty" value="${qty}" min="1" step="1" title="Quantité" />
+    <input type="number" class="input input-sm q-line-price" value="${price || ""}" min="0" step="500" placeholder="Prix unitaire" />
+    <span class="subtitle q-line-total" style="text-align:right;font-weight:700;">0</span>
+    <button type="button" class="icon-btn danger q-line-del" title="Retirer">✕</button>
+  `;
+  row.querySelectorAll("input").forEach((inp) => inp.addEventListener("input", recalcQuoteTotals));
+  row.querySelector(".q-line-del").addEventListener("click", () => {
+    if (box.querySelectorAll(".quote-line-row").length > 1) {
+      row.remove();
+      recalcQuoteTotals();
+    }
+  });
+  box.appendChild(row);
+  recalcQuoteTotals();
+}
+
+$("addQuoteLineBtn")?.addEventListener("click", () => addQuoteLineRow("", 1, 0));
+$("qDiscount")?.addEventListener("input", recalcQuoteTotals);
+$("qTaxRate")?.addEventListener("input", recalcQuoteTotals);
+if ($("quoteLinesContainer") && !$("quoteLinesContainer").children.length) {
+  addQuoteLineRow("Formation / Prestation", 1, 35000);
+}
+
 $("createQuoteBtn")?.addEventListener("click", async () => {
-  const rawLines = ($("qItemsText")?.value || "").split("\n").map((l) => l.trim()).filter(Boolean);
-  const items = rawLines.map((line) => {
-    const parts = line.split("|").map((p) => p.trim());
-    return {
-      label: parts[0] || line,
-      qty: parseFloat(parts[1] || "1") || 1,
-      unit_price: parseFloat((parts[2] || "0").replace(/\s+/g, "")) || 0,
-    };
+  const items = [];
+  document.querySelectorAll("#quoteLinesContainer .quote-line-row").forEach((row) => {
+    const label = (row.querySelector(".q-line-label")?.value || "").trim();
+    const qty = parseFloat(row.querySelector(".q-line-qty")?.value || "1") || 1;
+    const unit_price = parseFloat(row.querySelector(".q-line-price")?.value || "0") || 0;
+    if (label) items.push({ label, qty, unit_price });
   });
   try {
     const res = await api("/api/quotes", {
@@ -5334,7 +5486,10 @@ $("createQuoteBtn")?.addEventListener("click", async () => {
     toast(`Devis ${res.quote_num} créé !`, "success");
     if ($("qClientName")) $("qClientName").value = "";
     if ($("qTitle")) $("qTitle").value = "";
-    if ($("qItemsText")) $("qItemsText").value = "";
+    if ($("quoteLinesContainer")) {
+      $("quoteLinesContainer").innerHTML = "";
+      addQuoteLineRow("", 1, 0);
+    }
     loadQuotes();
     window.open(`/quote/${res.id}`, "_blank", "noopener");
   } catch (e) {
@@ -5398,15 +5553,20 @@ async function loadSalesLeaderboard() {
     const data = await api("/api/crm/leaderboard");
     const list = data.leaderboard || [];
     const cur = esc(data.currency || "FCFA");
-    // Also populate team assignment dropdown in Contact 360° profile modal
+    // Also populate team assignment dropdowns (Contact 360° + Bulk Bar)
+    const members = data.team_members || [];
+    const optsHtml = members.map((m) => `<option value="${esc(m.username)}">${esc(m.display_name)}</option>`).join("");
     const sel = $("profAssignSelect");
     if (sel) {
       const currentVal = sel.value;
-      const members = data.team_members || [];
-      sel.innerHTML =
-        '<option value="">— Non assigné —</option>' +
-        members.map((m) => `<option value="${esc(m.username)}">${esc(m.display_name)}</option>`).join("");
+      sel.innerHTML = '<option value="">— Non assigné —</option>' + optsHtml;
       if (currentVal) sel.value = currentVal;
+    }
+    const bulkSel = $("bulkAssignSelect");
+    if (bulkSel) {
+      const curBulk = bulkSel.value;
+      bulkSel.innerHTML = '<option value="">Assigner commercial…</option>' + optsHtml;
+      if (curBulk) bulkSel.value = curBulk;
     }
     if (!list.length) {
       tbody.innerHTML = '<tr><td colspan="7" class="empty-cell">Aucune donnée commerciale.</td></tr>';
@@ -5849,6 +6009,7 @@ async function loadVipEventAdmin() {
     if ($("evtCapInput")) $("evtCapInput").value = ev.capacity || 100;
     if ($("evtPublicLinkBtn")) $("evtPublicLinkBtn").href = `/event/${ev.slug}`;
     if ($("evtCheckinLinkBtn")) $("evtCheckinLinkBtn").href = `/event/${ev.slug}/checkin`;
+    if ($("exportVipEventXlsxBtn")) $("exportVipEventXlsxBtn").href = `/api/events/${ev.id}/export`;
 
     const sizes = Object.entries(ev.tshirt_counts || {}).map(([k, v]) => `${k}:${v}`).join(" · ") || "aucun";
     if ($("evtStatsBar")) {
@@ -5921,6 +6082,17 @@ $("remindPendingVipBtn")?.addEventListener("click", async () => {
   try {
     const res = await api(`/api/events/${_currentVipEventId}/remind-pending`, { method: "POST" });
     toast(`Relance terminée : ${res.sent || 0} envoyé(s), ${res.failed || 0} échec(s).`, "success");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("remindJ1VipBtn")?.addEventListener("click", async () => {
+  if (!_currentVipEventId) return;
+  if (!confirm("Envoyer le Rappel J-1 avec QR Code, lieu et taille de T-shirt à tous les invités payés ?")) return;
+  try {
+    const res = await api(`/api/events/${_currentVipEventId}/remind-j1`, { method: "POST" });
+    toast(`Rappel J-1 terminé : ${res.sent || 0} envoyé(s), ${res.failed || 0} échec(s).`, "success");
   } catch (e) {
     toast(e.message, "error");
   }

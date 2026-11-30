@@ -259,3 +259,50 @@ def compute_sales_leaderboard(workspace_id: int = 1) -> Dict[str, Any]:
         "team_members": [{"username": u["username"], "display_name": u.get("display_name") or u["username"]} for u in users],
     }
 
+
+def get_director_wa_phone(workspace_id: int = 1) -> str:
+    return db.get_app_setting(f"director_wa_ws_{int(workspace_id or 1)}", "")
+
+
+def set_director_wa_phone(phone: str, workspace_id: int = 1) -> str:
+    import wa_client
+    formatted = wa_client.format_plus_phone(phone) if phone else ""
+    db.set_app_setting(f"director_wa_ws_{int(workspace_id or 1)}", formatted)
+    return formatted
+
+
+def send_daily_brief_whatsapp(workspace_id: int = 1, phone_override: str = "") -> Dict[str, Any]:
+    """Send the Presidential Daily Brief directly to the Director's WhatsApp."""
+    import wa_client
+    phone = wa_client.format_plus_phone(phone_override) if phone_override else get_director_wa_phone(workspace_id)
+    if not phone:
+        return {"ok": False, "error": "Numéro WhatsApp du Directeur non configuré."}
+    if phone_override:
+        set_director_wa_phone(phone, workspace_id)
+
+    b = generate_executive_brief(workspace_id)
+    k = b["kpis"]
+    cur = b["currency"]
+    ws_name = b["workspace"].get("name") or "ContactsHub"
+    fmt_m = lambda v: f"{int(round(float(v or 0))):,}".replace(",", " ") + f" {cur}"
+
+    lines = [
+        f"👑 *BRIEFING EXÉCUTIF DU JOUR — {ws_name}*",
+        f"📅 {b['generated_at']}",
+        "",
+        f"💰 *CA du mois :* {fmt_m(k['month_revenue'])} ({k['target_pct']}% de l'objectif {fmt_m(k['monthly_target'])})",
+        f"👥 *Base :* {k['total_contacts']} contacts · {k['clients_count']} clients ({k['conversion_rate']}% conv.)",
+        f"⚠️ *Impayés à recouvrer :* {fmt_m(k['unpaid_total'])} ({k['unpaid_count']} dossier(s))",
+        f"📅 *RDV aujourd'hui :* {len(b.get('today_appointments') or [])}",
+        "",
+        "*🎯 Actions prioritaires :*",
+    ]
+    for rec in (b.get("recommendations") or [])[:4]:
+        lines.append(f"• {rec}")
+
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": "\n".join(lines)}, timeout=15.0)
+    if not res.get("ok"):
+        return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
+    return {"ok": True, "phone": phone}
+
+

@@ -584,6 +584,96 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_terms.status_code, 200)
         self.assertIn("Conditions Générales", r_terms.get_data(as_text=True))
 
+    # --- 16. Packs A, B & C Upgrades ---
+    def test_18_packs_abc_upgrades(self):
+        import io
+        import openpyxl
+        import booking_hub
+        import events_hub
+        import executive_brief
+        import licensing
+
+        # A1. Event Excel Attendance + T-Shirts export (2 sheets)
+        ev = events_hub.ensure_default_event(1)
+        r_exp = self.client.get(f"/api/events/{ev['id']}/export")
+        self.assertEqual(r_exp.status_code, 200)
+        self.assertIn("spreadsheetml", r_exp.content_type)
+        wb = openpyxl.load_workbook(io.BytesIO(r_exp.data))
+        self.assertIn("Liste d'Émargement", wb.sheetnames)
+        self.assertIn("Commande T-Shirts", wb.sheetnames)
+
+        # B3. Bulk assign commercial (with CSRF token)
+        tok = self._get_csrf()
+        with db.get_conn() as conn:
+            c_row = conn.execute("SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = 1 LIMIT 1").fetchone()
+        if c_row:
+            r_bulk = self.client.post(
+                "/api/contacts/bulk",
+                json={"action": "assign", "ids": [int(c_row["id"])], "assigned_to": "Ignace"},
+                headers={"X-CSRF-Token": tok},
+            )
+            self.assertEqual(r_bulk.status_code, 200)
+            self.assertTrue(r_bulk.get_json()["ok"])
+
+        # B4. 6-month revenue trend in /api/dashboard/executive
+        r_dash = self.client.get("/api/dashboard/executive")
+        self.assertEqual(r_dash.status_code, 200)
+        dash_j = r_dash.get_json()
+        self.assertEqual(len(dash_j["revenue_trend_6m"]), 6)
+
+        # C1. Director WhatsApp phone config
+        phone = executive_brief.set_director_wa_phone("+22890123456", 1)
+        self.assertEqual(phone, "+22890123456")
+        self.assertEqual(executive_brief.get_director_wa_phone(1), "+22890123456")
+
+        # C2. Calendar .ics export for booking
+        appt = booking_hub.create_appointment({
+            "full_name": "Test ICS Guest",
+            "phone": "+22893334455",
+            "email": "ics.guest@example.com",
+            "topic": "Test de niveau gratuit",
+            "mode": "Présentiel",
+            "appointment_date": "2099-05-15",
+            "appointment_time": "10:30",
+        })
+        self.assertTrue(appt["ok"])
+        r_ics = self.client.get(f"/api/booking/ics/{appt['booking_ref']}")
+        self.assertEqual(r_ics.status_code, 200)
+        self.assertIn("BEGIN:VCALENDAR", r_ics.get_data(as_text=True))
+        self.assertIn("BEGIN:VEVENT", r_ics.get_data(as_text=True))
+
+        # C3. Integrations health dashboard
+        r_hlth = self.client.get("/api/admin/integrations-health")
+        self.assertEqual(r_hlth.status_code, 200)
+        self.assertEqual(len(r_hlth.get_json()["items"]), 6)
+
+        # A3. Self-service /signup with valid 7-day license key + invalid key guard
+        r_spage = self.client.get("/signup")
+        self.assertEqual(r_spage.status_code, 200)
+        r_bad = self.client.post("/api/signup", json={
+            "license_key": "CHUB-INVALID-KEY",
+            "company_name": "Bad Corp",
+            "full_name": "Bad User",
+            "username": "baduser",
+            "password": "password123",
+        })
+        self.assertEqual(r_bad.status_code, 400)
+
+        lic = licensing.generate_license_key("Invité VIP Lomé", plan="pro", expires_on="2099-12-31")
+        r_good = self.client.post("/api/signup", json={
+            "license_key": lic["license_key"],
+            "company_name": "Lomé VIP Client SARL",
+            "full_name": "Kodjo Client",
+            "username": "kodjo_vip_test",
+            "password": "password123",
+        })
+        self.assertEqual(r_good.status_code, 201)
+        self.assertTrue(r_good.get_json()["ok"])
+        with self.client.session_transaction() as sess:
+            sess["workspace_id"] = 1
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
 
 if __name__ == "__main__":
     unittest.main()

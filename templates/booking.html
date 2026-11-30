@@ -93,6 +93,9 @@
         <p style="font-size:13px;color:#64748b;margin-top:12px;">
           Une confirmation WhatsApp vient d'être envoyée sur votre numéro. À très bientôt !
         </p>
+        <div style="margin-top:16px;">
+          <a href="/api/booking/ics/{{ booking_ref }}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:{{ workspace.primary_color or '#2563eb' }};color:#fff;text-decoration:none;font-weight:700;font-size:13.5px;">📅 Ajouter à mon calendrier (Google / Apple / Outlook)</a>
+        </div>
       </div>
       {% else %}
         {% if error %}<div class="alert alert-err">{{ error }}</div>{% endif %}
