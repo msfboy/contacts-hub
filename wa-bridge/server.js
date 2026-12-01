@@ -6,8 +6,10 @@ import { fileURLToPath } from "url";
 import pino from "pino";
 import QRCode from "qrcode";
 import makeWASocket, {
+  Browsers,
   DisconnectReason,
   fetchLatestBaileysVersion,
+  fetchLatestWaWebVersion,
   useMultiFileAuthState,
   jidNormalizedUser,
 } from "@whiskeysockets/baileys";
@@ -48,6 +50,8 @@ let lastError = null;
 let meInfo = null;
 let isStarting = false;
 let reconnectTimer = null;
+let consecutiveFailures = 0;
+let sessionResetRetried = false;
 
 // In-memory store for synced WhatsApp contacts, chats, messages, and LID -> PN resolution
 const contactsMap = new Map(); // jid -> { jid, phone, name, notify }
@@ -258,6 +262,46 @@ async function notifyFlask(payload) {
   }
 }
 
+function compareWaVersions(a, b) {
+  for (let i = 0; i < 3; i += 1) {
+    const diff = Number(a[i] || 0) - Number(b[i] || 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+async function resolveLatestWaVersion() {
+  const candidates = [];
+  const results = await Promise.allSettled([
+    fetchLatestWaWebVersion(),
+    fetchLatestBaileysVersion(),
+  ]);
+  for (const res of results) {
+    if (res.status === "fulfilled" && Array.isArray(res.value?.version) && res.value.version.length >= 3) {
+      candidates.push(res.value.version.slice(0, 3).map((n) => Number(n)));
+    }
+  }
+  if (!candidates.length) {
+    return [2, 3000, 1056670190];
+  }
+  candidates.sort(compareWaVersions);
+  return candidates[candidates.length - 1];
+}
+
+function sanitizeCorruptAuthDir() {
+  const credsPath = path.join(AUTH_DIR, "creds.json");
+  if (!fs.existsSync(credsPath)) return;
+  try {
+    const raw = fs.readFileSync(credsPath, "utf8").trim();
+    if (!raw) throw new Error("empty creds.json");
+    JSON.parse(raw);
+  } catch {
+    try {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+    } catch {}
+  }
+}
+
 async function startSocket() {
   if (isStarting) return;
   isStarting = true;
@@ -265,26 +309,29 @@ async function startSocket() {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+  if (sock) {
+    try {
+      sock.end();
+    } catch {}
+    sock = null;
+  }
   lastError = null;
   connectionState = "connecting";
 
   try {
+    sanitizeCorruptAuthDir();
     fs.mkdirSync(AUTH_DIR, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
-    let version;
-    try {
-      const latest = await fetchLatestBaileysVersion();
-      version = latest.version;
-    } catch {
-      version = undefined;
-    }
+    const version = await resolveLatestWaVersion();
 
     sock = makeWASocket({
       version,
       auth: state,
       logger,
       printQRInTerminal: false,
-      browser: ["ContactsHub", "Chrome", "120.0.0"],
+      browser: Browsers.ubuntu("Chrome"),
+      connectTimeoutMs: 25000,
+      defaultQueryTimeoutMs: 25000,
       syncFullHistory: true,
       markOnlineOnConnect: false,
     });
@@ -294,6 +341,9 @@ async function startSocket() {
     sock.ev.on("connection.update", async (update) => {
       const { connection, lastDisconnect, qr } = update;
       if (qr) {
+        consecutiveFailures = 0;
+        sessionResetRetried = false;
+        lastError = null;
         connectionState = "qr";
         try {
           currentQrDataUrl = await QRCode.toDataURL(qr, { width: 280, margin: 2 });
@@ -302,6 +352,8 @@ async function startSocket() {
         }
       }
       if (connection === "open") {
+        consecutiveFailures = 0;
+        sessionResetRetried = false;
         connectionState = "connected";
         currentQrDataUrl = null;
         lastError = null;
@@ -315,20 +367,43 @@ async function startSocket() {
       }
       if (connection === "close") {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const loggedOut = statusCode === DisconnectReason.loggedOut;
+        const isBadOrLoggedOut =
+          statusCode === DisconnectReason.loggedOut ||
+          statusCode === DisconnectReason.badSession ||
+          statusCode === 401;
         connectionState = "disconnected";
         currentQrDataUrl = null;
         meInfo = null;
-        if (loggedOut) {
-          lastError = "Session déconnectée depuis le téléphone.";
+        if (isBadOrLoggedOut) {
           try {
             fs.rmSync(AUTH_DIR, { recursive: true, force: true });
           } catch {}
+          if (!sessionResetRetried) {
+            sessionResetRetried = true;
+            lastError = "Session expirée — génération d'un nouveau QR Code…";
+            reconnectTimer = setTimeout(() => {
+              startSocket();
+            }, 1500);
+          } else {
+            lastError = "Session déconnectée depuis le téléphone. Cliquez sur Connecter pour générer un nouveau QR.";
+          }
         } else {
-          lastError = lastDisconnect?.error?.message || "Connexion interrompue, reconnexion...";
-          reconnectTimer = setTimeout(() => {
-            startSocket();
-          }, 3000);
+          consecutiveFailures += 1;
+          if (statusCode === 405 && consecutiveFailures === 2 && !sessionResetRetried) {
+            sessionResetRetried = true;
+            try {
+              fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+            } catch {}
+          }
+          if (consecutiveFailures <= 3) {
+            const codeHint = statusCode ? ` (code ${statusCode})` : "";
+            lastError = `Connexion interrompue${codeHint}, nouvelle tentative…`;
+            reconnectTimer = setTimeout(() => {
+              startSocket();
+            }, 3000);
+          } else {
+            lastError = `Échec de connexion WhatsApp (code ${statusCode || "?"}). Cliquez sur Connecter pour réessayer.`;
+          }
         }
       }
     });
@@ -418,9 +493,38 @@ app.get("/status", (req, res) => {
 });
 
 app.post("/connect", async (req, res) => {
+  if (req.body?.reset === true) {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (sock) {
+      try {
+        sock.end();
+      } catch {}
+      sock = null;
+    }
+    connectionState = "disconnected";
+    currentQrDataUrl = null;
+    meInfo = null;
+    lastError = null;
+    consecutiveFailures = 0;
+    sessionResetRetried = false;
+    isStarting = false;
+    try {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+    } catch {}
+    startSocket();
+    return res.json({ ok: true, state: "connecting" });
+  }
   if (connectionState === "connected") {
     return res.json({ ok: true, state: connectionState, me: meInfo });
   }
+  if (connectionState === "qr" && currentQrDataUrl) {
+    return res.json({ ok: true, state: "qr", qr: currentQrDataUrl });
+  }
+  consecutiveFailures = 0;
+  sessionResetRetried = false;
   if (!isStarting) {
     startSocket();
   }

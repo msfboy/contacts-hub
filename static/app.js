@@ -3078,7 +3078,8 @@ async function refreshWaStatus(silent = false) {
     } else if (st.state === "connecting") {
       pill.className = "wa-status-pill qr";
       pill.textContent = "🟡 Connexion en cours…";
-      meta.textContent = "Génération du QR Code ou reconnexion…";
+      meta.textContent = st.lastError || "Génération du QR Code ou reconnexion…";
+      qrCard.classList.add("hidden");
       connectBtn.classList.add("hidden");
       syncBtn.classList.add("hidden");
       logoutBtn.classList.add("hidden");
@@ -3324,8 +3325,9 @@ $("waConnectBtn")?.addEventListener("click", async () => {
     $("waStatusPill").className = "wa-status-pill qr";
     $("waStatusPill").textContent = "🟡 Démarrage du pont WhatsApp…";
     await api("/api/wa/connect", { method: "POST" });
-    setTimeout(() => refreshWaStatus(), 1200);
-    setTimeout(() => refreshWaStatus(), 3000);
+    setTimeout(() => refreshWaStatus(), 1000);
+    setTimeout(() => refreshWaStatus(), 2500);
+    setTimeout(() => refreshWaStatus(), 5000);
   } catch (e) {
     toast(e.message, "error");
   }

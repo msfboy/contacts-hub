@@ -2736,7 +2736,8 @@ def api_wa_send_media():
 
 @app.route("/api/wa/connect", methods=["POST"])
 def api_wa_connect():
-    res = wa_client.bridge_post("/connect")
+    data = request.get_json(force=True, silent=True) or {}
+    res = wa_client.bridge_post("/connect", data)
     return jsonify(res)
 
 
