@@ -3458,6 +3458,54 @@ $("waAttachFile")?.addEventListener("change", async (e) => {
   }
 });
 
+$("waSendFlyerBtn")?.addEventListener("click", async () => {
+  if (!waActiveChat) return toast("Sélectionnez d'abord une discussion WhatsApp.", "error");
+  const input = $("waComposerInput");
+  let caption = (input?.value || "").trim();
+  if (!caption) {
+    if (!waTemplatesCache.length) {
+      await loadWaTemplates();
+    }
+    const promoTpl = waTemplatesCache.find((t) => /formation anglais pratique/i.test(t.name || ""));
+    if (promoTpl && input) {
+      input.value = renderWaMessage(promoTpl.body, waActiveChat);
+      input.focus();
+      toast(
+        "Message de la formation pré-rempli ! Relisez-le puis recliquez sur 🖼️ Flyer pour envoyer l'image + le texte.",
+        "info"
+      );
+      return;
+    }
+    caption =
+      "🎓 Formation Anglais Pratique — Rentrée le 12 Décembre 2026 (MSF'S English Learning Academy)\n" +
+      "📝 Inscription : https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026";
+  }
+  if (!confirm(`Envoyer le flyer « Formation Anglais Pratique (12 Déc. 2026) » avec votre message à ${waActiveChat.display_name} ?`)) {
+    return;
+  }
+  const btn = $("waSendFlyerBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const resp = await fetch("/static/flyers/formation-anglais-pratique-dec2026.jpg");
+    if (!resp.ok) throw new Error("Impossible de charger le flyer officiel.");
+    const blob = await resp.blob();
+    const fd = new FormData();
+    fd.append("file", blob, "formation-anglais-pratique-dec2026.jpg");
+    fd.append("phone", waActiveChat.phone || "");
+    fd.append("jid", waActiveChat.jid || "");
+    fd.append("caption", caption);
+    await api("/api/wa/send-media", { method: "POST", body: fd });
+    if (input) input.value = "";
+    toast("Flyer Formation Anglais Pratique envoyé sur WhatsApp !", "success");
+    loadWaMessages(waActiveChat, true);
+    loadWaConversations(true);
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
 $("waComposerInput")?.addEventListener("input", (e) => {
   const val = e.target.value || "";
   if (val === "/") {

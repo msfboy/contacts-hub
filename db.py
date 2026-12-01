@@ -1007,44 +1007,54 @@ def init_db() -> None:
             )
 
         # Seed MSF'S English Learning Academy full registration form if not present
-        msf_exists = conn.execute("SELECT id FROM lead_forms WHERE slug = 'msf-rentree-dec-2026'").fetchone()
-        if not msf_exists:
-            import json as _json
-            msf_cfg = {
-                "org_name": "MSF'S English Learning Academy",
-                "badge": "Rentrée 5 Décembre 2026",
-                "location": "Lomé — Carrefour Adroukpapé, Avedji Limosine",
-                "primary_color": "#0077e6",
-                "whatsapp_number": "",
-                "dossier_prefix": "MSF-2026",
-                "tuition_fee": "30 000 FCFA",
-                "registration_fee": "5 000 FCFA",
-                "total_fee": "35 000 FCFA",
-                "sessions": [
-                    "☀️ Session Matin (08h00 - 11h00)",
-                    "🌤️ Session Midi (12h30 - 14h00)",
-                    "🌙 Session Soir (18h30 - 20h00)",
-                ],
-                "levels": [
-                    "Débutant (A1)",
-                    "Élémentaire (A2)",
-                    "Intermédiaire (B1/B2)",
-                    "Avancé (C1)",
-                ],
-                "objectives": [
-                    "Communication & fluidité à l'oral",
-                    "Carrière & Anglais professionnel",
-                    "Préparation Examens (IELTS / TOEFL / TOEIC)",
-                    "Voyage & Études à l'étranger",
-                ],
-                "payment_methods": [
-                    "Espèces (sur place)",
-                    "Mixx by Yas (TMoney)",
-                    "Flooz (Moov Money)",
-                    "Virement",
-                ],
-                "custom_fields": [],
-            }
+        import json as _json
+        msf_row = conn.execute(
+            "SELECT id, title, subtitle, config_json FROM lead_forms WHERE slug = 'msf-rentree-dec-2026'"
+        ).fetchone()
+        msf_flyer_url = "/static/flyers/formation-anglais-pratique-dec2026.jpg"
+        msf_default_title = "Formation Anglais Pratique — Rentrée 12 Déc. 2026"
+        msf_default_sub = (
+            "Une méthode communicative pour tous les niveaux pour améliorer votre anglais au quotidien, "
+            "développer votre aisance à l'oral et à l'écrit."
+        )
+        msf_cfg = {
+            "org_name": "MSF'S English Learning Academy",
+            "badge": "Rentrée le 12 Décembre 2026",
+            "location": "Lomé — Carrefour Adroukpapé à Avedji Limosine en allant vers Opéra",
+            "primary_color": "#0077e6",
+            "whatsapp_number": "+228 98 06 89 85",
+            "website": "msfenglishlearningacademy.com",
+            "flyer_url": msf_flyer_url,
+            "dossier_prefix": "MSF-2026",
+            "tuition_fee": "30 000 FCFA",
+            "registration_fee": "5 000 FCFA",
+            "total_fee": "35 000 FCFA",
+            "sessions": [
+                "☀️ Session Matin (08h00 - 11h00)",
+                "🌤️ Session Midi (12h30 - 14h00)",
+                "🌙 Session Soir (18h30 - 20h00)",
+            ],
+            "levels": [
+                "Débutant (A1)",
+                "Élémentaire (A2)",
+                "Intermédiaire (B1/B2)",
+                "Avancé (C1)",
+            ],
+            "objectives": [
+                "Communication & fluidité à l'oral",
+                "Carrière & Anglais professionnel",
+                "Préparation Examens (IELTS / TOEFL / TOEIC)",
+                "Voyage & Études à l'étranger",
+            ],
+            "payment_methods": [
+                "Espèces (sur place)",
+                "Mixx by Yas (TMoney)",
+                "Flooz (Moov Money)",
+                "Virement",
+            ],
+            "custom_fields": [],
+        }
+        if not msf_row:
             conn.execute(
                 """
                 INSERT INTO lead_forms (slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
@@ -1052,13 +1062,86 @@ def init_db() -> None:
                 """,
                 (
                     "msf-rentree-dec-2026",
-                    "Formation Standard d'Anglais — Rentrée 5 Déc. 2026",
-                    "Formulaire officiel d'inscription à la Formation Standard d'Anglais. Sessions Matin, Midi et Soir.",
+                    msf_default_title,
+                    msf_default_sub,
                     "✅ Valider mon inscription",
                     "MSF Rentrée Déc 2026, Inscrit Formation",
                     _json.dumps(msf_cfg, ensure_ascii=False),
                     now_seed,
                 ),
+            )
+        else:
+            try:
+                cur_cfg = _json.loads(msf_row["config_json"] or "{}")
+            except Exception:
+                cur_cfg = {}
+            cur_title = msf_row["title"] or ""
+            cur_sub = msf_row["subtitle"] or ""
+            cur_badge = cur_cfg.get("badge") or ""
+            if not cur_cfg.get("flyer_url") or "5 Déc" in cur_title or "5 Déc" in cur_badge:
+                new_title = msf_default_title if ("5 Déc" in cur_title or not cur_title) else cur_title
+                new_sub = (
+                    msf_default_sub
+                    if (not cur_sub or "Formulaire officiel d'inscription à la Formation Standard" in cur_sub)
+                    else cur_sub
+                )
+                if not cur_badge or "5 Déc" in cur_badge:
+                    cur_cfg["badge"] = "Rentrée le 12 Décembre 2026"
+                cur_cfg["whatsapp_number"] = cur_cfg.get("whatsapp_number") or "+228 98 06 89 85"
+                cur_cfg["location"] = "Lomé — Carrefour Adroukpapé à Avedji Limosine en allant vers Opéra"
+                cur_cfg["website"] = cur_cfg.get("website") or "msfenglishlearningacademy.com"
+                cur_cfg["flyer_url"] = msf_flyer_url
+                conn.execute(
+                    "UPDATE lead_forms SET title = ?, subtitle = ?, config_json = ? WHERE id = ?",
+                    (new_title, new_sub, _json.dumps(cur_cfg, ensure_ascii=False), msf_row["id"]),
+                )
+
+        # Seed official WhatsApp & Email template for Formation Anglais Pratique (12 Déc. 2026)
+        promo_tpl_name = "🎓 Formation Anglais Pratique — Rentrée 12 Déc. 2026"
+        promo_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "🚀 *NOUVELLE RENTRÉE — FORMATION ANGLAIS PRATIQUE*\n"
+            "🎓 *MSF'S English Learning Academy*\n\n"
+            "Vous souhaitez enfin parler anglais avec aisance au quotidien, au travail ou dans vos études ?\n"
+            "Notre nouvelle cohorte démarre le *12 décembre 2026* avec une *méthode 100 % communicative* adaptée à *tous les niveaux* (oral & écrit).\n\n"
+            "🕒 *3 créneaux au choix selon votre emploi du temps :*\n"
+            "• ☀️ Session Matin : 08h00 – 11h00\n"
+            "• 🌤️ Session Midi : 12h30 – 14h00\n"
+            "• 🌙 Session Soir : 18h30 – 20h00\n\n"
+            "💰 *Tarif formation :* 30 000 FCFA (Frais d'inscription : 5 000 FCFA)\n"
+            "📍 *Lieu :* Carrefour Adroukpapé à Avedji Limosine (en allant vers Opéra), Lomé\n"
+            "📞 *Infos / WhatsApp :* +228 98 06 89 85\n"
+            "🌐 msfenglishlearningacademy.com\n\n"
+            "📝 *Réservez votre place dès maintenant via le formulaire officiel :*\n"
+            "https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026\n\n"
+            "Les places par session sont limitées. Répondez-moi si vous avez une question ou souhaitez qu'on bloque votre créneau ! 😊"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (promo_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (promo_tpl_name, promo_wa_body, now_seed),
+            )
+        promo_email_subject = "🎓 Rentrée le 12 Décembre 2026 — Formation Anglais Pratique (MSF'S English Learning Academy)"
+        promo_email_body = (
+            "Bonjour {prenom},\n\n"
+            "Notre nouvelle session de Formation Anglais Pratique à MSF'S English Learning Academy démarre le 12 décembre 2026 !\n\n"
+            "Une méthode communicative pour tous les niveaux afin d'améliorer votre anglais au quotidien et développer votre aisance à l'oral comme à l'écrit.\n\n"
+            "Horaires des cours au choix :\n"
+            "• Session Matin : 08h00 - 11h00\n"
+            "• Session Midi : 12h30 - 14h00\n"
+            "• Session Soir : 18h30 - 20h00\n\n"
+            "Tarif formation : 30 000 FCFA (Inscription : 5 000 FCFA)\n"
+            "Lieu : Carrefour Adroukpapé à Avedji Limosine (en allant vers Opéra), Lomé\n"
+            "Téléphone / WhatsApp : +228 98 06 89 85\n"
+            "Site web : msfenglishlearningacademy.com\n\n"
+            "Inscrivez-vous en ligne dès maintenant via notre formulaire officiel :\n"
+            "https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026\n\n"
+            "L'équipe MSF'S English Learning Academy"
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (promo_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (promo_tpl_name, promo_email_subject, promo_email_body, now_seed, now_seed),
             )
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:
@@ -1251,6 +1334,9 @@ def init_db() -> None:
             """
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_cat_items_ws ON catalog_items(workspace_id)")
+        cat_cols = {r["name"] for r in conn.execute("PRAGMA table_info(catalog_items)").fetchall()}
+        if "image_url" not in cat_cols:
+            conn.execute("ALTER TABLE catalog_items ADD COLUMN image_url TEXT DEFAULT ''")
 
         conn.execute(
             """

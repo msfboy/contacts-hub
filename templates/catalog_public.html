@@ -95,6 +95,11 @@
       {% for it in items %}
       <article class="card cat-card" data-cat="{{ it.category }}">
         <div>
+          {% if it.image_url %}
+            <a href="{{ it.image_url }}" target="_blank" rel="noopener noreferrer" style="display:block;margin-bottom:10px;">
+              <img src="{{ it.image_url }}" alt="{{ it.title }}" style="width:100%;max-height:220px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #1e293b;" />
+            </a>
+          {% endif %}
           {% if it.item_format == 'ebook' %}
             <span class="fmt fmt-ebook">📱 E-Book PDF (Électronique)</span>
           {% elif it.item_format == 'physical_book' %}
@@ -108,7 +113,10 @@
         </div>
         <div class="price-row">
           <div class="price">{{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }}</div>
-          <div style="display:flex;gap:6px;">
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            {% if it.item_format == 'service' and it.delivery_url and it.delivery_url.startswith('/f/') %}
+              <a href="{{ it.delivery_url }}{% if rep_code %}?rep={{ rep_code }}{% endif %}" class="btn btn-gold" style="text-decoration:none;">📝 S'inscrire</a>
+            {% endif %}
             <button type="button" class="btn add-cart-btn" style="background:#1e293b;color:#f8fafc;"
                     data-id="{{ it.id }}"
                     data-title="{{ it.title }}"

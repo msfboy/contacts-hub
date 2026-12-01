@@ -182,7 +182,12 @@
           {% if cfg.badge %}<div class="org-badge">{{ cfg.badge }}</div>{% endif %}
           <h1>{{ cfg.org_name }}</h1>
           <div class="sub"><strong>{{ form.title }}</strong><br />{{ form.subtitle }}</div>
-          {% if cfg.location %}<div style="font-size:12px;opacity:0.85;margin-top:6px;">📍 {{ cfg.location }}</div>{% endif %}
+          {% if cfg.location or cfg.website %}
+            <div style="font-size:12px;opacity:0.9;margin-top:6px;display:flex;gap:12px;flex-wrap:wrap;">
+              {% if cfg.location %}<span>📍 {{ cfg.location }}</span>{% endif %}
+              {% if cfg.website %}<span>🌐 {{ cfg.website }}</span>{% endif %}
+            </div>
+          {% endif %}
         </div>
       </div>
       <div class="meta-box">
@@ -273,6 +278,27 @@
         </div>
       {% else %}
         {% if error %}<div class="err-banner">{{ error }}</div>{% endif %}
+
+        {% if cfg.flyer_url %}
+          <div class="no-print" style="margin-bottom:22px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:14px;padding:16px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
+            <a href="{{ cfg.flyer_url }}" target="_blank" rel="noopener noreferrer" style="flex:0 0 auto;display:block;margin:0 auto;">
+              <img src="{{ cfg.flyer_url }}" alt="Flyer {{ form.title }}" style="max-height:360px;max-width:100%;width:auto;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,0.14);display:block;" />
+            </a>
+            <div style="flex:1;min-width:220px;">
+              <div style="font-size:12px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;">📣 Flyer Officiel de la Rentrée</div>
+              <h3 style="font-size:17px;color:var(--deep);margin-bottom:8px;">{{ form.title }}</h3>
+              <p style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:12px;">
+                {{ form.subtitle }}
+              </p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a href="{{ cfg.flyer_url }}" download class="tbtn tbtn-primary" style="text-decoration:none;display:inline-flex;align-items:center;">⬇️ Télécharger le flyer</a>
+                {% if cfg.whatsapp_number %}
+                  <a href="https://wa.me/{{ cfg.whatsapp_number | replace('+', '') | replace(' ', '') }}" target="_blank" rel="noopener noreferrer" class="tbtn tbtn-wa" style="text-decoration:none;display:inline-flex;align-items:center;">💬 {{ cfg.whatsapp_number }}</a>
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        {% endif %}
 
         <form method="POST" id="trainingForm">
           <input type="hidden" name="dossier_num" value="{{ dossier_num }}" />

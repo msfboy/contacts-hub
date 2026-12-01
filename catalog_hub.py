@@ -81,6 +81,19 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
     },
     # --- PÔLE 1 : LANGUES & COMMUNICATION INTERNATIONALE ---
     {
+        "slug": "pole1-formation-anglais-pratique-dec2026",
+        "category": "pole_1",
+        "pole_label": "Pôle 1 · Langues & Communication Internationale",
+        "title": "Formation Anglais Pratique — Rentrée 12 Déc. 2026",
+        "subtitle": "MSF'S English Learning Academy · Sessions Matin, Midi & Soir · Inscription 5 000 FCFA",
+        "description": "Une méthode communicative pour tous les niveaux pour améliorer votre anglais au quotidien, développer votre aisance à l'oral et à l'écrit. Lieu : Carrefour Adroukpapé, Avedji Limosine (Lomé).",
+        "item_format": "service",
+        "price": 30000,
+        "delivery_url": "/f/msf-rentree-dec-2026",
+        "image_url": "/static/flyers/formation-anglais-pratique-dec2026.jpg",
+        "featured": 1,
+    },
+    {
         "slug": "pole1-anglais-allemand-pro",
         "category": "pole_1",
         "pole_label": "Pôle 1 · Langues & Communication Internationale",
@@ -311,21 +324,22 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
             "SELECT COUNT(*) FROM catalog_items WHERE COALESCE(workspace_id, 1) = ?",
             (ws_id,),
         ).fetchone()[0]
-    if existing and int(existing) > 0:
-        _CATALOG_SEEDED_WS.add(cache_key)
-        return
     ws = db.get_workspace(ws_id)
     currency = ws.get("currency") or "FCFA"
     now = _now()
+    promo_slug = "pole1-formation-anglais-pratique-dec2026"
+    items_to_ensure = DEFAULT_CATALOG_ITEMS if not (existing and int(existing) > 0) else [
+        it for it in DEFAULT_CATALOG_ITEMS if it["slug"] == promo_slug
+    ]
     with db.get_conn() as conn:
-        for item in DEFAULT_CATALOG_ITEMS:
+        for item in items_to_ensure:
             slug = item["slug"] if ws_id == 1 else f"{item['slug']}-ws{ws_id}"
             conn.execute(
                 """
                 INSERT OR IGNORE INTO catalog_items (
                     slug, workspace_id, category, pole_label, title, subtitle, description,
-                    item_format, price, currency, delivery_url, stock, is_active, featured, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, 1, ?, ?)
+                    item_format, price, currency, delivery_url, image_url, stock, is_active, featured, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
                 """,
                 (
                     slug,
@@ -338,6 +352,8 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
                     item["item_format"],
                     float(item["price"]),
                     currency,
+                    item.get("delivery_url", ""),
+                    item.get("image_url", ""),
                     int(item.get("stock", -1)),
                     int(item.get("featured", 0)),
                     now,
