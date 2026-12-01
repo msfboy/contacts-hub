@@ -2749,7 +2749,17 @@ def api_wa_logout():
 
 @app.route("/api/wa/sync", methods=["POST"])
 def api_wa_sync():
-    res = wa_client.bridge_post("/sync")
+    res = wa_client.bridge_post("/sync", timeout=30.0)
+    if res.get("ok") and not res.get("webhookOk"):
+        p_contacts = res.pop("payload_contacts", None) or []
+        p_messages = res.pop("payload_messages", None) or []
+        if p_contacts or p_messages:
+            direct = wa_client.process_webhook_event(
+                {"event": "history_sync", "contacts": p_contacts, "messages": p_messages}
+            )
+            res["direct_ingested"] = direct
+    res.pop("payload_contacts", None)
+    res.pop("payload_messages", None)
     return jsonify(res)
 
 

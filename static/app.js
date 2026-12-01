@@ -3380,7 +3380,8 @@ $("waSyncBtn")?.addEventListener("click", async () => {
   try {
     const res = await api("/api/wa/sync", { method: "POST" });
     toast(`Synchronisé : ${res.contacts || 0} contact(s), ${res.messages || 0} message(s)`, "success");
-    loadWaConversations();
+    await loadWaConversations();
+    if (waActiveChat) await loadWaMessages(waActiveChat);
     refreshWaStatus(true);
   } catch (e) {
     toast(e.message, "error");

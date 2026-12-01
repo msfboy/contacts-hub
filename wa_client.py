@@ -72,7 +72,8 @@ def ensure_bridge_running() -> Dict[str, Any]:
 
     env = os.environ.copy()
     env["WA_BRIDGE_SECRET"] = db.get_wa_bridge_secret()
-    flask_port = os.environ.get("PORT", "5050")
+    default_port = "8080" if os.environ.get("CONTACTSHUB_SAAS_MODE") == "1" else "5050"
+    flask_port = os.environ.get("PORT") or default_port
     env.setdefault("CONTACTSHUB_WEBHOOK", f"http://127.0.0.1:{flask_port}/api/wa-bridge/webhook")
     if os.environ.get("CONTACTSHUB_DATA_DIR"):
         env.setdefault("WA_BRIDGE_AUTH_DIR", os.path.join(db.DATA_DIR, "wa_auth_info"))

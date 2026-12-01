@@ -8,6 +8,7 @@ import QRCode from "qrcode";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  extractMessageContent,
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
   useMultiFileAuthState,
@@ -57,7 +58,17 @@ let sessionResetRetried = false;
 const contactsMap = new Map(); // jid -> { jid, phone, name, notify }
 const messagesMap = new Map(); // jid -> Array<{ id, jid, phone, fromMe, body, timestamp, pushName, type }>
 const lidToPnMap = new Map();  // lidJid (@lid) -> phoneJid (@s.whatsapp.net)
+const pendingLidMessages = new Map(); // lidJid (@lid) -> Array<{ id, lidJid, fromMe, body, timestamp, pushName }>
 const LID_MAP_FILE = path.join(AUTH_DIR, "lid_map.json");
+const syncStats = {
+  receivedUpsert: 0,
+  storedCount: 0,
+  droppedNoPhone: 0,
+  droppedNoBody: 0,
+  webhookOkCount: 0,
+  webhookFailCount: 0,
+  lastWebhookError: null,
+};
 
 function loadLidMap() {
   try {
@@ -82,12 +93,27 @@ function scheduleSaveLidMap() {
   }, 1500);
 }
 
+function enqueuePendingLidMessage(lid, entry) {
+  if (!lid || !entry) return;
+  if (!pendingLidMessages.has(lid) && pendingLidMessages.size >= 200) {
+    const oldestKey = pendingLidMessages.keys().next().value;
+    if (oldestKey) pendingLidMessages.delete(oldestKey);
+  }
+  const list = pendingLidMessages.get(lid) || [];
+  if (!list.some((x) => x.id === entry.id)) {
+    list.push(entry);
+    if (list.length > 50) list.splice(0, list.length - 50);
+    pendingLidMessages.set(lid, list);
+  }
+}
+
 function registerLidMapping(lidRaw, pnRaw) {
   if (!lidRaw || !pnRaw) return;
   const lid = jidNormalizedUser(String(lidRaw));
   const pn = String(pnRaw).includes("@") ? jidNormalizedUser(String(pnRaw)) : phoneToJid(pnRaw);
   if (lid.endsWith("@lid") && pn.endsWith("@s.whatsapp.net")) {
-    if (lidToPnMap.get(lid) !== pn) {
+    const changed = lidToPnMap.get(lid) !== pn;
+    if (changed) {
       lidToPnMap.set(lid, pn);
       scheduleSaveLidMap();
       // Migrate any previously stored @lid messages/contact under the real phone JID
@@ -116,7 +142,41 @@ function registerLidMapping(lidRaw, pnRaw) {
         contactsMap.delete(lid);
       }
     }
+    if (pendingLidMessages.has(lid)) {
+      const pending = pendingLidMessages.get(lid) || [];
+      pendingLidMessages.delete(lid);
+      const realPhone = jidToPhone(pn);
+      if (realPhone && pending.length) {
+        const migrated = [];
+        for (const pMsg of pending) {
+          const norm = {
+            id: pMsg.id,
+            jid: pn,
+            phone: realPhone,
+            fromMe: Boolean(pMsg.fromMe),
+            body: pMsg.body,
+            timestamp: pMsg.timestamp,
+            pushName: pMsg.pushName || "",
+          };
+          storeMessage(norm);
+          migrated.push(norm);
+        }
+        if (migrated.length) {
+          notifyFlask({ event: "messages", messages: migrated });
+        }
+      }
+    }
   }
+}
+
+function harvestChatLid(ch) {
+  if (!ch) return;
+  const cid = String(ch.id || "");
+  const lid = String(ch.lidJid || "");
+  const pn = String(ch.pnJid || "");
+  if (lid && cid.endsWith("@s.whatsapp.net")) registerLidMapping(lid, cid);
+  if (cid.endsWith("@lid") && pn) registerLidMapping(cid, pn);
+  if (lid && pn) registerLidMapping(lid, pn);
 }
 
 function resolveJid(rawJid, altJid = "") {
@@ -158,7 +218,14 @@ function phoneToJid(phone) {
 }
 
 function extractMessageText(msg) {
-  const m = msg?.message;
+  let m = msg?.message;
+  if (!m) return "";
+  if (m.deviceSentMessage?.message) {
+    m = m.deviceSentMessage.message;
+  }
+  try {
+    m = extractMessageContent(m) || m;
+  } catch {}
   if (!m) return "";
   if (m.conversation) return m.conversation;
   if (m.extendedTextMessage?.text) return m.extendedTextMessage.text;
@@ -171,29 +238,59 @@ function extractMessageText(msg) {
   if (m.contactMessage) return `👤 ${m.contactMessage.displayName || "[Contact]"}`;
   if (m.buttonsResponseMessage?.selectedDisplayText) return m.buttonsResponseMessage.selectedDisplayText;
   if (m.listResponseMessage?.title) return m.listResponseMessage.title;
+  if (m.pollCreationMessage?.name) return `📊 ${m.pollCreationMessage.name}`;
+  if (m.reactionMessage?.text) return m.reactionMessage.text;
   return "";
 }
 
-function normalizeMessage(msg) {
+function normalizeMessage(msg, { allowPendingLid = false } = {}) {
   if (msg?.key?.participant && msg?.key?.participantPn) {
     registerLidMapping(msg.key.participant, msg.key.participantPn);
+  }
+  if (msg?.key?.participantLid && msg?.key?.participantPn) {
+    registerLidMapping(msg.key.participantLid, msg.key.participantPn);
+  }
+  if (msg?.key?.senderLid && msg?.key?.senderPn) {
+    registerLidMapping(msg.key.senderLid, msg.key.senderPn);
   }
   const rawJid = msg?.key?.remoteJid;
   if (!rawJid || rawJid === "status@broadcast" || rawJid.endsWith("@g.us") || rawJid.endsWith("@newsletter")) {
     return null;
   }
-  const altJid = msg?.key?.remoteJidAlt || msg?.key?.senderPn || "";
+  const body = extractMessageText(msg);
+  if (!body) {
+    syncStats.droppedNoBody += 1;
+    return null;
+  }
+  let tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? 0);
+  if (tsRaw > 1e12) tsRaw = Math.floor(tsRaw / 1000);
+  if (!Number.isFinite(tsRaw) || tsRaw <= 0) tsRaw = Math.floor(Date.now() / 1000);
+  const fromMe = Boolean(msg.key.fromMe);
+  const altJid = fromMe
+    ? (msg?.key?.remoteJidAlt || msg?.message?.deviceSentMessage?.destinationJid || "")
+    : (msg?.key?.remoteJidAlt || msg?.key?.senderPn || "");
   const jid = resolveJid(rawJid, altJid);
   const phone = jidToPhone(jid);
-  if (!phone) return null;
-  const body = extractMessageText(msg);
-  if (!body) return null;
-  const tsRaw = Number(msg.messageTimestamp?.low ?? msg.messageTimestamp ?? Math.floor(Date.now() / 1000));
+  const msgId = msg.key.id || `${jid}_${tsRaw}_${Math.random().toString(36).slice(2, 7)}`;
+  if (!phone) {
+    syncStats.droppedNoPhone += 1;
+    if (allowPendingLid && jid.endsWith("@lid")) {
+      enqueuePendingLidMessage(jid, {
+        id: msgId,
+        lidJid: jid,
+        fromMe,
+        body,
+        timestamp: tsRaw,
+        pushName: msg.pushName || "",
+      });
+    }
+    return null;
+  }
   return {
-    id: msg.key.id || `${jid}_${tsRaw}_${Math.random().toString(36).slice(2, 7)}`,
+    id: msgId,
     jid,
     phone,
-    fromMe: Boolean(msg.key.fromMe),
+    fromMe,
     body,
     timestamp: tsRaw,
     pushName: msg.pushName || "",
@@ -232,6 +329,7 @@ function storeMessage(norm) {
   if (!norm) return;
   const arr = messagesMap.get(norm.jid) || [];
   if (!arr.some((x) => x.id === norm.id)) {
+    syncStats.storedCount += 1;
     arr.push(norm);
     arr.sort((a, b) => a.timestamp - b.timestamp);
     if (arr.length > 200) arr.splice(0, arr.length - 200);
@@ -259,14 +357,61 @@ async function notifyFlask(payload) {
     if (BRIDGE_SECRET) {
       headers["X-WA-Bridge-Secret"] = BRIDGE_SECRET;
     }
-    await fetch(FLASK_WEBHOOK, {
+    const res = await fetch(FLASK_WEBHOOK, {
       method: "POST",
       headers,
       body: JSON.stringify(payload),
     });
-  } catch {
-    // Flask may be restarting; ignore silently
+    if (!res.ok) {
+      const errTxt = (await res.text().catch(() => "")).slice(0, 180);
+      syncStats.webhookFailCount += 1;
+      syncStats.lastWebhookError = `HTTP ${res.status}: ${errTxt || res.statusText}`;
+      console.error("[WA-Bridge] Webhook rejected:", syncStats.lastWebhookError);
+      return false;
+    }
+    syncStats.webhookOkCount += 1;
+    syncStats.lastWebhookError = null;
+    return true;
+  } catch (err) {
+    syncStats.webhookFailCount += 1;
+    syncStats.lastWebhookError = String(err?.message || err);
+    console.error("[WA-Bridge] Webhook failed:", syncStats.lastWebhookError);
+    return false;
   }
+}
+
+async function harvestGroupLids() {
+  if (connectionState !== "connected" || !sock) return;
+  try {
+    const groupsObj = await sock.groupFetchAllParticipating();
+    for (const g of Object.values(groupsObj || {})) {
+      for (const p of g?.participants || []) {
+        const rawId = String(p?.id || "");
+        const altPn = String(p?.jid || p?.phoneNumber || p?.pn || "");
+        if (p?.lid && altPn) registerLidMapping(p.lid, altPn);
+        if (p?.lid && rawId.endsWith("@s.whatsapp.net")) registerLidMapping(p.lid, rawId);
+        if (rawId.endsWith("@lid") && altPn) registerLidMapping(rawId, altPn);
+      }
+    }
+  } catch {}
+}
+
+async function pushHistoryInChunks(contactsList, messagesList) {
+  const sortedMsgs = [...(messagesList || [])].sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+  const newestMsgs = sortedMsgs.slice(-1500);
+  const topContacts = (contactsList || []).slice(0, 1500);
+  let allOk = true;
+  if (topContacts.length) {
+    const ok = await notifyFlask({ event: "history_sync", contacts: topContacts, messages: [] });
+    if (!ok) allOk = false;
+  }
+  const chunkSize = 400;
+  for (let i = 0; i < newestMsgs.length; i += chunkSize) {
+    const chunk = newestMsgs.slice(i, i + chunkSize);
+    const ok = await notifyFlask({ event: "history_sync", contacts: [], messages: chunk });
+    if (!ok) allOk = false;
+  }
+  return { allOk, newestMsgs, topContacts };
 }
 
 function compareWaVersions(a, b) {
@@ -370,7 +515,11 @@ async function startSocket() {
           name: user.name || "",
           phone: jidToPhone(user.id || ""),
         };
+        if (user.lid && user.id) {
+          registerLidMapping(user.lid, user.id);
+        }
         notifyFlask({ event: "connected", me: meInfo });
+        setTimeout(() => { harvestGroupLids(); }, 3000);
       }
       if (connection === "close") {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
@@ -415,7 +564,10 @@ async function startSocket() {
       }
     });
 
-    sock.ev.on("messaging-history.set", ({ contacts = [], messages = [] }) => {
+    sock.ev.on("messaging-history.set", ({ chats = [], contacts = [], messages = [] }) => {
+      for (const ch of chats) {
+        harvestChatLid(ch);
+      }
       const syncedContacts = [];
       for (const c of contacts) {
         const sc = storeContact(c);
@@ -423,19 +575,23 @@ async function startSocket() {
       }
       const syncedMessages = [];
       for (const m of messages) {
-        const nm = normalizeMessage(m);
+        const nm = normalizeMessage(m, { allowPendingLid: true });
         if (nm) {
           storeMessage(nm);
           syncedMessages.push(nm);
         }
       }
       if (syncedContacts.length || syncedMessages.length) {
-        notifyFlask({
-          event: "history_sync",
-          contacts: syncedContacts.slice(0, 1000),
-          messages: syncedMessages.slice(-500),
-        });
+        pushHistoryInChunks(syncedContacts, syncedMessages);
       }
+    });
+
+    sock.ev.on("chats.upsert", (chats) => {
+      for (const ch of chats || []) harvestChatLid(ch);
+    });
+
+    sock.ev.on("chats.update", (updates) => {
+      for (const ch of updates || []) harvestChatLid(ch);
     });
 
     sock.ev.on("contacts.upsert", (contacts) => {
@@ -461,9 +617,10 @@ async function startSocket() {
     });
 
     sock.ev.on("messages.upsert", ({ messages = [] }) => {
+      syncStats.receivedUpsert += messages.length;
       const incoming = [];
       for (const m of messages) {
-        const nm = normalizeMessage(m);
+        const nm = normalizeMessage(m, { allowPendingLid: true });
         if (nm) {
           storeMessage(nm);
           incoming.push(nm);
@@ -494,6 +651,11 @@ app.get("/status", (req, res) => {
       contacts: contactsMap.size,
       chats: messagesMap.size,
       messages: msgCount,
+    },
+    syncStats: {
+      ...syncStats,
+      pendingLidChats: pendingLidMessages.size,
+      lidMapSize: lidToPnMap.size,
     },
     lastError,
   });
@@ -719,12 +881,16 @@ app.post("/sync", async (req, res) => {
   for (const arr of messagesMap.values()) {
     allMessages.push(...arr);
   }
-  await notifyFlask({
-    event: "history_sync",
-    contacts: allContacts,
-    messages: allMessages.slice(-1000),
+  const { allOk, newestMsgs, topContacts } = await pushHistoryInChunks(allContacts, allMessages);
+  res.json({
+    ok: true,
+    webhookOk: allOk,
+    webhookError: allOk ? null : syncStats.lastWebhookError,
+    contacts: allContacts.length,
+    messages: newestMsgs.length,
+    payload_contacts: allOk ? undefined : topContacts,
+    payload_messages: allOk ? undefined : newestMsgs,
   });
-  res.json({ ok: true, contacts: allContacts.length, messages: allMessages.length });
 });
 
 app.listen(PORT, "127.0.0.1", () => {
