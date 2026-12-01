@@ -6,6 +6,7 @@ contacts.db-shm
 .contactshub_secrets.json
 imports_cache/
 backups/
+exports/
 
 # Python cache & environments
 __pycache__/

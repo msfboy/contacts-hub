@@ -15,6 +15,7 @@ contacts.db-shm
 .contactshub_secrets.json
 backups/
 imports_cache/
+exports/
 
 # Runtime Windows portable & session WhatsApp locale
 wa-bridge/node/

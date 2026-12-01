@@ -2283,7 +2283,8 @@ async function loadTemplates() {
     '<option value="">— Choisir un modèle —</option>' +
     state.templates.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
   if (state.templates.length && !$("tplId").value) {
-    selectTemplate(state.templates[0].id);
+    const def = getDefaultGenericTemplate(state.templates) || state.templates[0];
+    selectTemplate(def.id);
   }
 }
 
@@ -2867,6 +2868,7 @@ async function openProfileModal(cid) {
           email: c.email,
           name: c.full_name || "",
           contactId: c.id,
+          contact: c,
         });
       });
     }
@@ -2966,6 +2968,78 @@ $("refreshHistoryBtn").addEventListener("click", loadHistory);
 // ---------------- PACK CONVERSION: WHATSAPP, TRACKED LINKS & LEAD FORMS ----------------
 
 let waTemplatesCache = [];
+
+function isPersonalizedTemplateName(name) {
+  return /^\[Enqu[êe]te\]\s*\d+\s*[-–—]/i.test(String(name || "").trim());
+}
+
+function normalizeTemplateTokens(str) {
+  return String(str || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 2);
+}
+
+function findPersonalizedTemplate(templates, contact) {
+  if (!Array.isArray(templates) || !contact || contact.status === "unsubscribed") {
+    return null;
+  }
+  if (typeof contact.tags === "string" && !/\benqu[êe]t?te\b/i.test(contact.tags)) {
+    return null;
+  }
+  const contactNameTokens = new Set();
+  [contact.full_name, contact.first_name, contact.last_name, contact.display_name].forEach((val) => {
+    normalizeTemplateTokens(val).forEach((tok) => contactNameTokens.add(tok));
+  });
+  if (!contactNameTokens.size) return null;
+
+  const contactAllTokens = new Set(contactNameTokens);
+  normalizeTemplateTokens(contact.company).forEach((tok) => contactAllTokens.add(tok));
+
+  let best = null;
+  let bestScore = 0;
+
+  for (const t of templates) {
+    if (!isPersonalizedTemplateName(t.name)) continue;
+    const rawLabel = t.name.replace(/^\[Enqu[êe]te\]\s*\d+\s*[-–—]\s*/i, "").trim();
+    const primaryLabel = rawLabel.replace(/\([^)]*\)/g, " ").trim();
+    const parenMatch = rawLabel.match(/\(([^)]+)\)/);
+    const parenTokens = parenMatch ? normalizeTemplateTokens(parenMatch[1]) : [];
+    const primaryTokens = normalizeTemplateTokens(primaryLabel);
+    if (!primaryTokens.length) continue;
+
+    let matched = false;
+    let parenMatched = false;
+    if (primaryTokens.length === 1) {
+      parenMatched = parenTokens.length > 0 && parenTokens.every((tok) => contactAllTokens.has(tok));
+      matched =
+        contactNameTokens.has(primaryTokens[0]) &&
+        (contactNameTokens.size === 1 || parenMatched);
+    } else {
+      matched = primaryTokens.every((tok) => contactNameTokens.has(tok));
+      if (matched && parenTokens.length > 0) {
+        parenMatched = parenTokens.every((tok) => contactAllTokens.has(tok));
+      }
+    }
+
+    if (matched) {
+      const score = primaryTokens.length + (parenMatched ? 1 : 0);
+      if (score > bestScore) {
+        best = t;
+        bestScore = score;
+      }
+    }
+  }
+  return best;
+}
+
+function getDefaultGenericTemplate(templates) {
+  return (templates || []).find((t) => !isPersonalizedTemplateName(t.name)) || null;
+}
 
 function renderWaMessage(tpl, contact) {
   const first = contact.first_name || (contact.full_name || "").split(" ")[0] || "";
@@ -3178,6 +3252,7 @@ async function loadWaMessages(chat, silent = false) {
 }
 
 function openInternalWaChat(chat, prefillText = "") {
+  const prevJid = waActiveChat?.jid || "";
   const digits = cleanWaPhone(chat.phone || "");
   waActiveChat = {
     jid: chat.jid || (digits ? `${digits}@s.whatsapp.net` : ""),
@@ -3237,6 +3312,8 @@ function openInternalWaChat(chat, prefillText = "") {
 
   if (prefillText) {
     $("waComposerInput").value = prefillText;
+  } else if (prevJid && prevJid !== waActiveChat.jid) {
+    $("waComposerInput").value = "";
   }
   loadWaConversations(true);
   loadWaMessages(waActiveChat);
@@ -3252,7 +3329,21 @@ async function openWhatsAppForContact(contact, customTpl = null) {
   convTab.querySelectorAll(".subtab").forEach((b) => b.classList.toggle("active", b.dataset.subtab === "conv-wa"));
   convTab.querySelectorAll(".subtab-panel").forEach((p) => p.classList.toggle("active", p.id === "subtab-conv-wa"));
   await loadWaTemplates();
-  const tpl = customTpl ?? ($("waTplBody")?.value || "Bonjour {prenom} 👋");
+  let tpl = customTpl;
+  if (tpl == null) {
+    const matched = findPersonalizedTemplate(waTemplatesCache, contact);
+    if (matched) {
+      tpl = matched.body;
+      toast(`Modèle personnalisé chargé : ${matched.name}`, "info");
+    } else {
+      const selectedTpl = waTemplatesCache.find((x) => String(x.id) === String($("waTemplateSelect")?.value || ""));
+      if (!selectedTpl || isPersonalizedTemplateName(selectedTpl.name) || !$("waTplBody")?.value) {
+        tpl = getDefaultGenericTemplate(waTemplatesCache)?.body || "Bonjour {prenom} 👋";
+      } else {
+        tpl = $("waTplBody").value;
+      }
+    }
+  }
   const msg = renderWaMessage(tpl, contact);
   openInternalWaChat(
     {
@@ -3517,6 +3608,7 @@ $("waImportContactsBtn")?.addEventListener("click", async () => {
 
 async function loadWaTemplates() {
   try {
+    const prevId = $("waTemplateSelect")?.value || "";
     const data = await api("/api/whatsapp/templates");
     waTemplatesCache = data.items || [];
     $("waTemplateSelect").innerHTML = waTemplatesCache
@@ -3529,8 +3621,13 @@ async function loadWaTemplates() {
         waTemplatesCache.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
     }
     if (waTemplatesCache.length) {
-      $("waTplName").value = waTemplatesCache[0].name;
-      $("waTplBody").value = waTemplatesCache[0].body;
+      const prevGeneric = waTemplatesCache.find(
+        (x) => String(x.id) === String(prevId) && !isPersonalizedTemplateName(x.name)
+      );
+      const chosen = prevGeneric || getDefaultGenericTemplate(waTemplatesCache) || waTemplatesCache[0];
+      $("waTemplateSelect").value = String(chosen.id);
+      $("waTplName").value = chosen.name;
+      $("waTplBody").value = chosen.body;
     }
   } catch {}
 }
@@ -6402,13 +6499,25 @@ const DIRECT_EMAIL_TEMPLATES = {
   },
 };
 
-async function openDirectEmailModal({ email = "", name = "", contactId = "" } = {}) {
+async function openDirectEmailModal({ email = "", name = "", contactId = "", contact = null } = {}) {
   const modal = $("directEmailModal");
   if (!modal) return;
   if ($("deToEmail")) $("deToEmail").value = email || "";
   if ($("deContactId")) $("deContactId").value = contactId || "";
   if ($("deTemplateSelect")) $("deTemplateSelect").value = "";
-  if ($("deSubject") && !$("deSubject").value) {
+  if ($("deSubject")) $("deSubject").value = "";
+  if ($("deBody")) $("deBody").value = "";
+  if (!state.templates.length) {
+    try {
+      await loadTemplates();
+    } catch (_) {}
+  }
+  const matchedEmailTpl = findPersonalizedTemplate(state.templates, contact || (name ? { full_name: name } : null));
+  if (matchedEmailTpl) {
+    if ($("deSubject")) $("deSubject").value = matchedEmailTpl.subject || "";
+    if ($("deBody")) $("deBody").value = matchedEmailTpl.body || "";
+    toast(`Modèle email personnalisé chargé : ${matchedEmailTpl.name}`, "info");
+  } else if ($("deSubject")) {
     $("deSubject").value = name ? `Bonjour ${name.split(" ")[0]} — MSF GROUP` : "";
   }
   modal.classList.remove("hidden");
