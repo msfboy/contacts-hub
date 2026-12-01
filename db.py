@@ -7,6 +7,7 @@ import re
 import secrets
 import shutil
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any, Dict, Iterator, List, Optional, Tuple
@@ -226,19 +227,41 @@ def resolve_rep_username(raw_rep: str, workspace_id: int = 1) -> str:
 
 def create_hot_backup(dest_path: str) -> str:
     """Create a transactionally consistent SQLite hot backup (safe under WAL mode)."""
-    os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
+    dest_abs = os.path.abspath(dest_path)
+    os.makedirs(os.path.dirname(dest_abs), exist_ok=True)
     with get_conn() as src:
-        dst = sqlite3.connect(dest_path)
+        dst = sqlite3.connect(dest_abs)
         try:
             src.backup(dst)
         finally:
             dst.close()
+    backups_dir = os.path.abspath(os.path.join(DATA_DIR, "backups"))
+    if dest_abs.startswith(backups_dir + os.sep):
+        _prune_old_backups(keep=2)
     return dest_path
 
 
+def _dir_size_and_count(path: str) -> Tuple[int, int]:
+    total = 0
+    count = 0
+    try:
+        for root, _dirs, files in os.walk(path):
+            for name in files:
+                fp = os.path.join(root, name)
+                try:
+                    total += os.path.getsize(fp)
+                    count += 1
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total, count
+
+
 def check_db_write_health() -> Dict[str, Any]:
-    """Probe SQLite write lockability and volume disk usage without mutating rows."""
-    db_writable = False
+    """Probe SQLite write lockability, real filesystem write space, and volume breakdown."""
+    sqlite_ok = False
+    fs_ok = False
     db_error = ""
     conn = None
     try:
@@ -246,7 +269,7 @@ def check_db_write_health() -> Dict[str, Any]:
         conn.execute("PRAGMA busy_timeout = 5000")
         conn.execute("BEGIN IMMEDIATE")
         conn.execute("ROLLBACK")
-        db_writable = True
+        sqlite_ok = True
     except Exception as exc:
         db_error = f"{type(exc).__name__}: {exc}"
     finally:
@@ -256,6 +279,23 @@ def check_db_write_health() -> Dict[str, Any]:
             except sqlite3.Error:
                 pass
 
+    probe_path = os.path.join(DATA_DIR, f".write_probe_{os.getpid()}")
+    try:
+        with open(probe_path, "wb") as pf:
+            pf.write(b"0" * 4096)
+            pf.flush()
+            os.fsync(pf.fileno())
+        fs_ok = True
+    except Exception as exc:
+        err_fs = f"FS {type(exc).__name__}: {exc}"
+        db_error = f"{db_error}; {err_fs}".strip("; ")
+    finally:
+        try:
+            if os.path.exists(probe_path):
+                os.remove(probe_path)
+        except OSError:
+            pass
+
     def _size_mb(path: str) -> float:
         try:
             return round(os.path.getsize(path) / (1024 * 1024), 3) if os.path.exists(path) else 0.0
@@ -263,22 +303,58 @@ def check_db_write_health() -> Dict[str, Any]:
             return 0.0
 
     disk_free_mb = None
+    disk_total_mb = None
+    disk_used_mb = None
     try:
-        disk_free_mb = round(shutil.disk_usage(DATA_DIR).free / (1024 * 1024), 2)
+        du = shutil.disk_usage(DATA_DIR)
+        disk_total_mb = round(du.total / (1024 * 1024), 2)
+        disk_used_mb = round(du.used / (1024 * 1024), 2)
+        disk_free_mb = round(du.free / (1024 * 1024), 2)
     except OSError:
-        disk_free_mb = None
+        pass
+
+    safe_names = {
+        "backups", "imports_cache", "uploads", "ebooks", "wa_auth_info",
+        "contacts.db", "contacts.db-wal", "contacts.db-shm", "bridge.log",
+    }
+    breakdown: List[Dict[str, Any]] = []
+    try:
+        for entry in os.listdir(DATA_DIR):
+            if entry.startswith(".write_probe_"):
+                continue
+            ep = os.path.join(DATA_DIR, entry)
+            if os.path.isdir(ep):
+                sz, cnt = _dir_size_and_count(ep)
+                label = entry if entry in safe_names else f"dir:{len(entry)}"
+                breakdown.append({"name": label, "mb": round(sz / (1024 * 1024), 2), "files": cnt})
+            elif os.path.isfile(ep):
+                try:
+                    sz = os.path.getsize(ep)
+                except OSError:
+                    sz = 0
+                label = entry if entry in safe_names else f"file:{os.path.splitext(entry)[1] or 'bin'}"
+                breakdown.append({"name": label, "mb": round(sz / (1024 * 1024), 2), "files": 1})
+        breakdown.sort(key=lambda item: item["mb"], reverse=True)
+        breakdown = breakdown[:10]
+    except OSError:
+        pass
 
     return {
-        "db_writable": db_writable,
+        "db_writable": bool(sqlite_ok and fs_ok),
+        "sqlite_lock_ok": sqlite_ok,
+        "fs_writable": fs_ok,
         "db_error": db_error,
         "db_size_mb": _size_mb(DB_PATH),
         "wal_size_mb": _size_mb(DB_PATH + "-wal"),
+        "disk_total_mb": disk_total_mb,
+        "disk_used_mb": disk_used_mb,
         "disk_free_mb": disk_free_mb,
         "data_dir": DATA_DIR,
+        "data_breakdown": breakdown,
     }
 
 
-def _prune_old_backups(keep: int = 5) -> None:
+def _prune_old_backups(keep: int = 2) -> None:
     backups_dir = os.path.join(DATA_DIR, "backups")
     if not os.path.isdir(backups_dir):
         return
@@ -298,7 +374,45 @@ def _prune_old_backups(keep: int = 5) -> None:
         pass
 
 
+def _cleanup_data_dir() -> None:
+    """Reclaim non-essential volume space (old backups, expired import caches, huge logs)."""
+    low_space = False
+    try:
+        low_space = shutil.disk_usage(DATA_DIR).free < 50 * 1024 * 1024
+    except OSError:
+        pass
+    _prune_old_backups(keep=1 if low_space else 2)
+
+    imports_dir = os.path.join(DATA_DIR, "imports_cache")
+    if os.path.isdir(imports_dir):
+        cutoff = time.time() - (0 if low_space else 86400)
+        try:
+            for name in os.listdir(imports_dir):
+                fp = os.path.join(imports_dir, name)
+                if os.path.isfile(fp):
+                    try:
+                        if os.path.getmtime(fp) <= cutoff:
+                            os.remove(fp)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    log_path = os.path.join(DATA_DIR, "bridge.log")
+    if os.path.isfile(log_path):
+        try:
+            if os.path.getsize(log_path) > 2 * 1024 * 1024:
+                with open(log_path, "rb") as lf:
+                    lf.seek(-256 * 1024, os.SEEK_END)
+                    tail = lf.read()
+                with open(log_path, "wb") as lf:
+                    lf.write(tail)
+        except OSError:
+            pass
+
+
 def init_db() -> None:
+    _cleanup_data_dir()
     for suffix in ("", "-wal", "-shm"):
         p = DB_PATH + suffix
         if os.path.exists(p):
@@ -1290,7 +1404,7 @@ def init_db() -> None:
                     now,
                 ),
             )
-    _prune_old_backups(keep=5)
+    _cleanup_data_dir()
 
 
 def get_workspace(workspace_id: int = 1) -> Dict[str, Any]:

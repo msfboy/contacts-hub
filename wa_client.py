@@ -78,6 +78,15 @@ def ensure_bridge_running() -> Dict[str, Any]:
         env.setdefault("WA_BRIDGE_AUTH_DIR", os.path.join(db.DATA_DIR, "wa_auth_info"))
 
     log_path = os.path.join(db.DATA_DIR if os.environ.get("CONTACTSHUB_DATA_DIR") else BRIDGE_DIR, "bridge.log")
+    try:
+        if os.path.isfile(log_path) and os.path.getsize(log_path) > 5 * 1024 * 1024:
+            with open(log_path, "rb") as lf:
+                lf.seek(-256 * 1024, os.SEEK_END)
+                tail = lf.read()
+            with open(log_path, "wb") as lf:
+                lf.write(tail)
+    except OSError:
+        pass
     with open(log_path, "a", encoding="utf-8") as log_f:
         _bridge_proc = subprocess.Popen(
             [node_exe, server_js],
