@@ -298,8 +298,22 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
 ]
 
 
+_CATALOG_SEEDED_WS: set = set()
+
+
 def ensure_default_catalog(workspace_id: int = 1) -> None:
     ws_id = int(workspace_id or 1)
+    cache_key = (db.DB_PATH, ws_id)
+    if cache_key in _CATALOG_SEEDED_WS:
+        return
+    with db.get_conn() as conn:
+        existing = conn.execute(
+            "SELECT COUNT(*) FROM catalog_items WHERE COALESCE(workspace_id, 1) = ?",
+            (ws_id,),
+        ).fetchone()[0]
+    if existing and int(existing) > 0:
+        _CATALOG_SEEDED_WS.add(cache_key)
+        return
     ws = db.get_workspace(ws_id)
     currency = ws.get("currency") or "FCFA"
     now = _now()
@@ -329,6 +343,7 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
                     now,
                 ),
             )
+    _CATALOG_SEEDED_WS.add(cache_key)
 
 
 def list_items(workspace_id: int = 1, category: str = "", active_only: bool = False) -> List[Dict[str, Any]]:

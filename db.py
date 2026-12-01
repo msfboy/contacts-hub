@@ -5,9 +5,11 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Tuple
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if os.environ.get("CONTACTSHUB_DATA_DIR"):
@@ -173,12 +175,24 @@ def classify_email(email: str) -> str:
     return "pro"
 
 
-def get_conn() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, timeout=15.0)
+@contextmanager
+def get_conn() -> Iterator[sqlite3.Connection]:
+    """Open a configured SQLite connection, commit/rollback atomically, and always close."""
+    conn = sqlite3.connect(DB_PATH, timeout=20.0)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA busy_timeout = 15000")
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
+    try:
+        conn.execute("PRAGMA busy_timeout = 20000")
+        conn.execute("PRAGMA foreign_keys = ON")
+        yield conn
+        conn.commit()
+    except Exception:
+        try:
+            conn.rollback()
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
 
 
 def get_app_setting(key: str, default: str = "") -> str:
@@ -213,20 +227,95 @@ def resolve_rep_username(raw_rep: str, workspace_id: int = 1) -> str:
 def create_hot_backup(dest_path: str) -> str:
     """Create a transactionally consistent SQLite hot backup (safe under WAL mode)."""
     os.makedirs(os.path.dirname(os.path.abspath(dest_path)), exist_ok=True)
-    src = get_conn()
-    dst = sqlite3.connect(dest_path)
-    try:
-        src.backup(dst)
-    finally:
-        dst.close()
-        src.close()
+    with get_conn() as src:
+        dst = sqlite3.connect(dest_path)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
     return dest_path
 
 
+def check_db_write_health() -> Dict[str, Any]:
+    """Probe SQLite write lockability and volume disk usage without mutating rows."""
+    db_writable = False
+    db_error = ""
+    conn = None
+    try:
+        conn = sqlite3.connect(DB_PATH, timeout=5.0)
+        conn.execute("PRAGMA busy_timeout = 5000")
+        conn.execute("BEGIN IMMEDIATE")
+        conn.execute("ROLLBACK")
+        db_writable = True
+    except Exception as exc:
+        db_error = f"{type(exc).__name__}: {exc}"
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except sqlite3.Error:
+                pass
+
+    def _size_mb(path: str) -> float:
+        try:
+            return round(os.path.getsize(path) / (1024 * 1024), 3) if os.path.exists(path) else 0.0
+        except OSError:
+            return 0.0
+
+    disk_free_mb = None
+    try:
+        disk_free_mb = round(shutil.disk_usage(DATA_DIR).free / (1024 * 1024), 2)
+    except OSError:
+        disk_free_mb = None
+
+    return {
+        "db_writable": db_writable,
+        "db_error": db_error,
+        "db_size_mb": _size_mb(DB_PATH),
+        "wal_size_mb": _size_mb(DB_PATH + "-wal"),
+        "disk_free_mb": disk_free_mb,
+        "data_dir": DATA_DIR,
+    }
+
+
+def _prune_old_backups(keep: int = 5) -> None:
+    backups_dir = os.path.join(DATA_DIR, "backups")
+    if not os.path.isdir(backups_dir):
+        return
+    try:
+        files = [
+            os.path.join(backups_dir, name)
+            for name in os.listdir(backups_dir)
+            if os.path.isfile(os.path.join(backups_dir, name))
+        ]
+        files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+        for old_path in files[keep:]:
+            try:
+                os.remove(old_path)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 def init_db() -> None:
+    for suffix in ("", "-wal", "-shm"):
+        p = DB_PATH + suffix
+        if os.path.exists(p):
+            try:
+                os.chmod(p, 0o664)
+            except OSError:
+                pass
     with get_conn() as conn:
-        conn.execute("PRAGMA journal_mode = WAL")
-        conn.execute("PRAGMA synchronous = NORMAL")
+        try:
+            conn.execute("PRAGMA journal_mode = WAL")
+            conn.execute("PRAGMA synchronous = NORMAL")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        except sqlite3.OperationalError:
+            try:
+                conn.execute("PRAGMA journal_mode = DELETE")
+            except sqlite3.Error:
+                pass
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS contacts (
@@ -1201,6 +1290,7 @@ def init_db() -> None:
                     now,
                 ),
             )
+    _prune_old_backups(keep=5)
 
 
 def get_workspace(workspace_id: int = 1) -> Dict[str, Any]:

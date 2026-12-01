@@ -8,12 +8,13 @@ import os
 import re
 import secrets
 import shutil
+import sqlite3
 import string
 import tempfile
 import threading
 import time
 import unicodedata
-from collections import defaultdict
+from collections import defaultdict, deque
 from datetime import datetime, timedelta
 from typing import Any, Dict, List
 
@@ -334,16 +335,47 @@ def _handle_404(_exc):
     return Response("Page introuvable.", status=404)
 
 
+_RECENT_500_ERRORS = deque(maxlen=20)
+_RECENT_500_LOCK = threading.Lock()
+
+
 @app.errorhandler(500)
-def _handle_500(_exc):
+def _handle_500(exc):
+    orig = getattr(exc, "original_exception", None) or exc
+    err_type = type(orig).__name__
+    err_msg = str(orig).replace("\n", " ").strip()[:300]
+    try:
+        app.logger.exception("Unhandled 500 on %s %s: %s", request.method, request.path, orig)
+    except Exception:
+        pass
+    with _RECENT_500_LOCK:
+        _RECENT_500_ERRORS.append(
+            {
+                "ts": datetime.now().isoformat(timespec="seconds"),
+                "method": request.method or "",
+                "path": (request.path or "")[:120],
+                "error_type": err_type,
+                "error": err_msg[:220],
+            }
+        )
     if (request.path or "").startswith("/api/"):
+        lowered = err_msg.lower()
+        if isinstance(orig, sqlite3.Error) or any(k in lowered for k in ("sqlite", "database", "readonly", "locked", "disk")):
+            return jsonify({"error": f"Erreur interne du serveur. (SQLite {err_type}: {err_msg[:140]})"}), 500
         return jsonify({"error": "Erreur interne du serveur."}), 500
     return Response("Erreur interne du serveur.", status=500)
 
 
 @app.route("/healthz", methods=["GET"])
 def healthz():
-    return jsonify({"status": "ok", "mode": "saas" if SAAS_MODE else "local"})
+    payload: Dict[str, Any] = {"status": "ok", "mode": "saas" if SAAS_MODE else "local"}
+    if (request.args.get("diag") or "").strip() == "1":
+        diag = db.check_db_write_health()
+        with _RECENT_500_LOCK:
+            last_500 = list(_RECENT_500_ERRORS)[-5:]
+        payload.update(diag)
+        payload["last_500"] = last_500
+    return jsonify(payload)
 
 
 @app.route("/landing", methods=["GET"])
@@ -721,7 +753,7 @@ def api_list_contacts():
 
 @app.route("/api/contacts", methods=["POST"])
 def api_add_contact():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     email = (data.get("email") or "").strip().lower()
     if not email or "@" not in email:
         return jsonify({"error": "Adresse email invalide."}), 400
@@ -748,7 +780,7 @@ def api_add_contact():
 
 @app.route("/api/contacts/<int:contact_id>", methods=["PUT"])
 def api_update_contact(contact_id: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     email = (data.get("email") or "").strip().lower()
     if not email or "@" not in email:
         return jsonify({"error": "Adresse email invalide."}), 400
@@ -793,7 +825,7 @@ def api_update_contact(contact_id: int):
 
 @app.route("/api/contacts/<int:contact_id>/deal", methods=["PUT"])
 def api_update_contact_deal(contact_id: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     try:
         deal_value = max(0.0, float(data.get("deal_value") or 0))
     except (TypeError, ValueError):
@@ -820,7 +852,7 @@ def api_delete_contact(contact_id: int):
 
 @app.route("/api/contacts/bulk", methods=["POST"])
 def api_bulk_contacts():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     action = data.get("action")
     ids = data.get("ids") or []
     if not ids:
@@ -885,7 +917,7 @@ def api_enrich_web():
 
 @app.route("/api/search/natural", methods=["POST"])
 def api_search_natural():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     prompt = data.get("prompt") or ""
     parsed = enrichment.parse_natural_query(prompt)
     return jsonify(parsed)
@@ -964,7 +996,7 @@ def api_quality_purge():
 
 @app.route("/api/quality/merge", methods=["POST"])
 def api_merge_duplicates():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     primary_id = int(data.get("primary_id"))
     secondary_ids = [int(x) for x in (data.get("secondary_ids") or [])]
     try:
@@ -1221,7 +1253,7 @@ def api_gdrive_files():
 
 @app.route("/api/gdrive/import", methods=["POST"])
 def api_gdrive_import():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     files = data.get("files") or []
     extra_tag = (data.get("tag") or "").strip()
     account = (data.get("account") or "").strip() or None
@@ -1289,7 +1321,7 @@ def api_backup_gdrive():
 
 @app.route("/api/preview/local", methods=["POST"])
 def api_preview_local():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     path = data.get("path") or ""
     if not os.path.isfile(path):
         return jsonify({"error": "Fichier introuvable."}), 404
@@ -1306,7 +1338,7 @@ def api_preview_local():
 
 @app.route("/api/preview/gdrive", methods=["POST"])
 def api_preview_gdrive():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     fid = data.get("id") or ""
     name = data.get("name") or fid
     mime = data.get("mimeType") or ""
@@ -1454,7 +1486,7 @@ def api_local_scan_all():
 
 @app.route("/api/local/import", methods=["POST"])
 def api_local_import():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     paths = data.get("paths") or []
     extra_tag = (data.get("tag") or "").strip()
     if not paths:
@@ -1524,7 +1556,7 @@ def api_list_watchers():
 
 @app.route("/api/watchers", methods=["POST"])
 def api_add_watcher():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     path = os.path.abspath((data.get("path") or "").strip())
     if not os.path.isdir(path):
         return jsonify({"error": f"Dossier introuvable : {path}"}), 400
@@ -1568,7 +1600,7 @@ def api_list_templates():
 
 @app.route("/api/templates", methods=["POST"])
 def api_create_template():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     subject = (data.get("subject") or "").strip()
     body = (data.get("body") or "").strip()
@@ -1586,7 +1618,7 @@ def api_create_template():
 
 @app.route("/api/templates/<int:tid>", methods=["PUT"])
 def api_update_template(tid: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
@@ -1623,7 +1655,7 @@ def api_get_smtp():
 
 @app.route("/api/smtp", methods=["POST"])
 def api_save_smtp():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     host = (data.get("host") or "").strip()
     port = int(data.get("port") or 587)
     username = (data.get("username") or "").strip()
@@ -1653,7 +1685,7 @@ def api_save_smtp():
 
 @app.route("/api/campaigns/send", methods=["POST"])
 def api_send_campaign():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     subject = (data.get("subject") or "").strip()
     body = (data.get("body") or "").strip()
     tag = (data.get("tag") or "").strip()
@@ -1705,7 +1737,7 @@ def _get_webhook_token() -> str:
 
 @app.route("/api/connectors/imap/import", methods=["POST"])
 def api_connector_imap():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     host = (data.get("host") or "").strip()
     port = int(data.get("port") or 993)
     username = (data.get("username") or "").strip()
@@ -1900,7 +1932,7 @@ def public_unsubscribe(tracking_id: str):
 
 @app.route("/api/emailing/deliverability", methods=["POST"])
 def api_deliverability():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     try:
         res = campaigns.check_deliverability(data.get("domain") or "")
         return jsonify(res)
@@ -1922,7 +1954,7 @@ def api_list_smtp_accounts():
 
 @app.route("/api/smtp-accounts", methods=["POST"])
 def api_add_smtp_account():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     label = (data.get("label") or data.get("username") or "").strip()
     host = (data.get("host") or "").strip()
     port = int(data.get("port") or 587)
@@ -1985,7 +2017,7 @@ def api_list_sequences():
 
 @app.route("/api/sequences", methods=["POST"])
 def api_create_sequence():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     steps = data.get("steps") or []
     delay_min = max(5, int(data.get("delay_min_sec") or 20))
@@ -2043,7 +2075,7 @@ def api_delete_sequence(sid: int):
 
 @app.route("/api/sequences/<int:sid>/enroll", methods=["POST"])
 def api_enroll_sequence(sid: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     tag = (data.get("tag") or "").strip()
     status = (data.get("status") or "").strip()
     email_type = (data.get("email_type") or "").strip()
@@ -2161,7 +2193,7 @@ def api_crm_pipeline():
 
 @app.route("/api/crm/pipeline/move", methods=["POST"])
 def api_crm_pipeline_move():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
     new_status = (data.get("status") or "").strip().lower()
     if new_status not in db.VALID_STATUSES:
@@ -2222,7 +2254,7 @@ def api_contact_profile(cid: int):
 
 @app.route("/api/contacts/<int:cid>/activities", methods=["POST"])
 def api_add_activity(cid: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     kind = (data.get("kind") or "note").strip().lower()
     content = (data.get("content") or "").strip()
     if not content:
@@ -2260,7 +2292,7 @@ def api_list_tasks():
 
 @app.route("/api/crm/tasks", methods=["POST"])
 def api_create_task():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
     title = (data.get("title") or "").strip()
     due_date = (data.get("due_date") or datetime.now().strftime("%Y-%m-%d")).strip()
@@ -2325,7 +2357,7 @@ def api_list_segments():
 
 @app.route("/api/crm/segments", methods=["POST"])
 def api_create_segment():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     filters = data.get("filters") or {}
     if not name:
@@ -2360,7 +2392,7 @@ def api_list_workspaces():
 
 @app.route("/api/workspaces", methods=["POST"])
 def api_create_workspace():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     if not name:
         return jsonify({"error": "Nom de l'espace client requis."}), 400
@@ -2378,7 +2410,7 @@ def api_create_workspace():
 
 @app.route("/api/workspaces/switch", methods=["POST"])
 def api_switch_workspace():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     try:
         ws_id = int(data.get("workspace_id") or 1)
     except (TypeError, ValueError):
@@ -2391,7 +2423,7 @@ def api_switch_workspace():
 
 @app.route("/api/workspaces/current", methods=["PUT"])
 def api_update_current_workspace():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     ws_id = _current_workspace_id()
     ws = db.update_workspace(ws_id, data)
     _log_audit("workspace_update", f"Marque blanche / config mise à jour pour {ws['name']}")
@@ -2435,7 +2467,7 @@ def api_admin_status():
 
 @app.route("/api/admin/users", methods=["POST"])
 def api_admin_add_user():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     username = (data.get("username") or "").strip().lower()
     display_name = (data.get("display_name") or username).strip()
     role = (data.get("role") or "commercial").strip().lower()
@@ -2467,7 +2499,7 @@ def api_admin_del_user(uid: int):
 
 @app.route("/api/admin/auth-toggle", methods=["POST"])
 def api_admin_auth_toggle():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     enable = bool(data.get("enabled"))
     if enable:
         with db.get_conn() as conn:
@@ -2563,7 +2595,7 @@ def api_wa_templates():
 
 @app.route("/api/whatsapp/templates", methods=["POST"])
 def api_wa_create_template():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     body = (data.get("body") or "").strip()
     if not name or not body:
@@ -2586,7 +2618,7 @@ def api_wa_delete_template(tid: int):
 
 @app.route("/api/whatsapp/log", methods=["POST"])
 def api_wa_log():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
     preview = (data.get("message") or "Message WhatsApp envoyé").strip()[:220]
     now = datetime.now().isoformat(timespec="seconds")
@@ -2736,7 +2768,7 @@ def api_wa_messages():
 
 @app.route("/api/wa/send", methods=["POST"])
 def api_wa_send():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     text = (data.get("text") or "").strip()
     phone = (data.get("phone") or "").strip()
     jid = (data.get("jid") or "").strip()
@@ -2760,7 +2792,7 @@ def api_wa_send():
 @app.route("/api/wa/auto-welcome", methods=["GET", "POST"])
 def api_wa_auto_welcome():
     if request.method == "POST":
-        data = request.get_json(force=True) or {}
+        data = request.get_json(force=True, silent=True) or {}
         cfg = wa_broadcast.save_auto_welcome_config(
             bool(data.get("enabled", True)),
             data.get("template") or "",
@@ -2776,14 +2808,14 @@ def api_wa_broadcasts_list():
 
 @app.route("/api/wa/broadcasts/preview", methods=["POST"])
 def api_wa_broadcasts_preview():
-    filters = request.get_json(force=True) or {}
+    filters = request.get_json(force=True, silent=True) or {}
     aud = wa_broadcast.query_audience(filters)
     return jsonify({"count": len(aud), "sample": aud[:8]})
 
 
 @app.route("/api/wa/broadcasts", methods=["POST"])
 def api_wa_broadcasts_create():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     tpl = (data.get("message_tpl") or "").strip()
     if not tpl:
@@ -2821,7 +2853,7 @@ def api_social_config_get():
 def api_social_config_save(platform: str):
     if platform not in ("facebook", "tiktok"):
         return jsonify({"error": "Plateforme invalide"}), 400
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     cfg = social_hub.save_channel_config(platform, data)
     return jsonify({"ok": True, "config": cfg})
 
@@ -2871,7 +2903,7 @@ def api_social_messages():
 
 @app.route("/api/social/send", methods=["POST"])
 def api_social_send():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     sender_id = (data.get("sender_id") or "").strip()
     text = (data.get("text") or "").strip()
     if not sender_id or not text:
@@ -2884,7 +2916,7 @@ def api_social_send():
 
 @app.route("/api/social/convert", methods=["POST"])
 def api_social_convert():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     res = social_hub.convert_social_sender_to_crm(
         platform=data.get("platform") or "facebook",
         sender_id=data.get("sender_id") or "",
@@ -2956,7 +2988,7 @@ def api_payments_registrations():
 
 @app.route("/api/payments", methods=["POST"])
 def api_payments_create():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     res = payments_hub.create_payment(data)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -3024,7 +3056,7 @@ def api_payment_send_wa(pid: int):
 @app.route("/api/radar/config", methods=["GET", "POST"])
 def api_radar_config():
     if request.method == "POST":
-        data = request.get_json(force=True) or {}
+        data = request.get_json(force=True, silent=True) or {}
         local_radar.save_gmaps_key(data.get("google_maps_api_key") or "")
         return jsonify({"ok": True, "has_gmaps_key": bool(local_radar.get_gmaps_key())})
     return jsonify({"has_gmaps_key": bool(local_radar.get_gmaps_key())})
@@ -3032,7 +3064,7 @@ def api_radar_config():
 
 @app.route("/api/radar/search", methods=["POST"])
 def api_radar_search():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     keyword = (data.get("keyword") or "hotel").strip()
     city = (data.get("city") or "Lomé, Togo").strip()
     engine = (data.get("engine") or "osm").strip()
@@ -3045,7 +3077,7 @@ def api_radar_search():
 
 @app.route("/api/radar/import", methods=["POST"])
 def api_radar_import():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     items = data.get("items") or []
     tag = (data.get("tag") or "Radar B2B").strip()
     ws_id = int(data.get("workspace_id") or 1)
@@ -3060,7 +3092,7 @@ def api_radar_import():
 @app.route("/api/ai/config", methods=["GET", "POST"])
 def api_ai_config():
     if request.method == "POST":
-        data = request.get_json(force=True) or {}
+        data = request.get_json(force=True, silent=True) or {}
         cfg = ai_assistant.save_ai_config(
             data.get("provider") or "builtin",
             data.get("api_key") or "",
@@ -3072,7 +3104,7 @@ def api_ai_config():
 
 @app.route("/api/ai/suggest-wa", methods=["POST"])
 def api_ai_suggest_wa():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     phone = (data.get("phone") or "").strip()
     jid = (data.get("jid") or "").strip()
     cid = data.get("contact_id")
@@ -3086,7 +3118,7 @@ def api_ai_suggest_wa():
 
 @app.route("/api/ai/summarize-wa", methods=["POST"])
 def api_ai_summarize_wa():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     cid = data.get("contact_id")
     phone = (data.get("phone") or "").strip()
     jid = (data.get("jid") or "").strip()
@@ -3184,7 +3216,7 @@ def api_booking_slots():
 @app.route("/api/booking/settings", methods=["GET", "POST"])
 def api_booking_settings():
     if request.method == "POST":
-        data = request.get_json(force=True) or {}
+        data = request.get_json(force=True, silent=True) or {}
         cfg = booking_hub.save_booking_settings(
             data.get("slots") or "",
             data.get("location") or "",
@@ -3205,7 +3237,7 @@ def api_appointments_list():
 
 @app.route("/api/appointments/<int:aid>/status", methods=["POST"])
 def api_appointment_status(aid: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     res = booking_hub.update_appointment_status(aid, data.get("status") or "confirmed")
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -3222,7 +3254,7 @@ def api_appointment_remind_wa(aid: int):
 
 @app.route("/api/call/log", methods=["POST"])
 def api_call_log():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
     phone = (data.get("phone") or "").strip()[:60]
     note = (data.get("note") or "").strip()[:220]
@@ -3259,7 +3291,7 @@ def api_list_links():
 
 @app.route("/api/links", methods=["POST"])
 def api_create_link():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     title = (data.get("title") or "").strip()
     target_url = (data.get("target_url") or "").strip()
     if not title or not target_url.startswith(("http://", "https://")):
@@ -3363,7 +3395,7 @@ def api_list_forms():
 
 @app.route("/api/forms", methods=["POST"])
 def api_create_form():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     title = (data.get("title") or "").strip()
     raw_slug = (data.get("slug") or title).strip().lower()
     slug = "".join(ch if ch.isalnum() else "-" for ch in raw_slug).strip("-")
@@ -3403,7 +3435,7 @@ def api_create_form():
 
 @app.route("/api/forms/<int:fid>", methods=["PUT"])
 def api_update_form(fid: int):
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     title = (data.get("title") or "").strip()
     if not title:
         return jsonify({"error": "Titre requis."}), 400
@@ -3765,7 +3797,7 @@ def public_capture_form(slug: str):
 
 @app.route("/api/prospecting/crawl", methods=["POST"])
 def api_prospecting_crawl():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     raw_urls = data.get("urls") or []
     if isinstance(raw_urls, str):
         raw_urls = [u.strip() for u in raw_urls.splitlines() if u.strip()]
@@ -3777,7 +3809,7 @@ def api_prospecting_crawl():
 
 @app.route("/api/prospecting/import", methods=["POST"])
 def api_prospecting_import():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     prospects = data.get("prospects") or []
     tag = (data.get("tag") or "Prospection B2B").strip()
     if not prospects:
@@ -3806,7 +3838,7 @@ def api_get_closing():
 
 @app.route("/api/closing/settings", methods=["POST"])
 def api_save_closing():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     _set_setting("business_name", (data.get("business_name") or "").strip())
     _set_setting("booking_url", (data.get("booking_url") or "").strip())
     _set_setting("payment_url", (data.get("payment_url") or "").strip())
@@ -3815,7 +3847,7 @@ def api_save_closing():
 
 @app.route("/api/closing/generate-copy", methods=["POST"])
 def api_generate_copy():
-    data = request.get_json(force=True) or {}
+    data = request.get_json(force=True, silent=True) or {}
     res = prospecting.generate_sales_copy(
         offer_type=data.get("offer_type") or "b2b_english",
         channel=data.get("channel") or "email",

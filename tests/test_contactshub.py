@@ -54,6 +54,11 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r.get_json().get("status"), "ok")
         self.assertEqual(r.headers.get("X-Content-Type-Options"), "nosniff")
         self.assertEqual(r.headers.get("X-Frame-Options"), "SAMEORIGIN")
+        r_diag = self.client.get("/healthz?diag=1")
+        self.assertEqual(r_diag.status_code, 200)
+        diag_data = r_diag.get_json() or {}
+        self.assertEqual(diag_data.get("status"), "ok")
+        self.assertTrue(diag_data.get("db_writable"), f"DB not writable: {diag_data}")
 
     def test_02_csrf_protection_enforced(self):
         # Mutating without CSRF must return 403
