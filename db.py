@@ -378,21 +378,44 @@ def _cleanup_data_dir() -> None:
     """Reclaim non-essential volume space (old backups, expired import caches, huge logs)."""
     low_space = False
     try:
-        low_space = shutil.disk_usage(DATA_DIR).free < 50 * 1024 * 1024
+        low_space = shutil.disk_usage(DATA_DIR).free < 100 * 1024 * 1024
     except OSError:
         pass
     _prune_old_backups(keep=1 if low_space else 2)
 
     imports_dir = os.path.join(DATA_DIR, "imports_cache")
     if os.path.isdir(imports_dir):
-        cutoff = time.time() - (0 if low_space else 86400)
+        now_ts = time.time()
+        cutoff = now_ts if low_space else (now_ts - 86400)
+        remaining: List[Tuple[str, float, int]] = []
+        total_bytes = 0
         try:
-            for name in os.listdir(imports_dir):
-                fp = os.path.join(imports_dir, name)
-                if os.path.isfile(fp):
+            for root, _dirs, files in os.walk(imports_dir):
+                for name in files:
+                    fp = os.path.join(root, name)
                     try:
-                        if os.path.getmtime(fp) <= cutoff:
+                        mtime = os.path.getmtime(fp)
+                        size = os.path.getsize(fp)
+                    except OSError:
+                        continue
+                    if mtime <= cutoff:
+                        try:
                             os.remove(fp)
+                        except OSError:
+                            remaining.append((fp, mtime, size))
+                            total_bytes += size
+                    else:
+                        remaining.append((fp, mtime, size))
+                        total_bytes += size
+            max_cache_bytes = 25 * 1024 * 1024
+            if total_bytes > max_cache_bytes:
+                remaining.sort(key=lambda item: item[1])
+                for fp, _mtime, size in remaining:
+                    if total_bytes <= max_cache_bytes:
+                        break
+                    try:
+                        os.remove(fp)
+                        total_bytes -= size
                     except OSError:
                         pass
         except OSError:

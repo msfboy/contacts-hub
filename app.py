@@ -1235,6 +1235,12 @@ def api_gdrive_import_link():
         return jsonify({"ok": True, "filename": fname, "summary": summary})
     except Exception as exc:
         return jsonify({"error": f"Erreur lors de l'analyse du fichier : {exc}"}), 400
+    finally:
+        if local_path and os.path.isfile(local_path):
+            try:
+                os.remove(local_path)
+            except OSError:
+                pass
 
 
 @app.route("/api/gdrive/files", methods=["GET"])
@@ -1286,6 +1292,12 @@ def api_gdrive_import():
             results.append(summary)
         except Exception as exc:
             errors.append({"name": name, "error": str(exc)})
+        finally:
+            if local_path and os.path.isfile(local_path):
+                try:
+                    os.remove(local_path)
+                except OSError:
+                    pass
 
     return jsonify({"results": results, "errors": errors})
 
