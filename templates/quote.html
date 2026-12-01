@@ -1,11 +1,16 @@
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ 'Facture Proforma' if quote.doc_type == 'proforma' else 'Devis' }} {{ quote.quote_num }} — {{ workspace.name }}</title>
+  <title>{{ 'Facture Proforma' if quote.doc_type == 'proforma' else 'Devis' }} {{ quote.quote_num }} — {{ workspace.name
+    }}</title>
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
       background: #f1f5f9;
@@ -13,6 +18,7 @@
       margin: 0;
       padding: 28px 16px;
     }
+
     .toolbar {
       max-width: 760px;
       margin: 0 auto 16px;
@@ -21,6 +27,7 @@
       gap: 10px;
       flex-wrap: wrap;
     }
+
     .btn {
       border: 0;
       border-radius: 8px;
@@ -33,9 +40,29 @@
       align-items: center;
       gap: 6px;
     }
-    .btn-primary { background: {{ workspace.primary_color or '#0f172a' }}; color: #fff; }
-    .btn-pay { background: #16a34a; color: #fff; }
-    .btn-ghost { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+
+    .btn-primary {
+      background: {
+          {
+          workspace.primary_color or '#0f172a'
+        }
+      }
+
+      ;
+      color: #fff;
+    }
+
+    .btn-pay {
+      background: #16a34a;
+      color: #fff;
+    }
+
+    .btn-ghost {
+      background: #fff;
+      color: #334155;
+      border: 1px solid #cbd5e1;
+    }
+
     .doc {
       max-width: 760px;
       margin: 0 auto;
@@ -45,51 +72,163 @@
       overflow: hidden;
       border: 1px solid #e2e8f0;
     }
+
     .header {
-      background: linear-gradient(135deg, #0f172a 0%, {{ workspace.primary_color or '#1d4ed8' }} 100%);
-      color: #fff;
-      padding: 26px 32px;
+      background: linear-gradient(135deg, #0f172a 0%, {
+          {
+          workspace.primary_color or '#1d4ed8'
+        }
+      }
+
+      100%);
+    color: #fff;
+    padding: 26px 32px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    }
+
+    .header-brand {
       display: flex;
-      justify-content: space-between;
       align-items: center;
-      gap: 16px;
+      gap: 14px;
     }
-    .header-brand { display: flex; align-items: center; gap: 14px; }
+
     .header-logo {
-      width: 56px; height: 56px; border-radius: 10px; background: #fff; padding: 4px;
-      object-fit: contain; box-shadow: 0 3px 10px rgba(0,0,0,0.2); flex-shrink: 0;
+      width: 56px;
+      height: 56px;
+      border-radius: 10px;
+      background: #fff;
+      padding: 4px;
+      object-fit: contain;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
+      flex-shrink: 0;
     }
-    .header h1 { margin: 0; font-size: 20px; }
-    .header p { margin: 4px 0 0; opacity: 0.88; font-size: 13px; }
+
+    .header h1 {
+      margin: 0;
+      font-size: 20px;
+    }
+
+    .header p {
+      margin: 4px 0 0;
+      opacity: 0.88;
+      font-size: 13px;
+    }
+
     .badge {
-      background: rgba(255,255,255,0.16);
-      border: 1px solid rgba(255,255,255,0.28);
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
       padding: 10px 16px;
       border-radius: 10px;
       text-align: right;
     }
-    .badge .lbl { font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px; opacity: 0.9; }
-    .badge .num { font-size: 16px; font-weight: 800; margin-top: 2px; }
-    .body { padding: 28px 32px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-bottom: 22px; }
-    .box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px 16px; }
-    .box-label { font-size: 11px; text-transform: uppercase; color: #64748b; font-weight: 700; margin-bottom: 6px; }
-    .box-val { font-size: 15px; font-weight: 700; }
-    .box-sub { font-size: 12.5px; color: #475569; margin-top: 3px; }
+
+    .badge .lbl {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.7px;
+      opacity: 0.9;
+    }
+
+    .badge .num {
+      font-size: 16px;
+      font-weight: 800;
+      margin-top: 2px;
+    }
+
+    .body {
+      padding: 28px 32px;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-bottom: 22px;
+    }
+
+    .box {
+      background: #f8fafc;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+
+    .box-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #64748b;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .box-val {
+      font-size: 15px;
+      font-weight: 700;
+    }
+
+    .box-sub {
+      font-size: 12.5px;
+      color: #475569;
+      margin-top: 3px;
+    }
+
     .obj-banner {
       background: #eff6ff;
-      border-left: 4px solid {{ workspace.primary_color or '#2563eb' }};
+
+      border-left: 4px solid {
+          {
+          workspace.primary_color or '#2563eb'
+        }
+      }
+
+      ;
       padding: 10px 14px;
       border-radius: 6px;
       margin-bottom: 18px;
       font-size: 14px;
     }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-    th, td { padding: 11px 12px; text-align: left; border-bottom: 1px solid #e2e8f0; font-size: 13.5px; }
-    th { background: #f8fafc; font-size: 11.5px; text-transform: uppercase; color: #64748b; }
-    .num-col { text-align: right; font-variant-numeric: tabular-nums; }
-    .totals { margin-left: auto; max-width: 340px; }
-    .tot-row { display: flex; justify-content: space-between; padding: 6px 0; font-size: 14px; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-bottom: 20px;
+    }
+
+    th,
+    td {
+      padding: 11px 12px;
+      text-align: left;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 13.5px;
+    }
+
+    th {
+      background: #f8fafc;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      color: #64748b;
+    }
+
+    .num-col {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .totals {
+      margin-left: auto;
+      max-width: 340px;
+    }
+
+    .tot-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 6px 0;
+      font-size: 14px;
+    }
+
     .tot-row.grand {
       border-top: 2px solid #0f172a;
       margin-top: 6px;
@@ -98,6 +237,7 @@
       font-weight: 800;
       color: #0f172a;
     }
+
     .pay-cta {
       margin-top: 20px;
       background: #f0fdf4;
@@ -110,6 +250,7 @@
       gap: 12px;
       flex-wrap: wrap;
     }
+
     .footer {
       margin-top: 28px;
       padding-top: 18px;
@@ -122,23 +263,64 @@
       font-size: 12px;
       color: #64748b;
     }
-    .sign-block { display: flex; align-items: center; gap: 18px; }
-    .sig-area { text-align: center; min-width: 170px; }
-    .sig-title { font-size: 11px; text-transform: uppercase; color: #475569; font-weight: 700; }
-    .sig-line { border-top: 1px solid #94a3b8; margin-top: 2px; padding-top: 3px; font-size: 11px; }
-    .seal-wrap { transform: rotate(-7deg); flex-shrink: 0; }
+
+    .sign-block {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+
+    .sig-area {
+      text-align: center;
+      min-width: 170px;
+    }
+
+    .sig-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: #475569;
+      font-weight: 700;
+    }
+
+    .sig-line {
+      border-top: 1px solid #94a3b8;
+      margin-top: 2px;
+      padding-top: 3px;
+      font-size: 11px;
+    }
+
+    .seal-wrap {
+      transform: rotate(-7deg);
+      flex-shrink: 0;
+    }
+
     @media print {
-      body { background: #fff; padding: 0; }
-      .toolbar, .pay-cta, .no-print { display: none; }
-      .doc { box-shadow: none; border: 0; max-width: 100%; }
+      body {
+        background: #fff;
+        padding: 0;
+      }
+
+      .toolbar,
+      .pay-cta,
+      .no-print {
+        display: none;
+      }
+
+      .doc {
+        box-shadow: none;
+        border: 0;
+        max-width: 100%;
+      }
     }
   </style>
 </head>
+
 <body>
   <div class="toolbar">
     <button class="btn btn-ghost" onclick="window.close()">Fermer</button>
     {% if online_payment_url and quote.status != 'paid' %}
-      <a class="btn btn-pay" href="{{ online_payment_url }}" target="_blank" rel="noopener noreferrer">💳 Payer en ligne maintenant</a>
+    <a class="btn btn-pay" href="{{ online_payment_url }}" target="_blank" rel="noopener noreferrer">💳 Payer en ligne
+      maintenant</a>
     {% endif %}
     <button class="btn btn-primary" onclick="window.print()">⬇️ Télécharger / Imprimer (PDF)</button>
   </div>
@@ -146,7 +328,7 @@
     <div class="header">
       <div class="header-brand">
         {% if workspace.logo_url %}
-          <img src="{{ workspace.logo_url }}" alt="{{ workspace.name }}" class="header-logo" />
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name }}" class="header-logo" />
         {% endif %}
         <div>
           <h1>{{ workspace.name }}</h1>
@@ -194,7 +376,8 @@
             <td><strong>{{ it.label }}</strong></td>
             <td class="num-col">{{ it.qty | int if it.qty == (it.qty | int) else it.qty }}</td>
             <td class="num-col">{{ "{:,.0f}".format(it.unit_price).replace(",", " ") }} {{ quote.currency }}</td>
-            <td class="num-col"><strong>{{ "{:,.0f}".format(it.line_total).replace(",", " ") }} {{ quote.currency }}</strong></td>
+            <td class="num-col"><strong>{{ "{:,.0f}".format(it.line_total).replace(",", " ") }} {{ quote.currency
+                }}</strong></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -224,8 +407,9 @@
       </div>
 
       {% if quote.notes %}
-      <div style="margin-top:16px;padding:12px 14px;background:#f8fafc;border-radius:8px;font-size:12.5px;color:#475569;">
-        <strong>Conditions & Notes :</strong><br/>{{ quote.notes }}
+      <div
+        style="margin-top:16px;padding:12px 14px;background:#f8fafc;border-radius:8px;font-size:12.5px;color:#475569;">
+        <strong>Conditions & Notes :</strong><br />{{ quote.notes }}
       </div>
       {% endif %}
 
@@ -233,64 +417,82 @@
       <div class="pay-cta">
         <div>
           <strong style="color:#166534;">💳 Règlement rapide par Mobile Money ou Carte</strong>
-          <div style="font-size:12.5px;color:#334155;">Validez votre commande immédiatement et recevez votre reçu officiel signé.</div>
+          <div style="font-size:12.5px;color:#334155;">Validez votre commande immédiatement et recevez votre reçu
+            officiel signé.</div>
         </div>
-        <a class="btn btn-pay" href="{{ online_payment_url }}" target="_blank" rel="noopener noreferrer">Payer {{ "{:,.0f}".format(quote.total_amount).replace(",", " ") }} {{ quote.currency }}</a>
+        <a class="btn btn-pay" href="{{ online_payment_url }}" target="_blank" rel="noopener noreferrer">Payer {{
+          "{:,.0f}".format(quote.total_amount).replace(",", " ") }} {{ quote.currency }}</a>
       </div>
       {% endif %}
 
       {% if quote.signed_at %}
-      <div style="margin-top:20px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">
+      <div
+        style="margin-top:20px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">
         <div>
           <strong style="color:#166534;">✍️ Devis accepté et signé électroniquement</strong>
           <div style="font-size:12.5px;color:#334155;margin-top:3px;">
-            Signataire : <strong>{{ quote.signed_by }}</strong> · Date : {{ quote.signed_at[:16].replace('T', ' ') }}<br/>
+            Signataire : <strong>{{ quote.signed_by }}</strong> · Date : {{ quote.signed_at[:16].replace('T', ' ')
+            }}<br />
             Certificat SHA-256 : <code>{{ quote.signature_hash }}</code>
           </div>
         </div>
         {% if quote.signature_data %}
-          <img src="{{ quote.signature_data }}" alt="Signature client" style="max-height:64px;background:#fff;border:1px solid #bbf7d0;border-radius:6px;padding:4px;" />
+        <img src="{{ quote.signature_data }}" alt="Signature client"
+          style="max-height:64px;background:#fff;border:1px solid #bbf7d0;border-radius:6px;padding:4px;" />
         {% endif %}
       </div>
       {% elif quote.status != 'paid' %}
-      <div id="eSignBox" style="margin-top:20px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:16px;" class="no-print">
+      <div id="eSignBox"
+        style="margin-top:20px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:12px;padding:16px;"
+        class="no-print">
         <strong style="font-size:14px;color:#0f172a;">✍️ Accepter &amp; Signer ce devis électroniquement</strong>
-        <div style="font-size:12.5px;color:#475569;margin:4px 0 10px;">Tracez votre signature ci-dessous (au doigt ou à la souris) pour valider immédiatement cette offre avec certificat horodaté.</div>
+        <div style="font-size:12.5px;color:#475569;margin:4px 0 10px;">Tracez votre signature ci-dessous (au doigt ou à
+          la souris) pour valider immédiatement cette offre avec certificat horodaté.</div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
-          <input type="text" id="signerNameInput" value="{{ quote.client_name }}" placeholder="Votre nom et prénom *" style="flex:1;min-width:200px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13.5px;" />
+          <input type="text" id="signerNameInput" value="{{ quote.client_name }}" placeholder="Votre nom et prénom *"
+            style="flex:1;min-width:200px;padding:9px 12px;border:1px solid #cbd5e1;border-radius:8px;font-size:13.5px;" />
           <button type="button" class="btn btn-ghost" id="clearSigBtn">Effacer</button>
           <button type="button" class="btn btn-pay" id="submitSigBtn">✅ Valider &amp; Signer le devis</button>
         </div>
-        <canvas id="sigCanvas" width="640" height="140" style="width:100%;max-width:640px;height:140px;background:#fff;border:1px dashed #94a3b8;border-radius:8px;touch-action:none;cursor:crosshair;"></canvas>
+        <canvas id="sigCanvas" width="640" height="140"
+          style="width:100%;max-width:640px;height:140px;background:#fff;border:1px dashed #94a3b8;border-radius:8px;touch-action:none;cursor:crosshair;"></canvas>
         <div id="sigStatusMsg" style="font-size:12.5px;margin-top:6px;color:#15803d;"></div>
       </div>
       {% endif %}
 
-      {% set seal_txt = 'PAYÉ' if quote.status == 'paid' else ('SIGNÉ' if quote.signed_at else ('PROFORMA' if quote.doc_type == 'proforma' else 'DEVIS')) %}
+      {% set seal_txt = 'PAYÉ' if quote.status == 'paid' else ('SIGNÉ' if quote.signed_at else ('PROFORMA' if
+      quote.doc_type == 'proforma' else 'DEVIS')) %}
       {% set seal_col = '#15803d' if (quote.status == 'paid' or quote.signed_at) else '#1d4ed8' %}
       <div class="footer">
         <div>
-          <strong>Bon pour accord (Client) :</strong><br/>
-          Date, signature et cachet :<br/><br/>
+          <strong>Bon pour accord (Client) :</strong><br />
+          Date, signature et cachet :<br /><br />
           _____________________________
         </div>
         <div class="sign-block">
           <div class="seal-wrap">
             <svg width="104" height="104" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg">
-              <circle cx="60" cy="60" r="54" fill="none" stroke="{{ seal_col }}" stroke-width="3" opacity="0.88"/>
-              <circle cx="60" cy="60" r="46" fill="none" stroke="{{ seal_col }}" stroke-width="1.2" stroke-dasharray="3 2" opacity="0.8"/>
-              <text x="60" y="34" text-anchor="middle" font-size="8" font-weight="800" fill="{{ seal_col }}">{{ (workspace.name or 'DIRECTION')[:18] | upper }}</text>
-              <line x1="20" y1="45" x2="100" y2="45" stroke="{{ seal_col }}" stroke-width="1.2" opacity="0.7"/>
-              <text x="60" y="65" text-anchor="middle" font-size="14" font-weight="900" fill="{{ seal_col }}">{{ seal_txt }}</text>
-              <line x1="20" y1="74" x2="100" y2="74" stroke="{{ seal_col }}" stroke-width="1.2" opacity="0.7"/>
-              <text x="60" y="90" text-anchor="middle" font-size="8.5" font-weight="700" fill="{{ seal_col }}">{{ (quote.created_at or '')[:10] }}</text>
+              <circle cx="60" cy="60" r="54" fill="none" stroke="{{ seal_col }}" stroke-width="3" opacity="0.88" />
+              <circle cx="60" cy="60" r="46" fill="none" stroke="{{ seal_col }}" stroke-width="1.2"
+                stroke-dasharray="3 2" opacity="0.8" />
+              <text x="60" y="34" text-anchor="middle" font-size="8" font-weight="800" fill="{{ seal_col }}">{{
+                (workspace.name or 'DIRECTION')[:18] | upper }}</text>
+              <line x1="20" y1="45" x2="100" y2="45" stroke="{{ seal_col }}" stroke-width="1.2" opacity="0.7" />
+              <text x="60" y="65" text-anchor="middle" font-size="14" font-weight="900" fill="{{ seal_col }}">{{
+                seal_txt }}</text>
+              <line x1="20" y1="74" x2="100" y2="74" stroke="{{ seal_col }}" stroke-width="1.2" opacity="0.7" />
+              <text x="60" y="90" text-anchor="middle" font-size="8.5" font-weight="700" fill="{{ seal_col }}">{{
+                (quote.created_at or '')[:10] }}</text>
             </svg>
           </div>
           <div class="sig-area">
             <div class="sig-title">La Direction</div>
             <svg width="155" height="48" viewBox="0 0 180 56" xmlns="http://www.w3.org/2000/svg">
-              <path d="M12,42 C24,14 38,10 44,34 C48,46 56,14 68,26 C76,34 84,18 96,24 C106,30 116,12 128,28 C136,38 148,20 166,22" fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round"/>
-              <path d="M26,46 C62,40 118,38 164,42" fill="none" stroke="#0f172a" stroke-width="1.2" stroke-linecap="round" opacity="0.65"/>
+              <path
+                d="M12,42 C24,14 38,10 44,34 C48,46 56,14 68,26 C76,34 84,18 96,24 C106,30 116,12 128,28 C136,38 148,20 166,22"
+                fill="none" stroke="#0f172a" stroke-width="2.2" stroke-linecap="round" />
+              <path d="M26,46 C62,40 118,38 164,42" fill="none" stroke="#0f172a" stroke-width="1.2"
+                stroke-linecap="round" opacity="0.65" />
             </svg>
             <div class="sig-line">{{ workspace.name }}</div>
           </div>
@@ -356,4 +558,5 @@
     })();
   </script>
 </body>
+
 </html>

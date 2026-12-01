@@ -175,6 +175,9 @@ function extractMessageText(msg) {
 }
 
 function normalizeMessage(msg) {
+  if (msg?.key?.participant && msg?.key?.participantPn) {
+    registerLidMapping(msg.key.participant, msg.key.participantPn);
+  }
   const rawJid = msg?.key?.remoteJid;
   if (!rawJid || rawJid === "status@broadcast" || rawJid.endsWith("@g.us") || rawJid.endsWith("@newsletter")) {
     return null;
@@ -200,14 +203,18 @@ function normalizeMessage(msg) {
 function storeContact(c) {
   if (!c?.id) return null;
   if (c.id.endsWith("@g.us") || c.id === "status@broadcast" || c.id.endsWith("@newsletter")) return null;
-  // Capture WhatsApp LID <-> Phone Number mappings from Baileys contact objects
+  // Capture WhatsApp LID <-> Phone Number mappings from Baileys contact objects (c.jid holds PN in LID mode)
+  const altPn = String(c?.jid || c?.phoneNumber || c?.pn || "");
   if (c.lid && c.id.endsWith("@s.whatsapp.net")) {
     registerLidMapping(c.lid, c.id);
   }
-  if (c.id.endsWith("@lid") && (c.phoneNumber || c.pn)) {
-    registerLidMapping(c.id, c.phoneNumber || c.pn);
+  if (c.lid && altPn) {
+    registerLidMapping(c.lid, altPn);
   }
-  const jid = resolveJid(c.id, c.phoneNumber || c.pn || "");
+  if (c.id.endsWith("@lid") && altPn) {
+    registerLidMapping(c.id, altPn);
+  }
+  const jid = resolveJid(c.id, altPn);
   const phone = jidToPhone(jid);
   if (!phone) return null;
   const prev = contactsMap.get(jid) || { jid, phone, name: "", notify: "" };
@@ -665,16 +672,21 @@ app.get("/groups", async (req, res) => {
       const seenPhones = new Set();
       for (const p of rawParts) {
         const rawId = String(p?.id || "");
-        const altPn = String(p?.phoneNumber || p?.pn || "");
+        // Baileys 6.7.x puts real phone JID in p.jid for @lid groups
+        const altPn = String(p?.jid || p?.phoneNumber || p?.pn || "");
         if (p?.lid && altPn) registerLidMapping(p.lid, altPn);
+        if (p?.lid && rawId.endsWith("@s.whatsapp.net")) registerLidMapping(p.lid, rawId);
         if (rawId.endsWith("@lid") && altPn) registerLidMapping(rawId, altPn);
-        const resolved = resolveJid(rawId, altPn);
+        let resolved = resolveJid(rawId, altPn);
+        if ((!resolved || resolved.endsWith("@lid")) && altPn && altPn.endsWith("@s.whatsapp.net")) {
+          resolved = jidNormalizedUser(altPn);
+        }
         const phone = jidToPhone(resolved);
         if (!phone) continue;
         const digits = phone.replace(/\D+/g, "");
         if (digits.length < 7 || digits.length > 13 || seenPhones.has(phone)) continue;
         seenPhones.add(phone);
-        const cInfo = contactsMap.get(resolved) || {};
+        const cInfo = contactsMap.get(resolved) || contactsMap.get(p?.lid) || contactsMap.get(rawId) || {};
         participants.push({
           jid: resolved,
           phone,
@@ -688,6 +700,9 @@ app.get("/groups", async (req, res) => {
         description: (g?.desc || "").slice(0, 220),
         size: rawParts.length,
         phoneCount: participants.length,
+        maskedCount: Math.max(0, rawParts.length - participants.length),
+        addressingMode: g?.addressingMode || "",
+        isCommunityAnnounce: Boolean(g?.isCommunityAnnounce),
         participants,
       });
     }

@@ -3428,7 +3428,12 @@ function renderWaGroupsTable() {
       waActiveGroupIdx = idx;
       $("waGroupMembersCard")?.classList.remove("hidden");
       if ($("waGroupMembersTitle")) $("waGroupMembersTitle").textContent = `👥 ${g.subject}`;
-      if ($("waGroupMembersSub")) $("waGroupMembersSub").textContent = `${g.phoneCount} vrai(s) numéro(s) exploitable(s) sur ${g.size} membre(s).`;
+      if ($("waGroupMembersSub")) {
+        const masked = Math.max(0, Number(g.maskedCount ?? ((g.size || 0) - (g.phoneCount || 0))));
+        const commHint = g.isCommunityAnnounce ? " · groupe d'annonces Communauté" : "";
+        const maskHint = masked > 0 ? ` · ${masked} masqué(s) par WhatsApp (@lid)` : "";
+        $("waGroupMembersSub").textContent = `${g.phoneCount} vrai(s) numéro(s) exploitable(s) sur ${g.size} membre(s)${maskHint}${commHint}.`;
+      }
       const mtbody = $("waGroupMembersTbody");
       if (mtbody) {
         mtbody.innerHTML = (g.participants || []).length
@@ -3442,7 +3447,7 @@ function renderWaGroupsTable() {
                 </tr>`
               )
               .join("")
-          : '<tr><td colspan="3" class="empty-cell">Aucun numéro non masqué disponible dans ce groupe.</td></tr>';
+          : '<tr><td colspan="3" class="empty-cell">Aucun numéro non masqué disponible dans ce groupe. WhatsApp masque par confidentialité les numéros (@lid) des membres non enregistrés dans certains groupes ou Communautés tant qu’il n’y a pas eu d’échange direct.</td></tr>';
       }
       $("waGroupMembersCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
     });
