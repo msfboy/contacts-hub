@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261202-logo-fit" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261202-auditfix" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -2030,8 +2030,8 @@ Virement</textarea></label>
 
         <!-- 3D EXECUTIVE BOARDROOM STAGE -->
         <div class="card" id="codir3dWrapper" style="padding:0;overflow:hidden;background:#071826;border:1px solid #0e89ab;position:relative;margin-bottom:14px;">
-          <div style="position:relative;width:100%;height:500px;">
-            <canvas id="codir3dCanvas" style="width:100%;height:100%;display:block;cursor:grab;"></canvas>
+          <div class="codir-stage">
+            <canvas id="codir3dCanvas" style="width:100%;height:100%;display:block;cursor:grab;touch-action:none;"></canvas>
 
             <div id="codir3dFallback" class="hidden" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#e0f2fe;padding:24px;text-align:center;background:#071826;">
               <div>
@@ -3976,7 +3976,7 @@ Virement</textarea></label>
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="/static/codir3d.js?v=20261202-codir3d"></script>
-  <script src="/static/app.js?v=20261202-pilotage5"></script>
+  <script src="/static/codir3d.js?v=20261202-auditfix"></script>
+  <script src="/static/app.js?v=20261202-auditfix"></script>
 </body>
 </html>

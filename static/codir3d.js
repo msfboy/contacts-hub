@@ -556,9 +556,30 @@
     return g;
   }
 
+  function _disposeObject(root) {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (obj.geometry && typeof obj.geometry.dispose === "function") {
+        obj.geometry.dispose();
+      }
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        mats.forEach((m) => {
+          if (m && m.map && m.map !== screenTexture && typeof m.map.dispose === "function") {
+            m.map.dispose();
+          }
+          if (m && typeof m.dispose === "function") m.dispose();
+        });
+      }
+    });
+  }
+
   function _rebuildRoom() {
     if (!scene) return;
-    if (roomGroup) scene.remove(roomGroup);
+    if (roomGroup) {
+      scene.remove(roomGroup);
+      _disposeObject(roomGroup);
+    }
     roomGroup = new THREE.Group();
     avatarEntries = [];
 
@@ -749,7 +770,10 @@
       const isActive = selectedSeatId !== null && Number(entry.member.id) === Number(selectedSeatId);
       entry.ring.material.opacity = isActive ? 0.85 : 0.0;
       const parent = entry.group;
-      if (entry.sprite) parent.remove(entry.sprite);
+      if (entry.sprite) {
+        parent.remove(entry.sprite);
+        _disposeObject(entry.sprite);
+      }
       entry.sprite = _makeNameplateSprite(entry.member.display_name, entry.member.job_title, Number(entry.member.is_chair) === 1, isActive);
       parent.add(entry.sprite);
     });
@@ -866,12 +890,13 @@
     selectedSeatId = entry.member.id;
     _refreshSelectionVisuals();
 
-    // Camera looks gently toward the seated person from across the table
-    const angle = Math.atan2(entry.posX, entry.posZ + 0.2);
-    camTarget.tx = entry.posX * 0.65;
+    // Position camera across the table facing the seated participant
+    const baseAngle = Math.atan2(-entry.posX, -(entry.posZ - 0.2));
+    const offset = Math.abs(entry.posX) < 0.2 ? 0.26 : 0.14;
+    camTarget.tx = entry.posX * 0.72;
     camTarget.ty = 1.15;
-    camTarget.tz = entry.posZ * 0.7;
-    camTarget.theta = angle + Math.PI * 0.08;
+    camTarget.tz = entry.posZ * 0.72;
+    camTarget.theta = baseAngle + offset;
     camTarget.phi = 1.18;
     camTarget.radius = 4.9;
     if (typeof onSelectCb === "function") onSelectCb(entry.member);

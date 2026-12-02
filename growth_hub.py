@@ -737,6 +737,13 @@ def grant_referral_reward(
     label = (reward_label or "").strip()
     if not label:
         return {"ok": False, "error": "Libellé de récompense requis."}
+    with db.get_conn() as conn:
+        owner_row = conn.execute(
+            "SELECT id FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (int(contact_id), ws_id),
+        ).fetchone()
+    if not owner_row:
+        return {"ok": False, "error": "Ambassadeur introuvable dans cet espace."}
     code = premium_hub.ensure_referral_code(int(contact_id))
     if not code:
         return {"ok": False, "error": "Ambassadeur introuvable."}
@@ -800,6 +807,16 @@ def get_referral_hub(workspace_id: int = 1, public_base_url: str = "") -> Dict[s
             (ws_id,),
         ).fetchall()
 
+        reward_agg_rows = conn.execute(
+            """
+            SELECT ambassador_contact_id, COUNT(*) AS cnt, COALESCE(SUM(amount), 0) AS total_amt
+            FROM referral_rewards
+            WHERE COALESCE(workspace_id, 1) = ?
+            GROUP BY ambassador_contact_id
+            """,
+            (ws_id,),
+        ).fetchall()
+
     stats_by_code: Dict[str, Dict[str, Any]] = defaultdict(
         lambda: {"referrals_count": 0, "converted_count": 0, "revenue": 0.0}
     )
@@ -815,10 +832,11 @@ def get_referral_hub(workspace_id: int = 1, public_base_url: str = "") -> Dict[s
         stats_by_code[code]["revenue"] += rev
 
     rewards_by_cid: Dict[int, Dict[str, Any]] = defaultdict(lambda: {"count": 0, "amount": 0.0})
-    for rw in reward_rows:
-        cid = int(rw["ambassador_contact_id"])
-        rewards_by_cid[cid]["count"] += 1
-        rewards_by_cid[cid]["amount"] += float(rw["amount"] or 0)
+    for ra in reward_agg_rows:
+        rewards_by_cid[int(ra["ambassador_contact_id"])] = {
+            "count": int(ra["cnt"] or 0),
+            "amount": float(ra["total_amt"] or 0),
+        }
 
     ambassadors = []
     for a in amb_rows:

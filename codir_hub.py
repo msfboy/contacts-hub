@@ -13,6 +13,24 @@ _DEFAULT_SUITS = ["#02283d", "#006e89", "#0e89ab", "#312e81", "#78350f", "#065f4
 _DEFAULT_SKINS = ["#8d5524", "#6f4122", "#a5694f", "#c68642", "#7b4b2a"]
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        if val is None or val == "":
+            return default
+        return int(float(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        if val is None or val == "":
+            return default
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def _rag_status(pct: float) -> str:
     if pct >= 75.0:
         return "green"
@@ -325,8 +343,8 @@ def save_pillar(workspace_id: int, data: Dict[str, Any], pid: Optional[int] = No
     status = (data.get("status") or "on_track").strip().lower()
     if status not in ("on_track", "at_risk", "done", "paused"):
         status = "on_track"
-    prog = max(0, min(100, int(data.get("progress") or 0)))
-    sort_order = int(data.get("sort_order") or 0)
+    prog = max(0, min(100, _safe_int(data.get("progress"), 0)))
+    sort_order = _safe_int(data.get("sort_order"), 0)
     now = datetime.now().isoformat(timespec="seconds")
 
     with db.get_conn() as conn:
@@ -379,8 +397,8 @@ def save_kpi(workspace_id: int, data: Dict[str, Any], kid: Optional[int] = None)
     auto_m = (data.get("auto_metric") or "").strip()
     if auto_m not in ("", "revenue_collected", "clients_count", "total_leads", "conversion_rate", "bootcamp_paid", "open_tasks"):
         auto_m = ""
-    cur_val = float(data.get("current_value") or 0.0)
-    tgt_val = max(0.01, float(data.get("target_value") or 100.0))
+    cur_val = _safe_float(data.get("current_value"), 0.0)
+    tgt_val = max(0.01, _safe_float(data.get("target_value"), 100.0))
     owner = (data.get("owner_name") or "").strip()
     now = datetime.now().isoformat(timespec="seconds")
 
@@ -438,7 +456,8 @@ def save_action(workspace_id: int, data: Dict[str, Any], aid: Optional[int] = No
     status = (data.get("status") or "todo").strip().lower()
     if status not in ("todo", "in_progress", "done", "blocked"):
         status = "todo"
-    prog = max(0, min(100, int(data.get("progress") if data.get("progress") is not None else (100 if status == "done" else 0))))
+    default_prog = 100 if status == "done" else 0
+    prog = max(0, min(100, _safe_int(data.get("progress"), default_prog)))
     if status == "done":
         prog = 100
     notes = (data.get("notes") or "").strip()
@@ -496,7 +515,7 @@ def save_seat(workspace_id: int, data: Dict[str, Any], sid: Optional[int] = None
     skin = (data.get("skin_tone") or "#8d5524").strip()[:16]
     hair = (data.get("hair_color") or "#111827").strip()[:16]
     is_chair = 1 if data.get("is_chair") else 0
-    order = int(data.get("seat_order") or 0)
+    order = _safe_int(data.get("seat_order"), 0)
     status_lbl = (data.get("status_label") or "En séance").strip()[:40]
     now = datetime.now().isoformat(timespec="seconds")
 

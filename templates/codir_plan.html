@@ -114,7 +114,8 @@
     <div class="head">
       <div class="head-brand">
         {% if workspace.logo_url %}
-          <img src="{{ base_url }}{{ workspace.logo_url if workspace.logo_url.startswith('/') else '/' + workspace.logo_url }}" alt="" class="head-logo" />
+          {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else base_url ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
+          <img src="{{ logo_src }}" alt="" class="head-logo" />
         {% endif %}
         <div>
           <div class="tag">🏛️ Comité de Direction (CODIR) · Document Stratégique</div>

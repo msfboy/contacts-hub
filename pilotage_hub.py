@@ -14,6 +14,24 @@ import growth_hub
 import wa_client
 
 
+def _safe_int(val: Any, default: int = 0) -> int:
+    try:
+        if val is None or val == "":
+            return default
+        return int(float(val))
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_float(val: Any, default: float = 0.0) -> float:
+    try:
+        if val is None or val == "":
+            return default
+        return float(val)
+    except (TypeError, ValueError):
+        return default
+
+
 def _program_bucket(label: str) -> str:
     txt = (label or "").lower()
     if "bootcamp" in txt or "ia" in txt or "summit" in txt:
@@ -352,10 +370,10 @@ def save_team_okr(workspace_id: int, data: Dict[str, Any], oid: Optional[int] = 
     mt = (data.get("metric_type") or "manual").strip().lower()
     if mt not in ("manual", "revenue", "clients", "leads"):
         mt = "manual"
-    cur_v = float(data.get("current_value") or 0.0)
-    tgt_v = max(0.01, float(data.get("target_value") or 100.0))
+    cur_v = _safe_float(data.get("current_value"), 0.0)
+    tgt_v = max(0.01, _safe_float(data.get("target_value"), 100.0))
     unit = (data.get("unit") or "FCFA").strip()[:24]
-    bonus = max(0.0, float(data.get("bonus_amount") or 0.0))
+    bonus = max(0.0, _safe_float(data.get("bonus_amount"), 0.0))
     now = datetime.now().isoformat(timespec="seconds")
 
     with db.get_conn() as conn:
@@ -540,15 +558,16 @@ def dispatch_codir_minute(workspace_id: int, mid: int, channel: str = "both") ->
 
         if email and "@" in email and ch in ("email", "both"):
             try:
-                campaigns.send_direct_email(
+                em_res = campaigns.send_direct_email(
                     to_email=email,
                     subject=f"PV CODIR ({pv['meeting_date']}) : {pv['title']}",
                     body=msg,
                     to_name=seat["display_name"],
                     workspace_id=ws_id,
                 )
-                sent_email += 1
-                em_ok = True
+                if isinstance(em_res, dict) and em_res.get("ok"):
+                    sent_email += 1
+                    em_ok = True
             except Exception:
                 pass
 
@@ -659,17 +678,17 @@ def simulate_what_if(workspace_id: int, params: Dict[str, Any]) -> Dict[str, Any
     codir_st = codir_hub.get_codir_state(ws_id, "")
     target_rev = float(codir_st["strategy"].get("revenue_target") or 3000000)
 
-    ang_qty = max(0, int(params.get("anglais_students") if params.get("anglais_students") is not None else 35))
-    ang_price = max(0.0, float(params.get("anglais_price") if params.get("anglais_price") is not None else 30000))
-    boot_stu = max(0, int(params.get("bootcamp_students") if params.get("bootcamp_students") is not None else 30))
-    boot_stu_p = max(0.0, float(params.get("bootcamp_student_price") if params.get("bootcamp_student_price") is not None else 10000))
-    boot_pro = max(0, int(params.get("bootcamp_pros") if params.get("bootcamp_pros") is not None else 20))
-    boot_pro_p = max(0.0, float(params.get("bootcamp_pro_price") if params.get("bootcamp_pro_price") is not None else 25000))
-    b2b_cnt = max(0, int(params.get("b2b_contracts") if params.get("b2b_contracts") is not None else 2))
-    b2b_val = max(0.0, float(params.get("b2b_avg_value") if params.get("b2b_avg_value") is not None else 350000))
-    ad_budget = max(0.0, float(params.get("ad_budget") if params.get("ad_budget") is not None else 100000))
-    fixed_costs = max(0.0, float(params.get("fixed_costs") if params.get("fixed_costs") is not None else 250000))
-    comm_pct = max(0.0, min(50.0, float(params.get("commission_pct") if params.get("commission_pct") is not None else 10.0)))
+    ang_qty = max(0, _safe_int(params.get("anglais_students"), 35))
+    ang_price = max(0.0, _safe_float(params.get("anglais_price"), 30000.0))
+    boot_stu = max(0, _safe_int(params.get("bootcamp_students"), 30))
+    boot_stu_p = max(0.0, _safe_float(params.get("bootcamp_student_price"), 10000.0))
+    boot_pro = max(0, _safe_int(params.get("bootcamp_pros"), 20))
+    boot_pro_p = max(0.0, _safe_float(params.get("bootcamp_pro_price"), 25000.0))
+    b2b_cnt = max(0, _safe_int(params.get("b2b_contracts"), 2))
+    b2b_val = max(0.0, _safe_float(params.get("b2b_avg_value"), 350000.0))
+    ad_budget = max(0.0, _safe_float(params.get("ad_budget"), 100000.0))
+    fixed_costs = max(0.0, _safe_float(params.get("fixed_costs"), 250000.0))
+    comm_pct = max(0.0, min(50.0, _safe_float(params.get("commission_pct"), 10.0)))
 
     rev_anglais = ang_qty * ang_price
     rev_bootcamp = boot_stu * boot_stu_p + boot_pro * boot_pro_p

@@ -1781,6 +1781,78 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_cop.status_code, 200)
         self.assertIn("CODIR", r_cop.get_json()["answer"])
 
+    # --- 27. Audit Regression Fixes (Input Fuzzing, Dispatch Accuracy, WS Isolation, Logo URLs) ---
+    def test_27_audit_regression_fixes(self):
+        from unittest.mock import patch
+
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # 1. Malformed non-numeric inputs must never produce HTTP 500
+        fuzz = [
+            ("POST", "/api/codir/pillars", {"title": "P Fuzz", "progress": "abc", "sort_order": "xyz"}),
+            ("POST", "/api/codir/kpis", {"name": "K Fuzz", "current_value": "abc", "target_value": "xyz"}),
+            ("POST", "/api/codir/actions", {"title": "A Fuzz", "progress": "abc"}),
+            ("POST", "/api/codir/seats", {"display_name": "N Fuzz", "job_title": "J Fuzz", "seat_order": "abc"}),
+            ("POST", "/api/pilotage/okrs", {"member_name": "M", "objective_title": "O", "current_value": "abc", "target_value": "xyz", "bonus_amount": "bad"}),
+            ("POST", "/api/pilotage/simulate", {"anglais_students": "abc", "ad_budget": "", "fixed_costs": None, "commission_pct": "bad"}),
+        ]
+        for method, url, payload in fuzz:
+            r = self.client.post(url, headers=hdrs, json=payload)
+            self.assertLess(r.status_code, 500, f"Unexpected 500 on {url}")
+
+        # 2. Failed email send must not increment sent_email in dispatch_codir_minute
+        with db.get_conn() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (username, display_name, role, phone, email, password_hash, created_at) VALUES ('pv_fail_user', 'PV Tester', 'commercial', '', 'pv.fail@example.com', 'x', '2026-12-01T00:00:00')"
+            )
+        r_pv = self.client.post(
+            "/api/pilotage/minutes",
+            headers=hdrs,
+            json={"meeting_date": "2026-12-02", "title": "PV Failure Check", "decisions": "Test"},
+        )
+        mid = r_pv.get_json()["item"]["id"]
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("campaigns.send_direct_email", return_value={"ok": False, "error": "SMTP absent"}):
+            r_disp = self.client.post(f"/api/pilotage/minutes/{mid}/dispatch", headers=hdrs, json={"channel": "email"})
+        self.assertEqual(r_disp.status_code, 200)
+        self.assertEqual(r_disp.get_json()["sent_email"], 0)
+        self.client.delete(f"/api/pilotage/minutes/{mid}", headers=hdrs)
+
+        # 3. Cross-workspace reward isolation
+        with db.get_conn() as conn:
+            c1 = conn.execute(
+                "INSERT INTO contacts (email, full_name, workspace_id, created_at, updated_at) VALUES ('ws1.only@example.com', 'WS1 User', 1, '2026-12-01T00:00:00', '2026-12-01T00:00:00')"
+            ).lastrowid
+        with self.client.session_transaction() as sess:
+            sess["workspace_id"] = 2
+        r_iso = self.client.post(
+            "/api/growth/referrals/reward",
+            headers=hdrs,
+            json={"contact_id": c1, "reward_label": "Cross WS", "amount": 1000},
+        )
+        self.assertEqual(r_iso.status_code, 400)
+        with self.client.session_transaction() as sess:
+            sess["workspace_id"] = 1
+
+        # 4. External https:// logo URLs are not prefixed with base_url in CODIR templates
+        with db.get_conn() as conn:
+            old_logo = conn.execute("SELECT logo_url FROM workspaces WHERE id = 1").fetchone()["logo_url"]
+            conn.execute("UPDATE workspaces SET logo_url = 'https://cdn.example.com/logo.png' WHERE id = 1")
+        try:
+            r_plan = self.client.get("/codir/plan-strategique")
+            txt_plan = r_plan.get_data(as_text=True)
+            self.assertIn('src="https://cdn.example.com/logo.png"', txt_plan)
+            self.assertNotIn('/https://cdn.example.com', txt_plan)
+
+            r_pv_view = self.client.get("/codir/pv/1")
+            txt_pv = r_pv_view.get_data(as_text=True)
+            self.assertIn('src="https://cdn.example.com/logo.png"', txt_pv)
+            self.assertNotIn('/https://cdn.example.com', txt_pv)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("UPDATE workspaces SET logo_url = ? WHERE id = 1", (old_logo,))
+
 
 if __name__ == "__main__":
     unittest.main()

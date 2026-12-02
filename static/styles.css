@@ -1277,3 +1277,14 @@ body.boardroom-mode .icon-btn:hover { background: #1e293b; color: #f3f4f6; }
 body.boardroom-mode .dropdown-menu { background: #111827; border-color: #262f42; }
 body.boardroom-mode .dropdown-menu a { color: #e5e7eb; }
 body.boardroom-mode .dropdown-menu a:hover { background: #1e293b; }
+
+/* Salle CODIR 3D stage & fullscreen support */
+.codir-stage {
+  position: relative;
+  width: 100%;
+  height: 500px;
+}
+#codir3dWrapper:fullscreen .codir-stage,
+#codir3dWrapper:-webkit-full-screen .codir-stage {
+  height: calc(100vh - 54px);
+}

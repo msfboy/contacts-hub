@@ -8615,9 +8615,13 @@ function renderCodirPillars() {
   grid.querySelectorAll(".cd-pil-del").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!window.confirm("Supprimer ce pilier stratégique ?")) return;
-      await api(`/api/codir/pillars/${btn.dataset.id}`, { method: "DELETE" });
-      toast("Pilier supprimé.", "success");
-      loadCodirHub();
+      try {
+        await api(`/api/codir/pillars/${btn.dataset.id}`, { method: "DELETE" });
+        toast("Pilier supprimé.", "success");
+        loadCodirHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
     });
   });
 }
@@ -8669,9 +8673,13 @@ function renderCodirKpis() {
   tb.querySelectorAll(".cd-kpi-del").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!window.confirm("Supprimer ce KPI ?")) return;
-      await api(`/api/codir/kpis/${btn.dataset.id}`, { method: "DELETE" });
-      toast("KPI supprimé.", "success");
-      loadCodirHub();
+      try {
+        await api(`/api/codir/kpis/${btn.dataset.id}`, { method: "DELETE" });
+        toast("KPI supprimé.", "success");
+        loadCodirHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
     });
   });
 }
@@ -8708,13 +8716,17 @@ function renderCodirActions() {
     btn.addEventListener("click", async () => {
       const a = actions.find((x) => Number(x.id) === Number(btn.dataset.id));
       if (!a) return;
-      await api(`/api/codir/actions/${a.id}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...a, status: "done", progress: 100 }),
-      });
-      toast("Action soldée ✅", "success");
-      loadCodirHub();
+      try {
+        await api(`/api/codir/actions/${a.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...a, status: "done", progress: 100 }),
+        });
+        toast("Action soldée ✅", "success");
+        loadCodirHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
     });
   });
   tb.querySelectorAll(".cd-act-edit").forEach((btn) => {
@@ -8736,9 +8748,13 @@ function renderCodirActions() {
   tb.querySelectorAll(".cd-act-del").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!window.confirm("Supprimer cette action ?")) return;
-      await api(`/api/codir/actions/${btn.dataset.id}`, { method: "DELETE" });
-      toast("Action supprimée.", "success");
-      loadCodirHub();
+      try {
+        await api(`/api/codir/actions/${btn.dataset.id}`, { method: "DELETE" });
+        toast("Action supprimée.", "success");
+        loadCodirHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
     });
   });
 }
@@ -8781,9 +8797,13 @@ function renderCodirSeatsTable() {
   tb.querySelectorAll(".cd-seat-del").forEach((btn) => {
     btn.addEventListener("click", async () => {
       if (!window.confirm("Retirer ce siège de la Salle CODIR 3D ?")) return;
-      await api(`/api/codir/seats/${btn.dataset.id}`, { method: "DELETE" });
-      toast("Siège retiré.", "success");
-      loadCodirHub();
+      try {
+        await api(`/api/codir/seats/${btn.dataset.id}`, { method: "DELETE" });
+        toast("Siège retiré.", "success");
+        loadCodirHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
     });
   });
 }
@@ -8822,6 +8842,10 @@ $("codirFullscreenBtn")?.addEventListener("click", () => {
   if (!el) return;
   if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
   else document.exitFullscreen?.();
+});
+
+document.addEventListener("fullscreenchange", () => {
+  setTimeout(() => window.Codir3D?.resize(), 60);
 });
 
 // Forms
@@ -8863,14 +8887,18 @@ $("cdPillarForm")?.addEventListener("submit", async (e) => {
     status: ($("cdPilStatus")?.value || "on_track").trim(),
     description: ($("cdPilDesc")?.value || "").trim(),
   };
-  await api(id ? `/api/codir/pillars/${id}` : "/api/codir/pillars", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  toast("Stratégie enregistrée !", "success");
-  $("cdPillarForm")?.classList.add("hidden");
-  loadCodirHub();
+  try {
+    await api(id ? `/api/codir/pillars/${id}` : "/api/codir/pillars", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast("Stratégie enregistrée !", "success");
+    $("cdPillarForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 $("cdNewKpiBtn")?.addEventListener("click", () => { $("cdKpiEditId").value = ""; $("cdKpiForm")?.reset(); $("cdKpiForm")?.classList.toggle("hidden"); });
@@ -8887,14 +8915,18 @@ $("cdKpiForm")?.addEventListener("submit", async (e) => {
     unit: ($("cdKpiUnit")?.value || "").trim(),
     owner_name: ($("cdKpiOwner")?.value || "").trim(),
   };
-  await api(id ? `/api/codir/kpis/${id}` : "/api/codir/kpis", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  toast("KPI enregistré !", "success");
-  $("cdKpiForm")?.classList.add("hidden");
-  loadCodirHub();
+  try {
+    await api(id ? `/api/codir/kpis/${id}` : "/api/codir/kpis", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast("KPI enregistré !", "success");
+    $("cdKpiForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 $("cdNewActionBtn")?.addEventListener("click", () => { $("cdActEditId").value = ""; $("cdActionForm")?.reset(); $("cdActionForm")?.classList.toggle("hidden"); });
@@ -8912,14 +8944,18 @@ $("cdActionForm")?.addEventListener("submit", async (e) => {
     progress: Number($("cdActProg")?.value || 0),
     notes: ($("cdActNotes")?.value || "").trim(),
   };
-  await api(id ? `/api/codir/actions/${id}` : "/api/codir/actions", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  toast("Action enregistrée !", "success");
-  $("cdActionForm")?.classList.add("hidden");
-  loadCodirHub();
+  try {
+    await api(id ? `/api/codir/actions/${id}` : "/api/codir/actions", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast("Action enregistrée !", "success");
+    $("cdActionForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 $("cdNewSeatBtn")?.addEventListener("click", () => { $("cdSeatEditId").value = ""; $("cdSeatForm")?.reset(); $("cdSeatForm")?.classList.toggle("hidden"); });
@@ -8936,14 +8972,18 @@ $("cdSeatForm")?.addEventListener("submit", async (e) => {
     skin_tone: ($("cdSeatSkin")?.value || "#8d5524").trim(),
     is_chair: !!$("cdSeatChair")?.checked,
   };
-  await api(id ? `/api/codir/seats/${id}` : "/api/codir/seats", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  toast("Membre ajouté autour de la table 3D !", "success");
-  $("cdSeatForm")?.classList.add("hidden");
-  loadCodirHub();
+  try {
+    await api(id ? `/api/codir/seats/${id}` : "/api/codir/seats", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast("Membre ajouté autour de la table 3D !", "success");
+    $("cdSeatForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 // =========================================================================
@@ -9035,9 +9075,13 @@ async function loadPilotagePnl() {
         : '<tr><td colspan="7" class="empty-cell">Aucune dépense enregistrée.</td></tr>';
       eTb.querySelectorAll(".pe-exp-del").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          await api(`/api/pilotage/expenses/${btn.dataset.id}`, { method: "DELETE" });
-          toast("Dépense supprimée.", "success");
-          loadPilotagePnl();
+          try {
+            await api(`/api/pilotage/expenses/${btn.dataset.id}`, { method: "DELETE" });
+            toast("Dépense supprimée.", "success");
+            loadPilotagePnl();
+          } catch (e) {
+            toast(e.message, "error");
+          }
         });
       });
     }
@@ -9128,9 +9172,13 @@ async function loadPilotageOkrs() {
     });
     tb.querySelectorAll(".pe-okr-del").forEach((btn) => {
       btn.addEventListener("click", async () => {
-        await api(`/api/pilotage/okrs/${btn.dataset.id}`, { method: "DELETE" });
-        toast("Objectif supprimé.", "success");
-        loadPilotageOkrs();
+        try {
+          await api(`/api/pilotage/okrs/${btn.dataset.id}`, { method: "DELETE" });
+          toast("Objectif supprimé.", "success");
+          loadPilotageOkrs();
+        } catch (e) {
+          toast(e.message, "error");
+        }
       });
     });
   } catch (e) {
@@ -9153,17 +9201,23 @@ $("peOkrForm")?.addEventListener("submit", async (e) => {
     unit: ($("peOkrUnit")?.value || "inscrits").trim(),
     bonus_amount: Number($("peOkrBonusAmt")?.value || 0),
   };
-  await api(id ? `/api/pilotage/okrs/${id}` : "/api/pilotage/okrs", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  toast("Objectif enregistré !", "success");
-  $("peOkrForm")?.classList.add("hidden");
-  loadPilotageOkrs();
+  try {
+    await api(id ? `/api/pilotage/okrs/${id}` : "/api/pilotage/okrs", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast("Objectif enregistré !", "success");
+    $("peOkrForm")?.classList.add("hidden");
+    loadPilotageOkrs();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 // 3. PV CODIR & DIFFUSION
+let peLastBriefs = [];
+
 async function loadPilotageMinutes() {
   try {
     const data = await api("/api/pilotage/minutes");
@@ -9205,16 +9259,17 @@ async function loadPilotageMinutes() {
           toast(`Briefs générés (WA envoyés: ${res.sent_wa} · Emails: ${res.sent_email})`, "success");
           const prev = $("pePvDispatchPreview");
           if (prev) {
+            peLastBriefs = res.briefs || [];
             prev.classList.remove("hidden");
             prev.innerHTML =
               `<strong>📤 Aperçu des briefs personnalisés envoyés/prêts par membre :</strong>` +
-              (res.briefs || [])
+              peLastBriefs
                 .map(
-                  (b) => `
+                  (b, idx) => `
                   <div style="margin-top:8px;padding:8px 10px;background:#fff;border:1px solid var(--border);border-radius:8px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;">
                       <strong>${esc(b.member)} (${esc(b.job_title)}) — ${b.actions_count} action(s)</strong>
-                      <button type="button" class="btn btn-secondary btn-sm pe-pv-copy-brief" data-msg="${esc(b.message)}">📋 Copier</button>
+                      <button type="button" class="btn btn-secondary btn-sm pe-pv-copy-brief" data-idx="${idx}">📋 Copier</button>
                     </div>
                     <pre style="font-size:12px;white-space:pre-wrap;margin-top:4px;font-family:inherit;">${esc(b.message)}</pre>
                   </div>
@@ -9223,7 +9278,8 @@ async function loadPilotageMinutes() {
                 .join("");
             prev.querySelectorAll(".pe-pv-copy-brief").forEach((cb) => {
               cb.addEventListener("click", async () => {
-                await navigator.clipboard.writeText(cb.dataset.msg || "");
+                const brief = peLastBriefs[Number(cb.dataset.idx)];
+                await navigator.clipboard.writeText((brief && brief.message) || "");
                 toast("Message copié !", "success");
               });
             });
@@ -9254,9 +9310,13 @@ async function loadPilotageMinutes() {
     list.querySelectorAll(".pe-pv-del").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (!window.confirm("Supprimer ce PV CODIR ?")) return;
-        await api(`/api/pilotage/minutes/${btn.dataset.id}`, { method: "DELETE" });
-        toast("PV supprimé.", "success");
-        loadPilotageMinutes();
+        try {
+          await api(`/api/pilotage/minutes/${btn.dataset.id}`, { method: "DELETE" });
+          toast("PV supprimé.", "success");
+          loadPilotageMinutes();
+        } catch (e) {
+          toast(e.message, "error");
+        }
       });
     });
   } catch (e) {
@@ -9284,14 +9344,18 @@ $("pePvForm")?.addEventListener("submit", async (e) => {
     decisions: ($("pePvDec")?.value || "").trim(),
     blockers: ($("pePvBlock")?.value || "").trim(),
   };
-  await api(id ? `/api/pilotage/minutes/${id}` : "/api/pilotage/minutes", {
-    method: id ? "PUT" : "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  toast("PV CODIR enregistré !", "success");
-  $("pePvForm")?.classList.add("hidden");
-  loadPilotageMinutes();
+  try {
+    await api(id ? `/api/pilotage/minutes/${id}` : "/api/pilotage/minutes", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast("PV CODIR enregistré !", "success");
+    $("pePvForm")?.classList.add("hidden");
+    loadPilotageMinutes();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 // 4. MÉTÉO ENTREPRISE & RADAR DES RISQUES
