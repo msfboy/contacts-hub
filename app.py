@@ -2832,8 +2832,10 @@ def api_wa_broadcasts_list():
 @app.route("/api/wa/broadcasts/preview", methods=["POST"])
 def api_wa_broadcasts_preview():
     filters = request.get_json(force=True, silent=True) or {}
+    if not filters.get("workspace_id"):
+        filters["workspace_id"] = _active_ws_id()
     aud = wa_broadcast.query_audience(filters)
-    return jsonify({"count": len(aud), "sample": aud[:8]})
+    return jsonify({"count": len(aud), "items": aud, "sample": aud[:8]})
 
 
 @app.route("/api/wa/broadcasts", methods=["POST"])
@@ -2843,16 +2845,24 @@ def api_wa_broadcasts_create():
     tpl = (data.get("message_tpl") or "").strip()
     if not tpl:
         return jsonify({"error": "Message de campagne requis."}), 400
+    filters = dict(data.get("filters") or {})
+    if not filters.get("workspace_id"):
+        filters["workspace_id"] = _active_ws_id()
     res = wa_broadcast.create_and_start_broadcast(
         name=name,
         message_tpl=tpl,
-        filters=data.get("filters") or {},
+        filters=filters,
         delay_min=int(data.get("delay_min_sec") or 18),
         delay_max=int(data.get("delay_max_sec") or 40),
     )
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
     return jsonify(res)
+
+
+@app.route("/api/wa/broadcasts/<int:bid>/recipients", methods=["GET"])
+def api_wa_broadcast_recipients(bid: int):
+    return jsonify({"items": wa_broadcast.list_broadcast_recipients(bid)})
 
 
 @app.route("/api/wa/broadcasts/<int:bid>/stop", methods=["POST"])
@@ -4244,6 +4254,8 @@ def api_email_send_direct():
     body = (data.get("body") or "").strip()
     cid = data.get("contact_id")
     to_name = (data.get("to_name") or "").strip()
+    raw_smtp_id = data.get("smtp_account_id")
+    smtp_account_id = int(raw_smtp_id) if str(raw_smtp_id or "").strip().isdigit() else None
     if cid is not None and not to_email:
         with db.get_conn() as conn:
             r = conn.execute("SELECT email, full_name FROM contacts WHERE id = ?", (int(cid),)).fetchone()
@@ -4257,6 +4269,7 @@ def api_email_send_direct():
         to_name=to_name,
         workspace_id=ws_id,
         contact_id=int(cid) if cid else None,
+        smtp_account_id=smtp_account_id,
     )
     if not res.get("ok"):
         return jsonify(res), 400

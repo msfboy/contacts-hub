@@ -887,6 +887,85 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertEqual(r_em.status_code, 200)
             self.assertTrue(r_em.get_json()["ok"])
 
+            # 2b. Explicit SMTP sender account selection in /api/email/send-direct
+            with db.get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO smtp_accounts (label, host, port, username, password, from_name, use_tls, daily_limit, enabled, created_at)
+                    VALUES ('Second SMTP', 'smtp.example.com', 587, 'sales@msf.tg', ?, 'MSF Sales', 1, 500, 1, '2026-01-01T00:00:00')
+                    """,
+                    (db.encrypt_secret("secret456"),),
+                )
+                smtp2_id = conn.execute("SELECT id FROM smtp_accounts WHERE username = 'sales@msf.tg'").fetchone()["id"]
+            r_em2 = self.client.post(
+                "/api/email/send-direct",
+                headers=hdrs,
+                json={
+                    "to_email": "direct.prospect@example.com",
+                    "subject": "Choix expéditeur",
+                    "body": "Test choix SMTP.",
+                    "contact_id": cid,
+                    "smtp_account_id": smtp2_id,
+                },
+            )
+            self.assertEqual(r_em2.status_code, 200)
+            self.assertEqual(r_em2.get_json()["from_email"], "sales@msf.tg")
+
+            # 2c. Targeted WhatsApp Broadcast preview, explicit selection, exclusions & manual phones
+            import wa_broadcast
+            db.upsert_contacts(
+                records=[
+                    {"email": "bc1@example.com", "full_name": "Koffi BroadcastOne", "phone": "+22890111222", "company": "AlphaTech"},
+                    {"email": "bc2@example.com", "full_name": "Ama BroadcastTwo", "phone": "+22890333444", "company": "BetaSARL"},
+                ],
+                source_type="manual",
+                source_name="test20",
+                extra_tag="BC_TEST",
+            )
+            r_prev = self.client.post(
+                "/api/wa/broadcasts/preview",
+                headers=hdrs,
+                json={"tag": "BC_TEST", "search": "AlphaTech", "limit": 10},
+            )
+            self.assertEqual(r_prev.status_code, 200)
+            prev_data = r_prev.get_json()
+            self.assertEqual(prev_data["count"], 1)
+            self.assertEqual(prev_data["items"][0]["full_name"], "Koffi BroadcastOne")
+
+            aud_full = wa_broadcast.query_audience({"tag": "BC_TEST", "limit": 10})
+            self.assertEqual(len(aud_full), 2)
+            koffi_id = next(x["id"] for x in aud_full if "BroadcastOne" in x["full_name"])
+            ama_id = next(x["id"] for x in aud_full if "BroadcastTwo" in x["full_name"])
+            aud_excl = wa_broadcast.query_audience({"tag": "BC_TEST", "excluded_contact_ids": [ama_id]})
+            self.assertEqual([x["id"] for x in aud_excl], [koffi_id])
+
+            aud_sel = wa_broadcast.query_audience({
+                "selected_contact_ids": [koffi_id],
+                "manual_phones": ["Invité Manuel;+22890555666"],
+            })
+            self.assertEqual(len(aud_sel), 2)
+            self.assertEqual(aud_sel[1]["full_name"], "Invité Manuel")
+
+            with patch("wa_client.bridge_get", return_value={"state": "connected"}):
+                r_bc = self.client.post(
+                    "/api/wa/broadcasts",
+                    headers=hdrs,
+                    json={
+                        "name": "Campagne Cible Test",
+                        "message_tpl": "Bonjour {prenom}",
+                        "filters": {"selected_contact_ids": [koffi_id], "manual_phones": ["+22890555666"]},
+                        "delay_min_sec": 8,
+                        "delay_max_sec": 8,
+                    },
+                )
+            self.assertEqual(r_bc.status_code, 200)
+            bid = r_bc.get_json()["broadcast_id"]
+            self.assertEqual(r_bc.get_json()["total_count"], 2)
+            self.client.post(f"/api/wa/broadcasts/{bid}/stop", headers=hdrs)
+            r_recs = self.client.get(f"/api/wa/broadcasts/{bid}/recipients")
+            self.assertEqual(r_recs.status_code, 200)
+            self.assertEqual(len(r_recs.get_json()["items"]), 2)
+
         # 3. Official Catalog (3 Poles + Electronic & Physical Books) & Paid Fulfillment
         r_cat_pub = self.client.get("/catalogue?rep=afi_scorp")
         self.assertEqual(r_cat_pub.status_code, 200)

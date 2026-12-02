@@ -98,44 +98,127 @@ def trigger_auto_welcome_wa(
     threading.Thread(target=_bg, daemon=True).start()
 
 
-def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
-    clauses = ["phone != ''"]
-    params: List[Any] = []
-    if filters.get("workspace_id"):
-        clauses.append("COALESCE(workspace_id, 1) = ?")
-        params.append(int(filters["workspace_id"]))
-    if filters.get("status"):
-        clauses.append("status = ?")
-        params.append(filters["status"])
-    if filters.get("tag"):
-        clauses.append("LOWER(tags) LIKE ?")
-        params.append(f"%{filters['tag'].strip().lower()}%")
-    if filters.get("source_type"):
-        clauses.append("source_type = ?")
-        params.append(filters["source_type"])
-    if filters.get("min_score"):
-        clauses.append("lead_score >= ?")
-        params.append(int(filters["min_score"]))
-    clauses.append("status != 'unsubscribed'")
+def _parse_manual_phones(raw_manual: Any) -> List[Dict[str, Any]]:
+    if not raw_manual:
+        return []
+    if isinstance(raw_manual, list):
+        lines = [str(x).strip() for x in raw_manual if str(x).strip()]
+    else:
+        lines = [ln.strip() for ln in str(raw_manual).replace(",", "\n").splitlines() if ln.strip()]
+    out: List[Dict[str, Any]] = []
+    for ln in lines[:200]:
+        name_part = ""
+        phone_part = ln
+        for sep in (";", "|", "\t"):
+            if sep in ln:
+                left, right = ln.split(sep, 1)
+                name_part = left.strip()
+                phone_part = right.strip()
+                break
+        fmt = wa_client.format_plus_phone(phone_part)
+        digits = wa_client.normalize_digits(fmt)
+        if len(digits) < 6:
+            continue
+        display = name_part or fmt
+        first = display.split(" ")[0] if name_part else ""
+        out.append({
+            "id": None,
+            "full_name": display,
+            "first_name": first,
+            "last_name": "",
+            "email": "",
+            "phone": fmt,
+            "company": "",
+            "status": "manual",
+            "lead_score": 0,
+            "tags": "Manuel",
+        })
+    return out
 
-    sql = f"""
-        SELECT id, full_name, first_name, last_name, email, phone, company, status, lead_score, tags
-        FROM contacts
-        WHERE {' AND '.join(clauses)}
-        ORDER BY lead_score DESC, id DESC
-        LIMIT 250
-    """
-    with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
-    # Deduplicate by normalized phone digits
+
+def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    filters = filters or {}
+    has_explicit_ids = isinstance(filters.get("selected_contact_ids"), list)
+    selected_ids = [int(x) for x in (filters.get("selected_contact_ids") or []) if str(x).strip().isdigit()]
+    excluded_ids = {int(x) for x in (filters.get("excluded_contact_ids") or []) if str(x).strip().isdigit()}
+    limit = max(1, min(int(filters.get("limit") or 250), 500))
+
+    rows: List[Dict[str, Any]] = []
+    if has_explicit_ids:
+        if selected_ids:
+            clauses = [f"id IN ({','.join('?' for _ in selected_ids)})", "phone != ''", "status != 'unsubscribed'"]
+            params: List[Any] = list(selected_ids)
+            if filters.get("workspace_id"):
+                clauses.append("COALESCE(workspace_id, 1) = ?")
+                params.append(int(filters["workspace_id"]))
+            sql = f"""
+                SELECT id, full_name, first_name, last_name, email, phone, company, status, lead_score, tags
+                FROM contacts
+                WHERE {' AND '.join(clauses)}
+                ORDER BY lead_score DESC, id DESC
+                LIMIT ?
+            """
+            with db.get_conn() as conn:
+                rows = [dict(r) for r in conn.execute(sql, params + [limit]).fetchall()]
+    else:
+        clauses = ["phone != ''"]
+        params = []
+        if filters.get("workspace_id"):
+            clauses.append("COALESCE(workspace_id, 1) = ?")
+            params.append(int(filters["workspace_id"]))
+        if filters.get("status"):
+            clauses.append("status = ?")
+            params.append(filters["status"])
+        if filters.get("tag"):
+            clauses.append("LOWER(tags) LIKE ?")
+            params.append(f"%{filters['tag'].strip().lower()}%")
+        if filters.get("source_type"):
+            clauses.append("source_type = ?")
+            params.append(filters["source_type"])
+        if filters.get("country"):
+            clauses.append("LOWER(country) LIKE ?")
+            params.append(f"%{filters['country'].strip().lower()}%")
+        if filters.get("search"):
+            q_like = f"%{filters['search'].strip().lower()}%"
+            clauses.append(
+                "(LOWER(full_name) LIKE ? OR LOWER(phone) LIKE ? OR LOWER(email) LIKE ? OR LOWER(company) LIKE ? OR LOWER(tags) LIKE ?)"
+            )
+            params.extend([q_like, q_like, q_like, q_like, q_like])
+        if filters.get("min_score"):
+            clauses.append("lead_score >= ?")
+            params.append(int(filters["min_score"]))
+        clauses.append("status != 'unsubscribed'")
+
+        sql = f"""
+            SELECT id, full_name, first_name, last_name, email, phone, company, status, lead_score, tags
+            FROM contacts
+            WHERE {' AND '.join(clauses)}
+            ORDER BY lead_score DESC, id DESC
+            LIMIT ?
+        """
+        with db.get_conn() as conn:
+            rows = [dict(r) for r in conn.execute(sql, params + [limit]).fetchall()]
+
+    # Deduplicate by normalized phone digits & apply exclusions + manual phones
     seen = set()
-    unique = []
+    unique: List[Dict[str, Any]] = []
     for r in rows:
+        if r.get("id") and int(r["id"]) in excluded_ids:
+            continue
         d = wa_client.normalize_digits(r["phone"])
         if len(d) < 6 or d in seen:
             continue
         seen.add(d)
         unique.append(r)
+
+    for mr in _parse_manual_phones(filters.get("manual_phones")):
+        d = wa_client.normalize_digits(mr["phone"])
+        if len(d) < 6 or d in seen:
+            continue
+        seen.add(d)
+        unique.append(mr)
+        if len(unique) >= 500:
+            break
     return unique
 
 
@@ -152,7 +235,7 @@ def create_and_start_broadcast(
 
     audience = query_audience(filters)
     if not audience:
-        return {"ok": False, "error": "Aucun contact avec numéro de téléphone ne correspond à ce filtre."}
+        return {"ok": False, "error": "Aucun contact sélectionné ou joignable sur WhatsApp pour cette cible."}
 
     d_min = max(8, min(int(delay_min or 18), 180))
     d_max = max(d_min, min(int(delay_max or 40), 300))
@@ -168,13 +251,14 @@ def create_and_start_broadcast(
         )
         bid = cur.lastrowid
         for c in audience:
-            conn.execute(
+            rcur = conn.execute(
                 """
                 INSERT INTO wa_broadcast_recipients (broadcast_id, contact_id, phone, full_name, status)
                 VALUES (?, ?, ?, ?, 'pending')
                 """,
                 (bid, c["id"], wa_client.format_plus_phone(c["phone"]), c.get("full_name") or c.get("email") or c["phone"]),
             )
+            c["_rec_id"] = rcur.lastrowid
 
     stop_ev = threading.Event()
     _stop_flags[bid] = stop_ev
@@ -202,19 +286,33 @@ def _run_broadcast_worker(
         text = render_wa_template(message_tpl, c)
         res = wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=15.0)
         now = _now()
+        rec_id = c.get("_rec_id")
         with db.get_conn() as conn:
             if res.get("ok"):
                 sent += 1
-                conn.execute(
-                    "UPDATE wa_broadcast_recipients SET status = 'sent', sent_at = ? WHERE broadcast_id = ? AND contact_id = ?",
-                    (now, bid, c["id"]),
-                )
+                if rec_id:
+                    conn.execute(
+                        "UPDATE wa_broadcast_recipients SET status = 'sent', sent_at = ? WHERE id = ?",
+                        (now, rec_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE wa_broadcast_recipients SET status = 'sent', sent_at = ? WHERE broadcast_id = ? AND phone = ?",
+                        (now, bid, phone),
+                    )
             else:
                 failed += 1
-                conn.execute(
-                    "UPDATE wa_broadcast_recipients SET status = 'failed', error = ?, sent_at = ? WHERE broadcast_id = ? AND contact_id = ?",
-                    (str(res.get("error") or "Échec")[:200], now, bid, c["id"]),
-                )
+                err_txt = str(res.get("error") or "Échec")[:200]
+                if rec_id:
+                    conn.execute(
+                        "UPDATE wa_broadcast_recipients SET status = 'failed', error = ?, sent_at = ? WHERE id = ?",
+                        (err_txt, now, rec_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE wa_broadcast_recipients SET status = 'failed', error = ?, sent_at = ? WHERE broadcast_id = ? AND phone = ?",
+                        (err_txt, now, bid, phone),
+                    )
             conn.execute(
                 "UPDATE wa_broadcasts SET sent_count = ?, failed_count = ? WHERE id = ?",
                 (sent, failed, bid),
@@ -244,4 +342,14 @@ def stop_broadcast(bid: int) -> Dict[str, Any]:
 def list_broadcasts() -> List[Dict[str, Any]]:
     with db.get_conn() as conn:
         rows = conn.execute("SELECT * FROM wa_broadcasts ORDER BY id DESC LIMIT 30").fetchall()
+        return [dict(r) for r in rows]
+
+
+def list_broadcast_recipients(bid: int) -> List[Dict[str, Any]]:
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, broadcast_id, contact_id, phone, full_name, status, error, sent_at "
+            "FROM wa_broadcast_recipients WHERE broadcast_id = ? ORDER BY id ASC",
+            (int(bid),),
+        ).fetchall()
         return [dict(r) for r in rows]

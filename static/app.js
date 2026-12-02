@@ -340,6 +340,11 @@ async function loadStats() {
     const curCampTag = $("campTag").value;
     $("campTag").innerHTML = tagOpts;
     $("campTag").value = curCampTag;
+    if ($("bcTagsDatalist")) {
+      $("bcTagsDatalist").innerHTML = (s.top_tags || [])
+        .map((t) => `<option value="${esc(t.tag)}">${esc(t.tag)} (${t.count})</option>`)
+        .join("");
+    }
 
     const curDom = $("filterDomain").value;
     $("filterDomain").innerHTML =
@@ -3710,6 +3715,12 @@ async function loadWaTemplates() {
         '<option value="">✨ Modèle…</option>' +
         waTemplatesCache.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
     }
+    const bcQuickSel = $("bcQuickTplSelect");
+    if (bcQuickSel) {
+      bcQuickSel.innerHTML =
+        '<option value="">— Rédaction libre ou choisir un modèle —</option>' +
+        waTemplatesCache.map((t) => `<option value="${t.id}">${esc(t.name)}</option>`).join("");
+    }
     if (waTemplatesCache.length) {
       const prevGeneric = waTemplatesCache.find(
         (x) => String(x.id) === String(prevId) && !isPersonalizedTemplateName(x.name)
@@ -4829,14 +4840,135 @@ switchTab("dashboard");
 
 // ---------------- WHATSAPP BROADCASTS & AUTO-WELCOME ----------------
 
+let _bcAudienceItems = [];
+let _bcSelectedIds = new Set();
+let _bcAudienceLoaded = false;
+
 async function loadBroadcastHub() {
   try {
     const cfg = await api("/api/wa/auto-welcome");
     if ($("waAutoWelcomeEnabled")) $("waAutoWelcomeEnabled").checked = Boolean(cfg.enabled);
     if ($("waAutoWelcomeTpl")) $("waAutoWelcomeTpl").value = cfg.template || "";
   } catch {}
+  if (!waTemplatesCache.length) {
+    loadWaTemplates();
+  }
   loadBroadcastList();
 }
+
+function getManualBcPhones() {
+  return ($("bcManualPhones")?.value || "")
+    .split(/[\n,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function updateBcSelectedBadge() {
+  const manualCnt = getManualBcPhones().length;
+  const totalSelected = _bcSelectedIds.size + manualCnt;
+  if ($("bcSelectedBadge")) {
+    $("bcSelectedBadge").textContent =
+      `✅ ${_bcSelectedIds.size} / ${_bcAudienceItems.length} contact(s) CRM coché(s)` +
+      (manualCnt ? ` + ${manualCnt} numéro(s) manuel(s)` : "");
+  }
+  if ($("bcAudienceBadge") && (_bcAudienceLoaded || manualCnt > 0)) {
+    $("bcAudienceBadge").textContent = `👥 ${totalSelected} destinataire(s) prêt(s) pour l'envoi`;
+  }
+}
+
+function renderBcAudienceTable() {
+  const tbody = $("bcAudienceTbody");
+  if (!tbody) return;
+  const q = ($("bcAudSearch")?.value || "").trim().toLowerCase();
+  const filtered = _bcAudienceItems.filter((c) => {
+    if (!q) return true;
+    const hay = `${c.full_name || ""} ${c.phone || ""} ${c.company || ""} ${c.tags || ""} ${c.email || ""}`.toLowerCase();
+    return hay.includes(q);
+  });
+  tbody.innerHTML = filtered.length
+    ? filtered
+        .map((c) => {
+          const cid = Number(c.id);
+          const checked = _bcSelectedIds.has(cid) ? "checked" : "";
+          return `
+            <tr>
+              <td><input type="checkbox" class="bc-aud-chk" data-id="${cid}" ${checked} /></td>
+              <td>
+                <strong>${esc(c.full_name || c.email || c.phone)}</strong>
+                <div class="subtitle" style="font-size:11px;">${esc(c.email || "")}</div>
+              </td>
+              <td><code>${esc(c.phone || "")}</code></td>
+              <td>
+                <div>${esc(c.company || "—")}</div>
+                <div class="subtitle" style="font-size:11px;">${esc(c.tags || "")}</div>
+              </td>
+              <td>${scoreBadge(c.lead_score || 0)}</td>
+            </tr>
+          `;
+        })
+        .join("")
+    : '<tr><td colspan="5" class="empty-cell">Aucun contact ne correspond aux filtres. Cochez ci-dessous ou ajoutez un contact / numéro manuel.</td></tr>';
+
+  tbody.querySelectorAll(".bc-aud-chk").forEach((chk) => {
+    chk.addEventListener("change", () => {
+      const cid = Number(chk.dataset.id);
+      if (chk.checked) _bcSelectedIds.add(cid);
+      else _bcSelectedIds.delete(cid);
+      updateBcSelectedBadge();
+    });
+  });
+  updateBcSelectedBadge();
+}
+
+async function loadBcAudiencePreview() {
+  const res = await api("/api/wa/broadcasts/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(getBcFilters()),
+  });
+  _bcAudienceItems = res.items || res.sample || [];
+  _bcSelectedIds = new Set(_bcAudienceItems.filter((x) => x.id != null).map((x) => Number(x.id)));
+  _bcAudienceLoaded = true;
+  $("bcAudiencePanel")?.classList.remove("hidden");
+  renderBcAudienceTable();
+  return res;
+}
+
+async function openBcDetailsModal(bid, name) {
+  if ($("bcDetailsTitle")) $("bcDetailsTitle").textContent = `👥 Destinataires — ${name || "#" + bid}`;
+  const tbody = $("bcDetailsTbody");
+  if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="empty-cell">Chargement…</td></tr>';
+  $("bcDetailsModal")?.classList.remove("hidden");
+  try {
+    const res = await api(`/api/wa/broadcasts/${bid}/recipients`);
+    const rows = res.items || [];
+    const stMap = {
+      sent: '<span class="badge badge-st-client">✅ Envoyé</span>',
+      failed: '<span class="badge badge-st-lost">❌ Échec</span>',
+      pending: '<span class="badge badge-tag">⏳ En attente</span>',
+    };
+    if (tbody) {
+      tbody.innerHTML = rows.length
+        ? rows
+            .map(
+              (r) => `
+            <tr>
+              <td><strong>${esc(r.full_name || r.phone)}</strong></td>
+              <td><code>${esc(r.phone || "")}</code></td>
+              <td>${stMap[r.status] || esc(r.status)}</td>
+              <td style="font-size:12px;">${esc(r.error || (r.sent_at || "").replace("T", " ").slice(0, 16) || "—")}</td>
+            </tr>`
+            )
+            .join("")
+        : '<tr><td colspan="4" class="empty-cell">Aucun destinataire enregistré.</td></tr>';
+    }
+  } catch (e) {
+    if (tbody) tbody.innerHTML = `<tr><td colspan="4" class="empty-cell">${esc(e.message)}</td></tr>`;
+  }
+}
+
+$("closeBcDetailsBtn")?.addEventListener("click", () => $("bcDetailsModal")?.classList.add("hidden"));
+$("closeBcDetailsBtn2")?.addEventListener("click", () => $("bcDetailsModal")?.classList.add("hidden"));
 
 async function loadBroadcastList() {
   try {
@@ -4865,12 +4997,18 @@ async function loadBroadcastList() {
           <td>${b.delay_min_sec}–${b.delay_max_sec}s</td>
           <td>${esc((b.created_at || "").replace("T", " ").slice(0, 16))}</td>
           <td class="col-actions">
-            ${b.status === "running" ? `<button class="btn btn-danger btn-sm bc-stop-btn" data-id="${b.id}">⏹ Stop</button>` : "—"}
+            <div style="display:flex;gap:4px;">
+              <button class="btn btn-secondary btn-xs bc-details-btn" data-id="${b.id}" data-name="${esc(b.name || "")}" title="Voir les destinataires">👁️</button>
+              ${b.status === "running" ? `<button class="btn btn-danger btn-xs bc-stop-btn" data-id="${b.id}">⏹ Stop</button>` : ""}
+            </div>
           </td>
         </tr>
       `
       )
       .join("");
+    tbody.querySelectorAll(".bc-details-btn").forEach((btn) => {
+      btn.addEventListener("click", () => openBcDetailsModal(Number(btn.dataset.id), btn.dataset.name));
+    });
     tbody.querySelectorAll(".bc-stop-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         await api(`/api/wa/broadcasts/${btn.dataset.id}/stop`, { method: "POST" });
@@ -4886,9 +5024,88 @@ function getBcFilters() {
     workspace_id: state.workspaceId || 1,
     status: $("bcFilterStatus")?.value || "",
     tag: ($("bcFilterTag")?.value || "").trim(),
+    search: ($("bcFilterSearch")?.value || "").trim(),
+    source_type: $("bcFilterSource")?.value || "",
     min_score: Number($("bcFilterScore")?.value || 0),
+    limit: Number($("bcFilterLimit")?.value || 100),
   };
 }
+
+$("bcQuickTplSelect")?.addEventListener("change", (e) => {
+  const t = waTemplatesCache.find((x) => String(x.id) === String(e.target.value));
+  if (t && $("bcMessageTpl")) {
+    $("bcMessageTpl").value = t.body || "";
+    $("bcMessageTpl").focus();
+  }
+});
+$("bcAudSearch")?.addEventListener("input", renderBcAudienceTable);
+$("bcManualPhones")?.addEventListener("input", updateBcSelectedBadge);
+$("bcSelectAllBtn")?.addEventListener("click", () => {
+  const q = ($("bcAudSearch")?.value || "").trim().toLowerCase();
+  _bcAudienceItems.forEach((c) => {
+    const hay = `${c.full_name || ""} ${c.phone || ""} ${c.company || ""} ${c.tags || ""} ${c.email || ""}`.toLowerCase();
+    if (!q || hay.includes(q)) _bcSelectedIds.add(Number(c.id));
+  });
+  renderBcAudienceTable();
+});
+$("bcDeselectAllBtn")?.addEventListener("click", () => {
+  const q = ($("bcAudSearch")?.value || "").trim().toLowerCase();
+  if (!q) {
+    _bcSelectedIds.clear();
+  } else {
+    _bcAudienceItems.forEach((c) => {
+      const hay = `${c.full_name || ""} ${c.phone || ""} ${c.company || ""} ${c.tags || ""} ${c.email || ""}`.toLowerCase();
+      if (hay.includes(q)) _bcSelectedIds.delete(Number(c.id));
+    });
+  }
+  renderBcAudienceTable();
+});
+
+let _bcAddTimer = null;
+$("bcAddContactSearch")?.addEventListener("input", () => {
+  clearTimeout(_bcAddTimer);
+  const box = $("bcAddContactResults");
+  const q = ($("bcAddContactSearch")?.value || "").trim();
+  if (!q || q.length < 2) {
+    box?.classList.add("hidden");
+    return;
+  }
+  _bcAddTimer = setTimeout(async () => {
+    try {
+      const data = await api(`/api/contacts?q=${encodeURIComponent(q)}&per_page=10`);
+      const rows = (data.items || []).filter((c) => (c.phone || "").trim() && c.status !== "unsubscribed");
+      if (!box) return;
+      box.innerHTML = rows.length
+        ? rows
+            .map(
+              (c) => `
+          <div class="bc-pick-item" data-idx="${c.id}" style="padding:8px 10px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:12.5px;">
+            <strong>${esc(c.full_name || c.email)}</strong> · <code>${esc(c.phone)}</code>
+            <div class="subtitle" style="font-size:11px;">${esc(c.company || "")} ${c.tags ? "· " + esc(c.tags) : ""}</div>
+          </div>`
+            )
+            .join("")
+        : '<div style="padding:8px 10px;font-size:12px;color:#64748b;">Aucun contact avec WhatsApp trouvé.</div>';
+      box.classList.remove("hidden");
+      box.querySelectorAll(".bc-pick-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          const picked = rows.find((r) => Number(r.id) === Number(el.dataset.idx));
+          if (!picked) return;
+          if (!_bcAudienceItems.some((x) => Number(x.id) === Number(picked.id))) {
+            _bcAudienceItems.unshift(picked);
+          }
+          _bcSelectedIds.add(Number(picked.id));
+          _bcAudienceLoaded = true;
+          $("bcAudiencePanel")?.classList.remove("hidden");
+          if ($("bcAddContactSearch")) $("bcAddContactSearch").value = "";
+          box.classList.add("hidden");
+          renderBcAudienceTable();
+          toast(`${picked.full_name || picked.phone} ajouté à la cible !`, "success");
+        });
+      });
+    } catch {}
+  }, 240);
+});
 
 $("saveWaAutoWelcomeBtn")?.addEventListener("click", async () => {
   try {
@@ -4908,12 +5125,10 @@ $("saveWaAutoWelcomeBtn")?.addEventListener("click", async () => {
 
 $("bcPreviewBtn")?.addEventListener("click", async () => {
   try {
-    const res = await api("/api/wa/broadcasts/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(getBcFilters()),
-    });
-    $("bcAudienceBadge").textContent = `👥 ${res.count} contact(s) joignable(s) sur WhatsApp`;
+    const res = await loadBcAudiencePreview();
+    if (!res.count) {
+      toast("Aucun contact joignable ne correspond à ces filtres. Ajoutez manuellement ci-dessous.", "info");
+    }
   } catch (e) {
     toast(e.message, "error");
   }
@@ -4922,20 +5137,55 @@ $("bcPreviewBtn")?.addEventListener("click", async () => {
 $("bcStartBtn")?.addEventListener("click", async () => {
   const msg = ($("bcMessageTpl")?.value || "").trim();
   if (!msg) return toast("Rédigez d'abord le message de la campagne.", "error");
-  if (!confirm("Lancer cette campagne Broadcast WhatsApp ? Les messages seront envoyés progressivement avec délai de sécurité.")) return;
+  const manualPhones = getManualBcPhones();
+  if (!_bcAudienceLoaded && manualPhones.length === 0) {
+    try {
+      await loadBcAudiencePreview();
+      toast(
+        "Vérifiez la liste des contacts ciblés ci-dessous, cochez/décochez puis recliquez sur 🚀 Lancer le Broadcast.",
+        "info"
+      );
+    } catch (e) {
+      toast(e.message, "error");
+    }
+    return;
+  }
+  const selectedIds = Array.from(_bcSelectedIds);
+  const totalTargeted = selectedIds.length + manualPhones.length;
+  if (totalTargeted === 0) {
+    return toast("Cochez au moins 1 contact ou saisissez 1 numéro manuel avant de lancer.", "error");
+  }
+  const sampleNames = _bcAudienceItems
+    .filter((c) => _bcSelectedIds.has(Number(c.id)))
+    .slice(0, 3)
+    .map((c) => c.full_name || c.phone)
+    .concat(manualPhones.slice(0, 2));
+  const previewStr = sampleNames.join(", ") + (totalTargeted > sampleNames.length ? ` (+${totalTargeted - sampleNames.length})` : "");
+  if (
+    !confirm(
+      `Lancer cette campagne WhatsApp vers exactement ${totalTargeted} destinataire(s) ?\nCible : ${previewStr}\n\nLes messages seront envoyés progressivement avec délai de sécurité.`
+    )
+  ) {
+    return;
+  }
   try {
+    const filters = {
+      ...getBcFilters(),
+      selected_contact_ids: selectedIds,
+      manual_phones: manualPhones,
+    };
     const res = await api("/api/wa/broadcasts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: ($("bcName")?.value || "").trim(),
         message_tpl: msg,
-        filters: getBcFilters(),
+        filters,
         delay_min_sec: Number($("bcDelayMin")?.value || 18),
         delay_max_sec: Number($("bcDelayMax")?.value || 40),
       }),
     });
-    toast(`Broadcast lancé vers ${res.total_count} contact(s) !`, "success");
+    toast(`Broadcast lancé vers ${res.total_count} contact(s) exact(s) !`, "success");
     loadBroadcastList();
   } catch (e) {
     toast(e.message, "error");
@@ -6601,12 +6851,47 @@ const DIRECT_EMAIL_TEMPLATES = {
   },
 };
 
+function renderDirectEmailTplOptions() {
+  const sel = $("deTemplateSelect");
+  if (!sel) return;
+  const savedOpts = (state.templates || [])
+    .map((t) => `<option value="tpl:${t.id}">${esc(t.name)}</option>`)
+    .join("");
+  sel.innerHTML =
+    '<option value="">— Rédaction libre —</option>' +
+    '<optgroup label="⚡ Modèles rapides MSF GROUP">' +
+    '<option value="masterclass">🚀 Invitation Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>' +
+    '<option value="ebook">📱 Offre Librairie (E-Books &amp; Livres Physiques)</option>' +
+    '<option value="b2b_audit">⚙️ Proposition Mini-Audit Gratuit PME (Pôle 3)</option>' +
+    '<option value="followup_j7">⏳ Rappel Expiration Bon 15 000 FCFA (48h)</option>' +
+    "</optgroup>" +
+    (savedOpts ? `<optgroup label="📂 Modèles enregistrés (${state.templates.length})">${savedOpts}</optgroup>` : "");
+}
+
+function applyDirectEmailContact(c, { resetIfNoMatch = true } = {}) {
+  if (!c) return;
+  if ($("deToEmail")) $("deToEmail").value = c.email || "";
+  if ($("deToName")) $("deToName").value = c.full_name || c.display_name || "";
+  if ($("deContactId")) $("deContactId").value = c.id || "";
+  const matchedEmailTpl = findPersonalizedTemplate(state.templates, c);
+  if (matchedEmailTpl) {
+    if ($("deSubject")) $("deSubject").value = matchedEmailTpl.subject || "";
+    if ($("deBody")) $("deBody").value = matchedEmailTpl.body || "";
+    toast(`Modèle email personnalisé chargé : ${matchedEmailTpl.name}`, "info");
+  } else if (resetIfNoMatch) {
+    const first = (c.first_name || (c.full_name || "").split(" ")[0] || "").trim();
+    if ($("deSubject")) $("deSubject").value = first ? `Bonjour ${first} — MSF GROUP` : "";
+  }
+}
+
 async function openDirectEmailModal({ email = "", name = "", contactId = "", contact = null } = {}) {
   const modal = $("directEmailModal");
   if (!modal) return;
   if ($("deToEmail")) $("deToEmail").value = email || "";
+  if ($("deToName")) $("deToName").value = name || "";
   if ($("deContactId")) $("deContactId").value = contactId || "";
-  if ($("deTemplateSelect")) $("deTemplateSelect").value = "";
+  if ($("deContactSearch")) $("deContactSearch").value = name && email ? `${name} (${email})` : "";
+  if ($("deContactResults")) $("deContactResults").classList.add("hidden");
   if ($("deSubject")) $("deSubject").value = "";
   if ($("deBody")) $("deBody").value = "";
   if (!state.templates.length) {
@@ -6614,15 +6899,31 @@ async function openDirectEmailModal({ email = "", name = "", contactId = "", con
       await loadTemplates();
     } catch (_) {}
   }
-  const matchedEmailTpl = findPersonalizedTemplate(state.templates, contact || (name ? { full_name: name } : null));
-  if (matchedEmailTpl) {
-    if ($("deSubject")) $("deSubject").value = matchedEmailTpl.subject || "";
-    if ($("deBody")) $("deBody").value = matchedEmailTpl.body || "";
-    toast(`Modèle email personnalisé chargé : ${matchedEmailTpl.name}`, "info");
-  } else if ($("deSubject")) {
-    $("deSubject").value = name ? `Bonjour ${name.split(" ")[0]} — MSF GROUP` : "";
+  renderDirectEmailTplOptions();
+  if ($("deTemplateSelect")) $("deTemplateSelect").value = "";
+
+  const targetContact = contact || (name ? { full_name: name, email } : null);
+  if (targetContact) {
+    applyDirectEmailContact(targetContact, { resetIfNoMatch: true });
   }
   modal.classList.remove("hidden");
+
+  const smtpSel = $("deSmtpAccountSelect");
+  if (smtpSel) {
+    try {
+      const smtpRes = await api("/api/smtp-accounts");
+      const accs = (smtpRes.items || []).filter((a) => Number(a.enabled) === 1);
+      smtpSel.innerHTML =
+        '<option value="">🔄 Automatique (compte actif par défaut)</option>' +
+        accs
+          .map((a) => {
+            const left = Math.max(0, Number(a.daily_limit || 0) - Number(a.sent_today || 0));
+            return `<option value="${a.id}">✉️ ${esc(a.label || a.username)} — ${esc(a.username)} (${left} restant(s)/j)</option>`;
+          })
+          .join("");
+    } catch (_) {}
+  }
+
   const hint = $("deSmtpHint");
   if (hint) {
     try {
@@ -6635,8 +6936,59 @@ async function openDirectEmailModal({ email = "", name = "", contactId = "", con
   }
 }
 
+let _deSearchTimer = null;
+$("deContactSearch")?.addEventListener("input", () => {
+  clearTimeout(_deSearchTimer);
+  const box = $("deContactResults");
+  const q = ($("deContactSearch")?.value || "").trim();
+  if (!q || q.length < 2) {
+    box?.classList.add("hidden");
+    return;
+  }
+  _deSearchTimer = setTimeout(async () => {
+    try {
+      const data = await api(`/api/contacts?q=${encodeURIComponent(q)}&per_page=12`);
+      const rows = (data.items || []).filter(
+        (c) => (c.email || "").includes("@") && !(c.email || "").toLowerCase().endsWith(".local")
+      );
+      if (!box) return;
+      box.innerHTML = rows.length
+        ? rows
+            .map(
+              (c) => `
+          <div class="de-pick-item" data-id="${c.id}" style="padding:8px 11px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:12.5px;">
+            <strong>${esc(c.full_name || c.email)}</strong> · <span style="color:#006e89;">${esc(c.email)}</span>
+            <div class="subtitle" style="font-size:11px;">${esc(c.company || "")} ${c.tags ? "· " + esc(c.tags) : ""}</div>
+          </div>`
+            )
+            .join("")
+        : '<div style="padding:8px 11px;font-size:12px;color:#64748b;">Aucun contact avec email valide trouvé.</div>';
+      box.classList.remove("hidden");
+      box.querySelectorAll(".de-pick-item").forEach((el) => {
+        el.addEventListener("click", () => {
+          const picked = rows.find((r) => Number(r.id) === Number(el.dataset.id));
+          if (!picked) return;
+          if ($("deContactSearch")) $("deContactSearch").value = `${picked.full_name || picked.email} (${picked.email})`;
+          box.classList.add("hidden");
+          applyDirectEmailContact(picked, { resetIfNoMatch: !($("deBody")?.value || "").trim() });
+        });
+      });
+    } catch {}
+  }, 220);
+});
+
 $("deTemplateSelect")?.addEventListener("change", () => {
-  const tpl = DIRECT_EMAIL_TEMPLATES[$("deTemplateSelect").value];
+  const val = $("deTemplateSelect").value;
+  if (!val) return;
+  if (val.startsWith("tpl:")) {
+    const tid = val.slice(4);
+    const saved = (state.templates || []).find((x) => String(x.id) === String(tid));
+    if (!saved) return;
+    if ($("deSubject")) $("deSubject").value = saved.subject || "";
+    if ($("deBody")) $("deBody").value = saved.body || "";
+    return;
+  }
+  const tpl = DIRECT_EMAIL_TEMPLATES[val];
   if (!tpl) return;
   if ($("deSubject")) $("deSubject").value = tpl.subject;
   if ($("deBody")) $("deBody").value = tpl.body;
@@ -6647,20 +6999,22 @@ $("closeDirectEmailBtn")?.addEventListener("click", () => $("directEmailModal")?
 $("deCancelBtn")?.addEventListener("click", () => $("directEmailModal")?.classList.add("hidden"));
 $("deSendBtn")?.addEventListener("click", async () => {
   const to_email = ($("deToEmail")?.value || "").trim();
+  const to_name = ($("deToName")?.value || "").trim();
   const subject = ($("deSubject")?.value || "").trim();
   const body = ($("deBody")?.value || "").trim();
   const contact_id = $("deContactId")?.value ? Number($("deContactId").value) : null;
+  const smtp_account_id = $("deSmtpAccountSelect")?.value ? Number($("deSmtpAccountSelect").value) : null;
   if (!to_email || !subject || !body) {
     toast("Renseignez l'email, l'objet et le message.", "error");
     return;
   }
   try {
-    await api("/api/email/send-direct", {
+    const res = await api("/api/email/send-direct", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ to_email, subject, body, contact_id }),
+      body: JSON.stringify({ to_email, to_name, subject, body, contact_id, smtp_account_id }),
     });
-    toast(`Email envoyé à ${to_email} !`, "success");
+    toast(`Email envoyé à ${to_email}${res.from_email ? ` (via ${res.from_email})` : ""} !`, "success");
     $("directEmailModal")?.classList.add("hidden");
     if ($("deSubject")) $("deSubject").value = "";
     if ($("deBody")) $("deBody").value = "";

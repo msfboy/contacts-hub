@@ -815,7 +815,7 @@
 
             <div class="card" style="padding:18px;">
               <h3 style="margin:0 0 8px;">📣 Nouvelle Campagne Broadcast WhatsApp</h3>
-              <p class="subtitle" style="margin-bottom:12px;">Envoi personnalisé avec délais aléatoires anti-blocage entre chaque message.</p>
+              <p class="subtitle" style="margin-bottom:12px;">Sélectionnez exactement votre cible (filtres, cases à cocher par contact, ajout individuel ou numéros manuels) avant d'envoyer.</p>
               <div class="form-grid">
                 <label class="field full"><span>Nom de la campagne *</span><input type="text" id="bcName" class="input" placeholder="Ex: Relance Rentrée Anglais Pro" /></label>
                 <label class="field">
@@ -829,13 +829,36 @@
                     <option value="client">Client</option>
                   </select>
                 </label>
-                <label class="field"><span>Tag cible (optionnel)</span><input type="text" id="bcFilterTag" class="input" placeholder="Ex: WhatsApp, Facebook Ads…" /></label>
+                <label class="field">
+                  <span>Tag cible (choisir ou saisir)</span>
+                  <input type="text" id="bcFilterTag" list="bcTagsDatalist" class="input" placeholder="Ex: ENQUETTE, Bootcamp IA…" />
+                  <datalist id="bcTagsDatalist"></datalist>
+                </label>
+                <label class="field"><span>Recherche (nom, entreprise, tél)</span><input type="text" id="bcFilterSearch" class="input" placeholder="Ex: Prodeo, Lomé, +228…" /></label>
+                <label class="field">
+                  <span>Source</span>
+                  <select id="bcFilterSource" class="select">
+                    <option value="">Toutes les sources</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="form">Formulaire</option>
+                    <option value="event">Événement / Bootcamp</option>
+                    <option value="import">Import CSV/Excel</option>
+                    <option value="manual">Manuel</option>
+                  </select>
+                </label>
                 <label class="field"><span>Score minimum</span><input type="number" id="bcFilterScore" class="input" value="0" min="0" max="100" /></label>
-                <label class="field"><span>Délai sécurité (sec min / max)</span>
+                <label class="field"><span>Nombre max d'envois</span><input type="number" id="bcFilterLimit" class="input" value="100" min="1" max="500" /></label>
+                <label class="field full"><span>Délai sécurité (sec min / max)</span>
                   <div style="display:flex;gap:6px;">
                     <input type="number" id="bcDelayMin" class="input" value="18" min="8" max="180" />
                     <input type="number" id="bcDelayMax" class="input" value="40" min="10" max="300" />
                   </div>
+                </label>
+                <label class="field full">
+                  <span>Charger un modèle WhatsApp existant (optionnel)</span>
+                  <select id="bcQuickTplSelect" class="select">
+                    <option value="">— Rédaction libre ou choisir un modèle —</option>
+                  </select>
                 </label>
                 <label class="field full">
                   <span>Message (variables : <code>{prenom}</code> <code>{nom}</code> <code>{entreprise}</code>)</span>
@@ -843,9 +866,38 @@
                 </label>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
-                <button class="btn btn-secondary btn-sm" id="bcPreviewBtn">👥 Prévisualiser l'audience</button>
+                <button class="btn btn-secondary btn-sm" id="bcPreviewBtn">👥 Prévisualiser &amp; Choisir les contacts</button>
                 <button class="btn btn-primary btn-sm" id="bcStartBtn">🚀 Lancer le Broadcast</button>
                 <span class="subtitle" id="bcAudienceBadge" style="font-size:12.5px;"></span>
+              </div>
+
+              <!-- Interactive Target Control Panel -->
+              <div id="bcAudiencePanel" class="hidden" style="margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:12px;background:#f8fafc;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <strong id="bcSelectedBadge" style="font-size:13px;color:var(--primary);">0 contact(s) sélectionné(s)</strong>
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <input type="text" id="bcAudSearch" class="input input-sm" placeholder="🔎 Filtrer cette liste…" style="width:180px;" />
+                    <button type="button" class="btn btn-secondary btn-xs" id="bcSelectAllBtn">☑ Tout cocher</button>
+                    <button type="button" class="btn btn-ghost btn-xs" id="bcDeselectAllBtn">☐ Tout décocher</button>
+                  </div>
+                </div>
+                <div class="table-wrap" style="max-height:240px;overflow:auto;background:#fff;border-radius:8px;border:1px solid var(--border);">
+                  <table class="data-table">
+                    <thead><tr><th style="width:32px;"></th><th>Contact</th><th>Téléphone</th><th>Entreprise / Tag</th><th>Score</th></tr></thead>
+                    <tbody id="bcAudienceTbody"></tbody>
+                  </table>
+                </div>
+                <div class="form-grid" style="margin-top:10px;">
+                  <label class="field" style="position:relative;">
+                    <span>➕ Ajouter un contact précis du CRM</span>
+                    <input type="text" id="bcAddContactSearch" class="input input-sm" placeholder="Tapez un nom, email ou numéro…" autocomplete="off" />
+                    <div id="bcAddContactResults" class="hidden" style="position:absolute;top:100%;left:0;right:0;z-index:20;background:#fff;border:1px solid var(--border);border-radius:8px;max-height:180px;overflow:auto;box-shadow:0 8px 24px rgba(0,0,0,0.12);"></div>
+                  </label>
+                  <label class="field">
+                    <span>📱 Numéros supplémentaires (optionnel, 1 par ligne)</span>
+                    <textarea id="bcManualPhones" class="input" rows="2" placeholder="+22890000000 ou Koffi;+22890000000"></textarea>
+                  </label>
+                </div>
               </div>
             </div>
           </div>
@@ -2935,9 +2987,20 @@ Virement</textarea></label>
       </div>
       <div class="modal-body">
         <input type="hidden" id="deContactId" />
+        <input type="hidden" id="deToName" />
         <div id="deSmtpHint" class="subtitle" style="font-size:11.5px;margin-bottom:8px;"></div>
         <div class="form-grid">
-          <label class="field full"><span>Modèle rapide MSF GROUP (optionnel)</span>
+          <label class="field full"><span>Expéditeur (Compte SMTP d'envoi)</span>
+            <select id="deSmtpAccountSelect" class="select">
+              <option value="">🔄 Automatique (compte actif par défaut)</option>
+            </select>
+          </label>
+          <label class="field full" style="position:relative;">
+            <span>🔍 Choisir un contact CRM (ou saisissez librement ci-dessous)</span>
+            <input type="text" id="deContactSearch" class="input" placeholder="Tapez un nom, prénom, entreprise ou email…" autocomplete="off" />
+            <div id="deContactResults" class="hidden" style="position:absolute;top:100%;left:0;right:0;z-index:30;background:#fff;border:1px solid var(--border);border-radius:10px;max-height:200px;overflow:auto;box-shadow:0 10px 28px rgba(15,23,42,0.16);"></div>
+          </label>
+          <label class="field full"><span>Modèle rapide ou enregistré (optionnel)</span>
             <select id="deTemplateSelect" class="select">
               <option value="">— Rédaction libre —</option>
               <option value="masterclass">🚀 Invitation Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>
@@ -3006,6 +3069,30 @@ Virement</textarea></label>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelEditCatBtn">Annuler</button>
         <button type="button" class="btn btn-primary" id="saveEditCatBtn">💾 Enregistrer les modifications</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Broadcast Recipients Details Modal -->
+  <div class="modal-backdrop hidden" id="bcDetailsModal">
+    <div class="modal modal-lg" style="max-width:680px;">
+      <div class="modal-header">
+        <div>
+          <h2 id="bcDetailsTitle">👥 Destinataires de la campagne</h2>
+          <div class="subtitle" style="font-size:12px;">Suivi détaillé contact par contact (Envoyé / Échec / En attente).</div>
+        </div>
+        <button type="button" class="icon-btn" id="closeBcDetailsBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="table-wrap" style="max-height:360px;overflow:auto;">
+          <table class="data-table">
+            <thead><tr><th>Contact</th><th>Téléphone</th><th>Statut</th><th>Heure / Erreur</th></tr></thead>
+            <tbody id="bcDetailsTbody"></tbody>
+          </table>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="closeBcDetailsBtn2">Fermer</button>
       </div>
     </div>
   </div>
@@ -3092,6 +3179,6 @@ Virement</textarea></label>
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="/static/app.js?v=20261202-catalog-edit"></script>
+  <script src="/static/app.js?v=20261202-target-control"></script>
 </body>
 </html>

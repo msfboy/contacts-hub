@@ -124,7 +124,7 @@ def check_deliverability(domain: str) -> Dict[str, Any]:
 _smtp_rr_index = 0
 
 
-def _pick_smtp_account() -> Optional[Dict[str, Any]]:
+def _pick_smtp_account(smtp_account_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
     global _smtp_rr_index
     today = datetime.now().strftime("%Y-%m-%d")
 
@@ -134,6 +134,12 @@ def _pick_smtp_account() -> Optional[Dict[str, Any]]:
             "UPDATE smtp_accounts SET sent_today = 0, last_sent_date = ? WHERE last_sent_date != ?",
             (today, today),
         )
+        if smtp_account_id is not None and int(smtp_account_id or 0) > 0:
+            row = conn.execute(
+                "SELECT * FROM smtp_accounts WHERE id = ? AND enabled = 1",
+                (int(smtp_account_id),),
+            ).fetchone()
+            return dict(row) if row else None
         rows = [
             dict(r)
             for r in conn.execute(
@@ -295,6 +301,7 @@ def send_direct_email(
     to_name: str = "",
     workspace_id: int = 1,
     contact_id: Optional[int] = None,
+    smtp_account_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Send an immediate 1-to-1 direct email (contact or team collaborator) using configured SMTP."""
     recipient = _clean_header(to_email).lower()
@@ -305,11 +312,11 @@ def send_direct_email(
     if not subj or not body_raw:
         return {"ok": False, "error": "Objet et message requis."}
 
-    smtp_acc = _pick_smtp_account()
+    smtp_acc = _pick_smtp_account(smtp_account_id=smtp_account_id)
     if not smtp_acc:
         return {
             "ok": False,
-            "error": "Aucun serveur SMTP configuré. Configurez votre SMTP dans Emailing → Délivrabilité & Multi-SMTP.",
+            "error": "Aucun serveur SMTP sélectionné ou configuré. Vérifiez Emailing → Délivrabilité & Multi-SMTP.",
         }
 
     ws = db.get_workspace(int(workspace_id or 1))
@@ -366,7 +373,7 @@ def send_direct_email(
                     "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'email', ?, ?)",
                     (int(contact_id), f"✉️ Email envoyé : {subj}", now),
                 )
-        return {"ok": True, "tracking_id": tracking_id, "to_email": recipient}
+        return {"ok": True, "tracking_id": tracking_id, "to_email": recipient, "from_email": username}
     except Exception as exc:
         err = str(exc)
         with db.get_conn() as conn:
