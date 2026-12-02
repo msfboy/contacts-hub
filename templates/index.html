@@ -2958,6 +2958,58 @@ Virement</textarea></label>
     </div>
   </div>
 
+  <!-- Edit Catalog Item Modal -->
+  <div class="modal-backdrop hidden" id="editCatalogItemModal">
+    <div class="modal modal-lg" style="max-width:680px;">
+      <div class="modal-header">
+        <div>
+          <h2>✏️ Modifier le Produit / Service</h2>
+          <div class="subtitle" style="font-size:12px;">Contrôle complet sur le titre, les tarifs, la description, l'image et la visibilité publique sur <code>/catalogue</code>.</div>
+        </div>
+        <button type="button" class="icon-btn" id="closeEditCatModalBtn">✕</button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="editCatId" />
+        <div class="form-grid">
+          <label class="field full"><span>Titre du produit / service *</span><input type="text" id="editCatTitle" class="input" placeholder="Ex: Formation Anglais Pratique" /></label>
+          <label class="field full"><span>Sous-titre / Accroche</span><input type="text" id="editCatSubtitle" class="input" placeholder="Ex: Sessions Matin, Midi & Soir · Présentiel ou en ligne" /></label>
+          <label class="field"><span>Catégorie &amp; Format *</span>
+            <select id="editCatCategory" class="select">
+              <option value="book_ebook">📱 Livre Électronique (E-Book PDF)</option>
+              <option value="book_physical">📖 Livre Physique (Papier)</option>
+              <option value="pole_1">🌍 Pôle 1 · Langues &amp; Communication</option>
+              <option value="pole_2">💻 Pôle 2 · Informatique &amp; IA</option>
+              <option value="pole_3">⚙️ Pôle 3 · Automatisation &amp; Processus</option>
+            </select>
+          </label>
+          <label class="field"><span>Prix (FCFA) *</span><input type="number" id="editCatPrice" class="input" min="0" step="500" /></label>
+          <label class="field"><span>Stock (-1 = illimité)</span><input type="number" id="editCatStock" class="input" /></label>
+          <label class="field"><span>Lien PDF / Drive ou Formulaire (/f/... /event/...)</span><input type="text" id="editCatDeliveryUrl" class="input" placeholder="https://... ou /f/... ou local:..." /></label>
+          <label class="field full"><span>Description complète</span><textarea id="editCatDescription" class="input" rows="3" placeholder="Détails du programme ou du livre..."></textarea></label>
+          <label class="field full">
+            <span>Image / Flyer (URL ou upload direct PNG/JPG/WEBP)</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="text" id="editCatImageUrl" class="input" style="flex:1;" placeholder="/static/flyers/... ou https://..." />
+              <button type="button" class="btn btn-secondary btn-sm" id="editCatUploadImgBtn">📤 Importer image</button>
+              <input type="file" id="editCatImageFileInput" class="hidden" accept=".jpg,.jpeg,.png,.webp" />
+            </div>
+            <div id="editCatImgPreview" style="margin-top:8px;display:none;background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:8px;max-width:220px;">
+              <img id="editCatImgPreviewEl" alt="Aperçu image article" style="max-height:140px;width:auto;max-width:100%;object-fit:contain;border-radius:6px;display:block;margin:0 auto;" />
+            </div>
+          </label>
+          <div class="field full" style="display:flex;gap:18px;flex-wrap:wrap;flex-direction:row;align-items:center;padding-top:4px;">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;"><input type="checkbox" id="editCatActive" checked /> ✅ Visible dans la boutique publique</label>
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;"><input type="checkbox" id="editCatFeatured" /> ⭐ Mettre en avant</label>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="cancelEditCatBtn">Annuler</button>
+        <button type="button" class="btn btn-primary" id="saveEditCatBtn">💾 Enregistrer les modifications</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Onboarding Wizard Modal (3 steps) -->
   <div class="modal-backdrop hidden" id="onboardingModal">
     <div class="modal modal-lg">
@@ -3040,6 +3092,6 @@ Virement</textarea></label>
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="/static/app.js?v=20261202-logo-fit"></script>
+  <script src="/static/app.js?v=20261202-catalog-edit"></script>
 </body>
 </html>

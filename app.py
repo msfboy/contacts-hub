@@ -4771,6 +4771,18 @@ def api_catalog_upload_pdf(item_id: int):
     return jsonify(res)
 
 
+@app.route("/api/catalog/items/<int:item_id>/upload-image", methods=["POST"])
+def api_catalog_upload_image(item_id: int):
+    f = request.files.get("file")
+    if not f:
+        return jsonify({"ok": False, "error": "Fichier image manquant."}), 400
+    res = catalog_hub.save_item_image_file(item_id, f.filename or "image.png", f.read())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("catalog_image_uploaded", f"Image attachée item={item_id} ({res['filename']})")
+    return jsonify(res)
+
+
 @app.route("/api/catalog/orders/<int:oid>/mark-delivered", methods=["POST"])
 def api_catalog_mark_delivered(oid: int):
     res = catalog_hub.mark_order_delivered(oid)

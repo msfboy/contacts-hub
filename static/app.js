@@ -6696,6 +6696,110 @@ $("catPdfFileInput")?.addEventListener("change", async (e) => {
   }
 });
 
+let _catalogItemsCache = [];
+
+function updateEditCatImgPreview(url) {
+  const box = $("editCatImgPreview");
+  const img = $("editCatImgPreviewEl");
+  if (!box || !img) return;
+  const safe = url && safeUrl(url) !== "#" ? safeUrl(url) : "";
+  if (safe) {
+    img.src = safe;
+    box.style.display = "block";
+  } else {
+    img.removeAttribute("src");
+    box.style.display = "none";
+  }
+}
+
+function openEditCatalogModal(itemId) {
+  const it = _catalogItemsCache.find((x) => Number(x.id) === Number(itemId));
+  if (!it) return toast("Article introuvable dans la liste.", "error");
+  if ($("editCatId")) $("editCatId").value = it.id;
+  if ($("editCatTitle")) $("editCatTitle").value = it.title || "";
+  if ($("editCatSubtitle")) $("editCatSubtitle").value = it.subtitle || "";
+  if ($("editCatCategory")) $("editCatCategory").value = it.category || "pole_1";
+  if ($("editCatPrice")) $("editCatPrice").value = it.price ?? 0;
+  if ($("editCatStock")) $("editCatStock").value = it.stock ?? -1;
+  if ($("editCatDeliveryUrl")) $("editCatDeliveryUrl").value = it.delivery_url || "";
+  if ($("editCatDescription")) $("editCatDescription").value = it.description || "";
+  if ($("editCatImageUrl")) $("editCatImageUrl").value = it.image_url || "";
+  updateEditCatImgPreview(it.image_url || "");
+  if ($("editCatActive")) $("editCatActive").checked = Number(it.is_active ?? 1) === 1;
+  if ($("editCatFeatured")) $("editCatFeatured").checked = Number(it.featured ?? 0) === 1;
+  $("editCatalogItemModal")?.classList.remove("hidden");
+}
+
+function closeEditCatalogModal() {
+  $("editCatalogItemModal")?.classList.add("hidden");
+}
+
+$("closeEditCatModalBtn")?.addEventListener("click", closeEditCatalogModal);
+$("cancelEditCatBtn")?.addEventListener("click", closeEditCatalogModal);
+$("editCatImageUrl")?.addEventListener("input", (e) => updateEditCatImgPreview(e.target.value.trim()));
+$("editCatUploadImgBtn")?.addEventListener("click", () => $("editCatImageFileInput")?.click());
+$("editCatImageFileInput")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  const itemId = Number($("editCatId")?.value || 0);
+  if (!file || !itemId) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  const btn = $("editCatUploadImgBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`/api/catalog/items/${itemId}/upload-image`, {
+      method: "POST",
+      headers: { "X-CSRF-Token": state.csrfToken || "" },
+      body: fd,
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) throw new Error(data.error || "Erreur d'upload image");
+    if ($("editCatImageUrl")) $("editCatImageUrl").value = data.image_url || "";
+    updateEditCatImgPreview(data.image_url || "");
+    toast("Image importée et liée à l'article !", "success");
+    loadCatalogAdmin();
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+    e.target.value = "";
+  }
+});
+
+$("saveEditCatBtn")?.addEventListener("click", async () => {
+  const itemId = Number($("editCatId")?.value || 0);
+  if (!itemId) return;
+  const title = ($("editCatTitle")?.value || "").trim();
+  if (!title) return toast("Le titre du produit / service est requis.", "error");
+  const btn = $("saveEditCatBtn");
+  if (btn) btn.disabled = true;
+  try {
+    await api(`/api/catalog/items/${itemId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title,
+        subtitle: ($("editCatSubtitle")?.value || "").trim(),
+        description: ($("editCatDescription")?.value || "").trim(),
+        category: ($("editCatCategory")?.value || "pole_1").trim(),
+        price: Number($("editCatPrice")?.value || 0),
+        stock: Number($("editCatStock")?.value ?? -1),
+        delivery_url: ($("editCatDeliveryUrl")?.value || "").trim(),
+        image_url: ($("editCatImageUrl")?.value || "").trim(),
+        is_active: $("editCatActive")?.checked ? 1 : 0,
+        featured: $("editCatFeatured")?.checked ? 1 : 0,
+      }),
+    });
+    closeEditCatalogModal();
+    toast("Article mis à jour dans la boutique !", "success");
+    loadCatalogAdmin();
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
 async function loadCatalogAdmin() {
   const itemsTbody = $("catItemsTbody");
   const ordersTbody = $("catOrdersTbody");
@@ -6704,6 +6808,7 @@ async function loadCatalogAdmin() {
     const [ci, co] = await Promise.all([api("/api/catalog/items"), api("/api/catalog/orders")]);
     if (itemsTbody) {
       const items = ci.items || [];
+      _catalogItemsCache = items;
       itemsTbody.innerHTML = items.length
         ? items.map((it) => {
             const fmtBadge = it.item_format === "ebook"
@@ -6712,10 +6817,14 @@ async function loadCatalogAdmin() {
             const pdfStatus = it.delivery_url
               ? `<span class="badge badge-st-client" style="font-size:10.5px;">📎 Fichier/Lien prêt</span>`
               : (it.item_format === "ebook" ? `<span class="badge badge-st-followup" style="font-size:10.5px;">⚠️ PDF manquant</span>` : "");
+            const imgBadge = it.image_url ? `<span class="badge badge-manual" style="font-size:10.5px;">🖼️ Image</span>` : "";
+            const featBadge = it.featured ? `<span class="badge badge-tag" style="font-size:10.5px;">⭐ En avant</span>` : "";
+            const visBadge = Number(it.is_active ?? 1) === 0 ? `<span class="badge badge-st-lost" style="font-size:10.5px;">🙈 Masqué</span>` : "";
+            const isAct = Number(it.is_active ?? 1) === 1;
             return `
-              <tr>
+              <tr style="${isAct ? "" : "opacity:0.6;"}">
                 <td>
-                  <strong>${esc(it.title)}</strong> ${pdfStatus}
+                  <strong>${esc(it.title)}</strong> ${pdfStatus} ${imgBadge} ${featBadge} ${visBadge}
                   <div class="subtitle" style="font-size:11.5px;">${esc(it.subtitle || "")}</div>
                 </td>
                 <td>${fmtBadge}</td>
@@ -6723,9 +6832,10 @@ async function loadCatalogAdmin() {
                 <td>${it.stock < 0 ? "Illimité" : it.stock}</td>
                 <td>
                   <div style="display:flex;gap:5px;flex-wrap:wrap;">
-                    <button type="button" class="btn btn-secondary btn-xs cat-edit-btn" data-id="${it.id}" data-price="${it.price}" data-stock="${it.stock}" data-url="${esc(it.delivery_url || "")}" title="Modifier prix / stock / lien">✏️</button>
+                    <button type="button" class="btn btn-secondary btn-xs cat-edit-btn" data-id="${it.id}" title="Modifier titre, prix, description, image, visibilité">✏️</button>
+                    <button type="button" class="btn btn-ghost btn-xs cat-toggle-active-btn" data-id="${it.id}" data-active="${isAct ? 1 : 0}" title="${isAct ? "Masquer de la boutique" : "Rendre visible dans la boutique"}">${isAct ? "🙈" : "👁️"}</button>
                     ${it.item_format === "ebook" ? `<button type="button" class="btn btn-primary btn-xs cat-upload-pdf-btn" data-id="${it.id}" title="Téléverser le PDF E-Book">📤 PDF</button>` : ""}
-                    <button type="button" class="btn btn-danger btn-xs cat-del-btn" data-id="${it.id}">🗑</button>
+                    <button type="button" class="btn btn-danger btn-xs cat-del-btn" data-id="${it.id}" title="Supprimer">🗑</button>
                   </div>
                 </td>
               </tr>
@@ -6739,20 +6849,18 @@ async function loadCatalogAdmin() {
         });
       });
       itemsTbody.querySelectorAll(".cat-edit-btn").forEach((btn) => {
+        btn.addEventListener("click", () => openEditCatalogModal(Number(btn.dataset.id)));
+      });
+      itemsTbody.querySelectorAll(".cat-toggle-active-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          const p = window.prompt("Nouveau prix (FCFA) :", btn.dataset.price);
-          if (p === null) return;
-          const st = window.prompt("Stock (-1 pour illimité) :", btn.dataset.stock);
-          if (st === null) return;
-          const url = window.prompt("Lien PDF / Drive (ou laisser local:...) :", btn.dataset.url || "");
-          if (url === null) return;
+          const nextActive = Number(btn.dataset.active) === 1 ? 0 : 1;
           try {
             await api(`/api/catalog/items/${btn.dataset.id}`, {
               method: "PUT",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ price: Number(p || 0), stock: Number(st || -1), delivery_url: url.trim() }),
+              body: JSON.stringify({ is_active: nextActive }),
             });
-            toast("Article mis à jour !", "success");
+            toast(nextActive ? "Article affiché dans la boutique publique !" : "Article masqué de la boutique publique.", "info");
             loadCatalogAdmin();
           } catch (e) {
             toast(e.message, "error");

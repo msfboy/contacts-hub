@@ -899,6 +899,64 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertTrue({"book_ebook", "book_physical", "pole_1", "pole_2", "pole_3"}.issubset(cats))
         ebook_item = next(it for it in items if it["item_format"] == "ebook")
 
+        # 3b. Full edit of catalog item (title, subtitle, description, price, category, featured, is_active, upload-image)
+        r_new = self.client.post(
+            "/api/catalog/items",
+            headers=hdrs,
+            json={"title": "Service Test Boutique", "category": "pole_1", "price": 12000, "description": "Desc init"},
+        )
+        self.assertEqual(r_new.status_code, 201)
+        edit_id = r_new.get_json()["item"]["id"]
+        r_upd = self.client.put(
+            f"/api/catalog/items/{edit_id}",
+            headers=hdrs,
+            json={
+                "title": "Service Modifié IA Pro",
+                "subtitle": "Sous-titre exclusif",
+                "description": "Description complète mise à jour",
+                "price": 19500,
+                "category": "pole_2",
+                "featured": 1,
+                "is_active": 0,
+            },
+        )
+        self.assertEqual(r_upd.status_code, 200)
+        upd_it = r_upd.get_json()["item"]
+        self.assertEqual(upd_it["title"], "Service Modifié IA Pro")
+        self.assertEqual(upd_it["subtitle"], "Sous-titre exclusif")
+        self.assertEqual(upd_it["price"], 19500.0)
+        self.assertEqual(upd_it["category"], "pole_2")
+        self.assertEqual(upd_it["featured"], 1)
+        self.assertEqual(upd_it["is_active"], 0)
+        self.assertNotIn("Service Modifié IA Pro", self.client.get("/catalogue").get_data(as_text=True))
+
+        r_show = self.client.put(
+            f"/api/catalog/items/{edit_id}",
+            headers=hdrs,
+            json={"is_active": 1},
+        )
+        self.assertEqual(r_show.status_code, 200)
+        pub_html = self.client.get("/catalogue").get_data(as_text=True)
+        self.assertIn("Service Modifié IA Pro", pub_html)
+        self.assertIn("19 500", pub_html)
+
+        import io
+        png_bytes = (
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+            b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc`\x00\x00\x00\x02\x00\x01H\xaf\xa4q\x00\x00\x00\x00IEND\xaeB`\x82"
+        )
+        r_img = self.client.post(
+            f"/api/catalog/items/{edit_id}/upload-image",
+            headers=hdrs,
+            data={"file": (io.BytesIO(png_bytes), "flyer_test.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_img.status_code, 200)
+        img_url = r_img.get_json()["image_url"]
+        self.assertTrue(img_url.startswith("/uploads/"))
+        self.assertEqual(self.client.get(img_url).status_code, 200)
+        self.client.delete(f"/api/catalog/items/{edit_id}", headers=hdrs)
+
         with patch("wa_client.is_bridge_alive", return_value=False), \
              patch("campaigns._smtp_transmit"):
             r_ord = self.client.post(

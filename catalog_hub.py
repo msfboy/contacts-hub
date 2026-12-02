@@ -3,6 +3,7 @@
 import os
 import re
 import secrets
+import time
 import unicodedata
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
@@ -397,23 +398,33 @@ def list_items(workspace_id: int = 1, category: str = "", active_only: bool = Fa
     return [dict(r) for r in rows]
 
 
+POLE_LABEL_MAP = {
+    "book_ebook": "📚 Livres Électroniques (E-Book PDF)",
+    "book_physical": "📖 Livres Physiques (Édition Imprimée)",
+    "pole_1": "Pôle 1 · Langues & Communication Internationale",
+    "pole_2": "Pôle 2 · Informatique & IA Appliquée",
+    "pole_3": "Pôle 3 · Automatisation & Processus (PME)",
+}
+
+
+def _category_to_format(category: str) -> str:
+    if category == "book_ebook":
+        return "ebook"
+    if category == "book_physical":
+        return "physical_book"
+    return "service"
+
+
 def create_item(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     ws_id = int(workspace_id or 1)
     title = (data.get("title") or "").strip()[:160]
     if not title:
         return {"ok": False, "error": "Titre du produit/service requis."}
     category = (data.get("category") or "pole_1").strip()
-    pole_map = {
-        "book_ebook": "📚 Livres Électroniques (E-Book PDF)",
-        "book_physical": "📖 Livres Physiques (Édition Imprimée)",
-        "pole_1": "Pôle 1 · Langues & Communication Internationale",
-        "pole_2": "Pôle 2 · Informatique & IA Appliquée",
-        "pole_3": "Pôle 3 · Automatisation & Processus (PME)",
-    }
-    pole_label = (data.get("pole_label") or pole_map.get(category) or "Catalogue MSF GROUP").strip()
+    pole_label = (data.get("pole_label") or POLE_LABEL_MAP.get(category) or "Catalogue MSF GROUP").strip()
     fmt = (data.get("item_format") or "").strip()
     if fmt not in ("ebook", "physical_book", "service"):
-        fmt = "ebook" if category == "book_ebook" else ("physical_book" if category == "book_physical" else "service")
+        fmt = _category_to_format(category)
     price = max(0.0, float(data.get("price") or 0))
     stock = int(data.get("stock") if data.get("stock") not in ("", None) else (-1 if fmt != "physical_book" else 50))
     slug_base = _slugify(data.get("slug") or title)
@@ -425,8 +436,8 @@ def create_item(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
             """
             INSERT INTO catalog_items (
                 slug, workspace_id, category, pole_label, title, subtitle, description,
-                item_format, price, currency, delivery_url, stock, is_active, featured, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
+                item_format, price, currency, delivery_url, image_url, stock, is_active, featured, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)
             """,
             (
                 slug,
@@ -440,6 +451,7 @@ def create_item(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
                 price,
                 (data.get("currency") or ws.get("currency") or "FCFA").strip()[:16],
                 (data.get("delivery_url") or "").strip()[:500],
+                (data.get("image_url") or "").strip()[:500],
                 stock,
                 1 if data.get("featured") else 0,
                 now,
@@ -455,22 +467,41 @@ def update_item(item_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
         if not row:
             return {"ok": False, "error": "Article introuvable."}
         cur = dict(row)
+        new_cat = (data.get("category") or cur["category"]).strip()
+        if "pole_label" in data and data.get("pole_label"):
+            new_pole_label = str(data.get("pole_label")).strip()
+        elif new_cat != cur["category"]:
+            new_pole_label = POLE_LABEL_MAP.get(new_cat) or cur["pole_label"]
+        else:
+            new_pole_label = cur["pole_label"]
+        if "item_format" in data and data.get("item_format") in ("ebook", "physical_book", "service"):
+            new_fmt = str(data.get("item_format")).strip()
+        elif new_cat != cur["category"]:
+            new_fmt = _category_to_format(new_cat)
+        else:
+            new_fmt = cur["item_format"]
+
         conn.execute(
             """
             UPDATE catalog_items SET
                 title = ?, subtitle = ?, description = ?, price = ?,
-                delivery_url = ?, stock = ?, is_active = ?, category = ?
+                delivery_url = ?, image_url = ?, stock = ?, is_active = ?, featured = ?,
+                category = ?, pole_label = ?, item_format = ?
             WHERE id = ?
             """,
             (
-                (data.get("title") or cur["title"]).strip(),
-                (data.get("subtitle") if "subtitle" in data else cur["subtitle"]).strip(),
-                (data.get("description") if "description" in data else cur["description"]).strip(),
-                float(data.get("price") if "price" in data else cur["price"]),
-                (data.get("delivery_url") if "delivery_url" in data else cur["delivery_url"]).strip(),
+                (data.get("title") or cur["title"]).strip()[:160],
+                (data.get("subtitle") if "subtitle" in data else cur["subtitle"]).strip()[:200],
+                (data.get("description") if "description" in data else cur["description"]).strip()[:1000],
+                max(0.0, float(data.get("price") if "price" in data else cur["price"])),
+                (data.get("delivery_url") if "delivery_url" in data else cur["delivery_url"]).strip()[:500],
+                (data.get("image_url") if "image_url" in data else (cur.get("image_url") or "")).strip()[:500],
                 int(data.get("stock") if "stock" in data else cur["stock"]),
-                int(data.get("is_active") if "is_active" in data else cur["is_active"]),
-                (data.get("category") or cur["category"]).strip(),
+                1 if int(data.get("is_active") if "is_active" in data else cur["is_active"]) else 0,
+                1 if int(data.get("featured") if "featured" in data else (cur.get("featured") or 0)) else 0,
+                new_cat,
+                new_pole_label,
+                new_fmt,
                 item_id,
             ),
         )
@@ -505,6 +536,32 @@ def save_item_ebook_file(item_id: int, filename: str, raw_bytes: bytes) -> Dict[
     with db.get_conn() as conn:
         conn.execute("UPDATE catalog_items SET delivery_url = ? WHERE id = ?", (delivery_ref, int(item_id)))
     return {"ok": True, "filename": safe_name, "delivery_url": delivery_ref}
+
+
+def save_item_image_file(item_id: int, filename: str, raw_bytes: bytes) -> Dict[str, Any]:
+    """Attach an uploaded flyer/cover image safely to a catalog item."""
+    if not raw_bytes:
+        return {"ok": False, "error": "Fichier image vide."}
+    if len(raw_bytes) > 8 * 1024 * 1024:
+        return {"ok": False, "error": "Image trop volumineuse (max 8 Mo)."}
+    ext = os.path.splitext(os.path.basename(filename or ""))[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        return {"ok": False, "error": "Format non autorisé. Utilisez JPG, PNG ou WEBP."}
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM catalog_items WHERE id = ?", (int(item_id),)).fetchone()
+        if not row:
+            return {"ok": False, "error": "Article introuvable."}
+    uploads_dir = os.path.abspath(os.path.join(db.DATA_DIR, "uploads"))
+    os.makedirs(uploads_dir, exist_ok=True)
+    safe_name = f"cat_item_{int(item_id)}_{int(time.time())}{ext}"
+    dest = os.path.join(uploads_dir, safe_name)
+    with open(dest, "wb") as f:
+        f.write(raw_bytes)
+    image_url = f"/uploads/{safe_name}"
+    with db.get_conn() as conn:
+        conn.execute("UPDATE catalog_items SET image_url = ? WHERE id = ?", (image_url, int(item_id)))
+        updated = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (int(item_id),)).fetchone()
+    return {"ok": True, "filename": safe_name, "image_url": image_url, "item": dict(updated)}
 
 
 def resolve_local_ebook_path(delivery_url: str) -> Optional[str]:
