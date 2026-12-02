@@ -1570,6 +1570,100 @@ class ContactsHubTestSuite(unittest.TestCase):
         r_pb_del = self.client.delete(f"/api/growth/playbooks/{pid}", headers=hdrs)
         self.assertEqual(r_pb_del.status_code, 200)
 
+    # --- 25. Pilotage : Salle CODIR 3D & Plan d'Action Stratégique ---
+    def test_25_codir_3d_strategic_plan(self):
+        import io
+        import openpyxl
+
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # 1. Seeded CODIR state (strategy, pillars, live KPIs, actions, seats)
+        r_st = self.client.get("/api/codir/state")
+        self.assertEqual(r_st.status_code, 200)
+        st = r_st.get_json()
+        self.assertIn("MSF", st["strategy"]["title"])
+        self.assertGreaterEqual(len(st["pillars"]), 4)
+        self.assertGreaterEqual(len(st["kpis"]), 6)
+        self.assertGreaterEqual(len(st["actions"]), 8)
+        self.assertGreaterEqual(len(st["seats"]), 5)
+
+        # 2. Update Strategy
+        r_up = self.client.put(
+            "/api/codir/strategy",
+            headers=hdrs,
+            json={
+                "title": "Plan Stratégique CODIR 2027 Test",
+                "period_label": "T1 2027",
+                "global_objective": "Doubler le CA mensuel et lancer 3 nouvelles cohortes IA.",
+                "vision": "Excellence pédagogique et digitale",
+                "revenue_target": 5000000,
+                "clients_target": 200,
+            },
+        )
+        self.assertEqual(r_up.status_code, 200)
+        self.assertEqual(r_up.get_json()["strategy"]["clients_target"], 200)
+
+        # 3. CRUD Pillar, KPI, Action, Seat
+        r_p = self.client.post(
+            "/api/codir/pillars",
+            headers=hdrs,
+            json={"code": "S5", "title": "Expansion Togo", "owner_name": "DG", "progress": 20},
+        )
+        self.assertEqual(r_p.status_code, 201)
+        pid = r_p.get_json()["item"]["id"]
+
+        r_k = self.client.post(
+            "/api/codir/kpis",
+            headers=hdrs,
+            json={"pillar_code": "S5", "name": "Partenaires Kara", "current_value": 3, "target_value": 10, "unit": "écoles"},
+        )
+        self.assertEqual(r_k.status_code, 201)
+        kid = r_k.get_json()["item"]["id"]
+
+        r_a = self.client.post(
+            "/api/codir/actions",
+            headers=hdrs,
+            json={"pillar_code": "S5", "title": "Mission prospection Kara", "owner_name": "DG", "priority": "high", "progress": 50},
+        )
+        self.assertEqual(r_a.status_code, 201)
+        aid = r_a.get_json()["item"]["id"]
+
+        r_s = self.client.post(
+            "/api/codir/seats",
+            headers=hdrs,
+            json={"display_name": "Koffi Ops", "job_title": "Chef Projet", "department": "Opérations", "suit_color": "#0e89ab"},
+        )
+        self.assertEqual(r_s.status_code, 201)
+        sid = r_s.get_json()["item"]["id"]
+
+        # 4. View & Download Strategic Plan HTML + Excel XLSX
+        r_html = self.client.get("/codir/plan-strategique")
+        self.assertEqual(r_html.status_code, 200)
+        html_txt = r_html.get_data(as_text=True)
+        self.assertIn("Plan Stratégique CODIR 2027 Test", html_txt)
+        self.assertIn("Partenaires Kara", html_txt)
+        self.assertIn("Mission prospection Kara", html_txt)
+        self.assertIn("Koffi Ops", html_txt)
+
+        r_dl = self.client.get("/codir/plan-strategique?download=1")
+        self.assertEqual(r_dl.status_code, 200)
+        self.assertIn("attachment", r_dl.headers.get("Content-Disposition", ""))
+
+        r_xlsx = self.client.get("/api/codir/export-xlsx")
+        self.assertEqual(r_xlsx.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(r_xlsx.data))
+        self.assertIn("Objectif & KPIs", wb.sheetnames)
+        self.assertIn("Stratégies", wb.sheetnames)
+        self.assertIn("Plan d'Action", wb.sheetnames)
+        r_xlsx.close()
+
+        # 5. Cleanup created items
+        self.assertEqual(self.client.delete(f"/api/codir/actions/{aid}", headers=hdrs).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/codir/kpis/{kid}", headers=hdrs).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/codir/pillars/{pid}", headers=hdrs).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/codir/seats/{sid}", headers=hdrs).status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

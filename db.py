@@ -1661,6 +1661,190 @@ def init_db() -> None:
                     (cat, title, trig, sa, sb, now_pb, now_pb),
                 )
 
+        # Salle CODIR 3D & Plan d'Action Stratégique
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS codir_strategy (
+                workspace_id INTEGER PRIMARY KEY,
+                title TEXT NOT NULL,
+                period_label TEXT DEFAULT 'Décembre 2026 – Mars 2027',
+                vision TEXT DEFAULT '',
+                global_objective TEXT NOT NULL,
+                revenue_target REAL DEFAULT 3000000,
+                clients_target INTEGER DEFAULT 120,
+                meeting_agenda TEXT DEFAULT '',
+                decisions_notes TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS codir_pillars (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                code TEXT DEFAULT 'S1',
+                title TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                owner_name TEXT DEFAULT '',
+                target_metric TEXT DEFAULT '',
+                progress INTEGER DEFAULT 0,
+                status TEXT DEFAULT 'on_track',
+                sort_order INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_codir_pillars_ws ON codir_pillars(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS codir_kpis (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                pillar_code TEXT DEFAULT 'GLOBAL',
+                name TEXT NOT NULL,
+                unit TEXT DEFAULT '',
+                current_value REAL DEFAULT 0,
+                target_value REAL DEFAULT 100,
+                auto_metric TEXT DEFAULT '',
+                owner_name TEXT DEFAULT '',
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_codir_kpis_ws ON codir_kpis(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS codir_actions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                pillar_code TEXT DEFAULT 'S1',
+                title TEXT NOT NULL,
+                owner_name TEXT DEFAULT '',
+                priority TEXT DEFAULT 'high',
+                due_date TEXT DEFAULT '',
+                status TEXT DEFAULT 'in_progress',
+                progress INTEGER DEFAULT 0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_codir_actions_ws ON codir_actions(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS codir_seats (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                linked_username TEXT DEFAULT '',
+                display_name TEXT NOT NULL,
+                job_title TEXT NOT NULL,
+                department TEXT DEFAULT 'Direction',
+                seat_order INTEGER DEFAULT 0,
+                suit_color TEXT DEFAULT '#02283d',
+                skin_tone TEXT DEFAULT '#8d5524',
+                hair_color TEXT DEFAULT '#1a1a1a',
+                is_chair INTEGER DEFAULT 0,
+                status_label TEXT DEFAULT 'En séance',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_codir_seats_ws ON codir_seats(workspace_id)")
+
+        now_cd = datetime.now().isoformat(timespec="seconds")
+        if conn.execute("SELECT COUNT(*) FROM codir_strategy WHERE workspace_id = 1").fetchone()[0] == 0:
+            conn.execute(
+                """
+                INSERT INTO codir_strategy
+                (workspace_id, title, period_label, vision, global_objective, revenue_target, clients_target, meeting_agenda, decisions_notes, updated_at)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    "Plan Stratégique de Croissance — MSF GROUP",
+                    "Décembre 2026 – Mars 2027",
+                    "Former et équiper les professionnels, étudiants et entreprises d'Afrique de l'Ouest grâce à l'alliance Anglais Pratique + Intelligence Artificielle appliquée.",
+                    "Devenir la référence n°1 à Lomé en Formation Anglais Pratique & Maîtrise de l'IA appliquée, avec 3 000 000 FCFA de CA encaissé et 120 apprenants/clients actifs.",
+                    3000000,
+                    120,
+                    "1. Point remises & remplissage Rentrée 12 Décembre (Anglais + Bootcamp IA)\n2. Activation Power Dialer sur la base ENQUETTE & réactivation devis/impayés\n3. Déploiement B2B Entreprises & Réseau Ambassadeurs (?ref=)",
+                    "Priorité absolue T4 : convertir les pré-inscrits Bootcamp & relancer les dossiers ouverts sous 48h.",
+                    now_cd,
+                ),
+            )
+        if conn.execute("SELECT COUNT(*) FROM codir_pillars WHERE workspace_id = 1").fetchone()[0] == 0:
+            pillars_seed = [
+                ("S1", "Acquisition & Remplissage Formations", "Remplir les cohortes Anglais Pratique (30 000 F, rentrée 12 Déc.) et Bootcamp IA & Anglais (10 000 F / 25 000 F).", "Resp. Pédagogique & Formations", "60 places Bootcamp + 60 Anglais", 45, "on_track", 1),
+                ("S2", "Machine de Closing CRM & WhatsApp", "Industrialiser la relance 1-à-1 via Power Dialer, campagnes WhatsApp ciblées, séquences 1-3-7 et radar d'impayés.", "Resp. Commercial & Closing", "Taux conversion >= 15%", 55, "on_track", 2),
+                ("S3", "Développement B2B & Partenariats", "Signer des contrats Entreprises (Anglais Pro + IA), écoles partenaires et activer les Bons Privilèges 15 000 F.", "Directeur Général", "10 partenaires B2B signés", 30, "at_risk", 3),
+                ("S4", "Expérience Client, Parrainage & Upsell", "Maximiser la rétention (> 95 %), activer les Ambassadeurs (?ref=) et upseller les apprenants vers les Pôles 2/3 & Boutique.", "Resp. Marketing & Digital", "25 filleuls convertis", 40, "on_track", 4),
+            ]
+            for code, title, desc, owner, tm, prog, st, so in pillars_seed:
+                conn.execute(
+                    """
+                    INSERT INTO codir_pillars (workspace_id, code, title, description, owner_name, target_metric, progress, status, sort_order, created_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (code, title, desc, owner, tm, prog, st, so, now_cd),
+                )
+        if conn.execute("SELECT COUNT(*) FROM codir_kpis WHERE workspace_id = 1").fetchone()[0] == 0:
+            kpis_seed = [
+                ("GLOBAL", "CA Encaissé Global", "FCFA", 0, 3000000, "revenue_collected", "Resp. Finance & Opérations"),
+                ("GLOBAL", "Clients / Apprenants Convertis", "clients", 0, 120, "clients_count", "Resp. Commercial & Closing"),
+                ("S1", "Places Bootcamp IA & Anglais Payées", "places", 0, 60, "bootcamp_paid", "Resp. Pédagogique & Formations"),
+                ("S2", "Base Leads Qualifiés CRM", "leads", 0, 1500, "total_leads", "Resp. Marketing & Digital"),
+                ("S2", "Taux de Conversion Global", "%", 0, 15, "conversion_rate", "Resp. Commercial & Closing"),
+                ("S3", "Partenariats B2B & Écoles Signés", "contrats", 2, 10, "", "Directeur Général"),
+            ]
+            for pcode, name, unit, cur_v, tgt_v, auto_m, owner in kpis_seed:
+                conn.execute(
+                    """
+                    INSERT INTO codir_kpis (workspace_id, pillar_code, name, unit, current_value, target_value, auto_metric, owner_name, updated_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (pcode, name, unit, cur_v, tgt_v, auto_m, owner, now_cd),
+                )
+        if conn.execute("SELECT COUNT(*) FROM codir_actions WHERE workspace_id = 1").fetchone()[0] == 0:
+            actions_seed = [
+                ("S1", "Boucler 40 inscriptions Bootcamp IA & Anglais (12 & 19 Déc.)", "Resp. Commercial & Closing", "critical", "2026-12-10", "in_progress", 60, "Campagne WA ciblée + flyer Bootcamp."),
+                ("S1", "Finaliser emplois du temps Matin/Midi/Soir Rentrée Anglais 12 Déc.", "Resp. Pédagogique & Formations", "high", "2026-12-08", "in_progress", 75, "3 créneaux validés à Avédji Limousine."),
+                ("S2", "Traiter 100 % du tag ENQUETTE via File de Relance Rapide", "Resp. Commercial & Closing", "critical", "2026-12-09", "in_progress", 50, "Scripts Playbook A/B activés."),
+                ("S2", "Réactiver tous les devis ouverts et billets en attente de paiement", "Resp. Finance & Opérations", "high", "2026-12-07", "todo", 25, "Suivi TMoney / Flooz via Radar."),
+                ("S3", "Démarcher 15 DRH / DG à Lomé pour l'offre Anglais Pro + IA B2B", "Directeur Général", "high", "2026-12-18", "in_progress", 35, "Utiliser dossier pro & devis PDF."),
+                ("S3", "Déployer 200 Bons Privilèges 15 000 F sur écoles & partenaires", "Resp. Marketing & Digital", "medium", "2026-12-15", "todo", 20, "Suivi Scorpion par QR code."),
+                ("S4", "Activer 10 Ambassadeurs clés avec liens ?ref= et kits WhatsApp", "Resp. Marketing & Digital", "high", "2026-12-12", "in_progress", 40, "Prime par inscrit converti."),
+                ("S4", "Publier 5 témoignages vidéo/statut WhatsApp des premiers apprenants", "Resp. Pédagogique & Formations", "medium", "2026-12-20", "todo", 10, "Preuve sociale Bootcamp."),
+            ]
+            for pcode, title, owner, prio, due, st, prog, notes in actions_seed:
+                conn.execute(
+                    """
+                    INSERT INTO codir_actions (workspace_id, pillar_code, title, owner_name, priority, due_date, status, progress, notes, created_at, updated_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (pcode, title, owner, prio, due, st, prog, notes, now_cd, now_cd),
+                )
+        if conn.execute("SELECT COUNT(*) FROM codir_seats WHERE workspace_id = 1").fetchone()[0] == 0:
+            seats_seed = [
+                ("admin", "Directeur Général", "Président / DG", "Direction Générale", 1, "#02283d", "#8d5524", "#111827", 1, "Préside la séance"),
+                ("", "Resp. Commercial & Closing", "Dir. Commercial", "Ventes & Closing", 2, "#006e89", "#6f4122", "#111827", 0, "En séance"),
+                ("", "Resp. Pédagogique & Formations", "Dir. Pédagogique", "Académique & IA", 3, "#0e89ab", "#a5694f", "#1f2937", 0, "En séance"),
+                ("", "Resp. Marketing & Digital", "Head of Growth", "Acquisition & Digital", 4, "#312e81", "#c68642", "#111827", 0, "En séance"),
+                ("", "Resp. Finance & Opérations", "DAF / Opérations", "Finances & Contrôle", 5, "#78350f", "#7b4b2a", "#1f2937", 0, "En séance"),
+            ]
+            for lu, dn, jt, dept, so, sc, sk, hc, ic, sl in seats_seed:
+                conn.execute(
+                    """
+                    INSERT INTO codir_seats
+                    (workspace_id, linked_username, display_name, job_title, department, seat_order, suit_color, skin_tone, hair_color, is_chair, status_label, created_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (lu, dn, jt, dept, so, sc, sk, hc, ic, sl, now_cd),
+                )
+
         # Seed a default welcome template if none exists
         cnt = conn.execute("SELECT COUNT(*) FROM email_templates").fetchone()[0]
         if cnt == 0:

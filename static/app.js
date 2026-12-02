@@ -145,6 +145,7 @@ function switchTab(tab) {
   if (tab === "payments") { loadPayments(); loadQuotes(); loadPaymentGateway(); }
   if (tab === "booking") loadBookingHub();
   if (tab === "dashboard") { loadDashboard(); loadExecutiveBrief(); loadSalesLeaderboard(); loadCommissionLedger(); loadGeoMap(); loadForecastAndAtRisk(); }
+  if (tab === "codir") loadCodirHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -8409,4 +8410,532 @@ $("grPbForm")?.addEventListener("submit", async (e) => {
   } catch (err) {
     toast(err.message, "error");
   }
+});
+
+// =========================================================================
+// PILOTAGE : SALLE CODIR 3D & PLAN D'ACTION STRATÉGIQUE
+// =========================================================================
+
+let codirState = null;
+let codirSlideMode = "objective";
+let codirSelectedSeatId = null;
+
+async function loadCodirHub() {
+  try {
+    const data = await api("/api/codir/state");
+    codirState = data;
+    renderCodirAll();
+    const canvas = $("codir3dCanvas");
+    if (canvas && window.Codir3D) {
+      const ok = window.Codir3D.init(canvas, onCodirSelectMember);
+      if (ok) {
+        $("codir3dFallback")?.classList.add("hidden");
+        window.Codir3D.updateState(codirState, codirSlideMode);
+        setTimeout(() => window.Codir3D.resize(), 80);
+      } else {
+        $("codir3dFallback")?.classList.remove("hidden");
+      }
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("refreshCodirBtn")?.addEventListener("click", loadCodirHub);
+
+function onCodirSelectMember(member) {
+  if (!member) return;
+  codirSelectedSeatId = member.id;
+  renderCodirRoster();
+  const card = $("codirParticipantCard");
+  if (!card) return;
+  card.classList.remove("hidden");
+
+  const statsHtml = member.crm_stats
+    ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0;font-size:11.5px;">
+         <div style="background:rgba(255,255,255,0.08);padding:6px;border-radius:6px;">Leads: <strong>${member.crm_stats.leads_assigned || 0}</strong></div>
+         <div style="background:rgba(255,255,255,0.08);padding:6px;border-radius:6px;">Clients: <strong>${member.crm_stats.clients_closed || 0}</strong></div>
+         <div style="grid-column:span 2;background:rgba(255,255,255,0.08);padding:6px;border-radius:6px;">CA CRM: <strong style="color:#facc15;">${fmtFcfa(member.crm_stats.revenue_collected || 0)}</strong></div>
+       </div>`
+    : "";
+
+  const actsHtml = (member.assigned_actions || [])
+    .slice(0, 4)
+    .map(
+      (a) => `<div style="font-size:11.5px;padding:4px 0;border-bottom:1px dashed rgba(255,255,255,0.16);">
+        <span style="color:#facc15;font-weight:700;">[${esc(a.pillar_code)}]</span> ${esc(a.title)} (${a.progress || 0}%)
+      </div>`
+    )
+    .join("");
+
+  card.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+      <div>
+        <div style="font-size:11px;color:#facc15;font-weight:700;text-transform:uppercase;">${member.is_chair ? "👑 Président CODIR" : esc(member.department || "Direction")}</div>
+        <h4 style="margin:2px 0;color:#fff;">${esc(member.display_name)}</h4>
+        <div style="font-size:12px;color:#bae6fd;">${esc(member.job_title)}</div>
+      </div>
+      <button type="button" class="icon-btn" id="codirCloseCardBtn" style="color:#fff;background:rgba(255,255,255,0.12);">✕</button>
+    </div>
+    ${statsHtml}
+    <div style="margin-top:8px;">
+      <strong style="font-size:11.5px;color:#e0f2fe;">Actions sous sa responsabilité (${member.actions_count || 0}) :</strong>
+      <div style="margin-top:4px;">${actsHtml || '<div style="font-size:11.5px;color:#94a3b8;">Aucune action assignée directement.</div>'}</div>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:6px;">
+      <button type="button" class="btn btn-sm" id="codirResetViewBtn" style="background:#facc15;color:#02283d;font-weight:700;flex:1;">🏛️ Vue Globale</button>
+    </div>
+  `;
+
+  $("codirCloseCardBtn")?.addEventListener("click", () => {
+    card.classList.add("hidden");
+    codirSelectedSeatId = null;
+    renderCodirRoster();
+  });
+  $("codirResetViewBtn")?.addEventListener("click", () => {
+    card.classList.add("hidden");
+    codirSelectedSeatId = null;
+    renderCodirRoster();
+    window.Codir3D?.setCameraPreset("overview");
+  });
+}
+
+function renderCodirRoster() {
+  const strip = $("codirRosterStrip");
+  if (!strip || !codirState) return;
+  const seats = codirState.seats || [];
+  strip.innerHTML = seats
+    .map((s) => {
+      const active = Number(codirSelectedSeatId) === Number(s.id);
+      return `
+        <button type="button" class="btn btn-sm codir-roster-chip" data-seat-id="${s.id}"
+          style="white-space:nowrap;border-radius:999px;background:${active ? "#facc15" : "rgba(255,255,255,0.08)"};color:${active ? "#02283d" : "#e0f2fe"};border:1px solid ${active ? "#facc15" : "rgba(56,189,248,0.3)"};font-weight:${active ? "700" : "500"};">
+          ${s.is_chair ? "👑" : "🪑"} ${esc(s.display_name)} <span style="opacity:0.75;font-size:11px;">(${esc(s.job_title)})</span>
+        </button>
+      `;
+    })
+    .join("");
+  strip.querySelectorAll(".codir-roster-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const sid = Number(btn.dataset.seatId);
+      const member = (codirState.seats || []).find((x) => Number(x.id) === sid);
+      if (member) {
+        window.Codir3D?.focusSeat(sid);
+        onCodirSelectMember(member);
+      }
+    });
+  });
+}
+
+function renderCodirAll() {
+  if (!codirState) return;
+  const st = codirState.strategy || {};
+  const sum = codirState.summary || {};
+
+  if ($("codirPeriodBadge")) $("codirPeriodBadge").textContent = st.period_label || "En cours";
+  if ($("codirSumRev")) $("codirSumRev").textContent = `${fmtFcfa(sum.revenue_collected)} (${sum.revenue_pct || 0}%)`;
+  if ($("codirSumClients")) $("codirSumClients").textContent = `${sum.clients_count || 0} / ${sum.clients_target || 120} (${sum.clients_pct || 0}%)`;
+  if ($("codirSumActions")) $("codirSumActions").textContent = `${sum.actions_done || 0} / ${sum.actions_total || 0} (${sum.actions_pct || 0}%)`;
+  if ($("codirSumSeats")) $("codirSumSeats").textContent = String((codirState.seats || []).length);
+
+  if ($("cdStratTitle")) $("cdStratTitle").value = st.title || "";
+  if ($("cdStratPeriod")) $("cdStratPeriod").value = st.period_label || "";
+  if ($("cdStratRevTarget")) $("cdStratRevTarget").value = st.revenue_target || 3000000;
+  if ($("cdStratCliTarget")) $("cdStratCliTarget").value = st.clients_target || 120;
+  if ($("cdStratObjective")) $("cdStratObjective").value = st.global_objective || "";
+  if ($("cdStratVision")) $("cdStratVision").value = st.vision || "";
+  if ($("cdStratAgenda")) $("cdStratAgenda").value = st.meeting_agenda || "";
+  if ($("cdStratDecisions")) $("cdStratDecisions").value = st.decisions_notes || "";
+
+  renderCodirRoster();
+  renderCodirPillars();
+  renderCodirKpis();
+  renderCodirActions();
+  renderCodirSeatsTable();
+}
+
+function renderCodirPillars() {
+  const grid = $("cdPillarsGrid");
+  if (!grid || !codirState) return;
+  const pillars = codirState.pillars || [];
+  if (!pillars.length) {
+    grid.innerHTML = '<p class="empty-cell">Aucune stratégie définie.</p>';
+    return;
+  }
+  grid.innerHTML = pillars
+    .map(
+      (p) => `
+      <div style="border:1px solid var(--border);border-radius:12px;padding:14px;background:#fff;">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+          <div>
+            <span class="badge badge-tag">${esc(p.code)}</span>
+            <strong style="margin-left:6px;font-size:14.5px;">${esc(p.title)}</strong>
+          </div>
+          <div style="display:flex;gap:4px;">
+            <button type="button" class="icon-btn cd-pil-edit" data-id="${p.id}" title="Modifier">✏️</button>
+            <button type="button" class="icon-btn danger cd-pil-del" data-id="${p.id}" title="Supprimer">🗑</button>
+          </div>
+        </div>
+        <p class="subtitle" style="margin:6px 0 8px;font-size:12.5px;">${esc(p.description)}</p>
+        <div style="font-size:12px;color:#475569;margin-bottom:6px;">
+          <strong>Pilote :</strong> ${esc(p.owner_name || "Direction")} · <strong>Cible :</strong> ${esc(p.target_metric || "—")}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <div style="flex:1;height:8px;border-radius:999px;background:#e2e8f0;overflow:hidden;">
+            <div style="width:${p.progress || 0}%;height:100%;background:${p.status === "at_risk" ? "#f59e0b" : "#16a34a"};"></div>
+          </div>
+          <strong style="font-size:12px;">${p.progress || 0}%</strong>
+        </div>
+      </div>
+    `
+    )
+    .join("");
+
+  grid.querySelectorAll(".cd-pil-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = pillars.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!p) return;
+      $("cdPilEditId").value = p.id;
+      $("cdPilCode").value = p.code;
+      $("cdPilTitle").value = p.title;
+      $("cdPilOwner").value = p.owner_name || "";
+      $("cdPilTarget").value = p.target_metric || "";
+      $("cdPilProg").value = p.progress || 0;
+      $("cdPilStatus").value = p.status || "on_track";
+      $("cdPilDesc").value = p.description || "";
+      $("cdPillarForm")?.classList.remove("hidden");
+    });
+  });
+  grid.querySelectorAll(".cd-pil-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Supprimer ce pilier stratégique ?")) return;
+      await api(`/api/codir/pillars/${btn.dataset.id}`, { method: "DELETE" });
+      toast("Pilier supprimé.", "success");
+      loadCodirHub();
+    });
+  });
+}
+
+function renderCodirKpis() {
+  const tb = $("cdKpisTbody");
+  if (!tb || !codirState) return;
+  const kpis = codirState.kpis || [];
+  if (!kpis.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="empty-cell">Aucun KPI configuré.</td></tr>';
+    return;
+  }
+  tb.innerHTML = kpis
+    .map((k) => {
+      const ragBadge = k.rag === "green" ? "badge-st-client" : k.rag === "amber" ? "badge-st-followup" : "badge-st-unsubscribed";
+      const ragTxt = k.rag === "green" ? "En bonne voie" : k.rag === "amber" ? "À accélérer" : "Alerte";
+      return `
+        <tr>
+          <td><span class="badge badge-tag">${esc(k.pillar_code)}</span></td>
+          <td><strong>${esc(k.name)}</strong> ${k.auto_metric ? '<span class="badge badge-st-contacted" title="Calculé automatiquement depuis le CRM">Auto CRM</span>' : ""}</td>
+          <td><strong>${Math.round(k.current_value || 0).toLocaleString("fr-FR")}</strong> / ${Math.round(k.target_value || 0).toLocaleString("fr-FR")} ${esc(k.unit)}</td>
+          <td><strong>${k.pct || 0}%</strong></td>
+          <td><span class="badge ${ragBadge}">${ragTxt}</span></td>
+          <td>${esc(k.owner_name || "—")}</td>
+          <td class="col-actions">
+            <button type="button" class="icon-btn cd-kpi-edit" data-id="${k.id}">✏️</button>
+            <button type="button" class="icon-btn danger cd-kpi-del" data-id="${k.id}">🗑</button>
+          </td>
+        </tr>
+      `;
+    })
+    .join("");
+
+  tb.querySelectorAll(".cd-kpi-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const k = kpis.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!k) return;
+      $("cdKpiEditId").value = k.id;
+      $("cdKpiPillar").value = k.pillar_code || "GLOBAL";
+      $("cdKpiName").value = k.name;
+      $("cdKpiAuto").value = k.auto_metric || "";
+      $("cdKpiCur").value = k.current_value || 0;
+      $("cdKpiTgt").value = k.target_value || 100;
+      $("cdKpiUnit").value = k.unit || "";
+      $("cdKpiOwner").value = k.owner_name || "";
+      $("cdKpiForm")?.classList.remove("hidden");
+    });
+  });
+  tb.querySelectorAll(".cd-kpi-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Supprimer ce KPI ?")) return;
+      await api(`/api/codir/kpis/${btn.dataset.id}`, { method: "DELETE" });
+      toast("KPI supprimé.", "success");
+      loadCodirHub();
+    });
+  });
+}
+
+function renderCodirActions() {
+  const tb = $("cdActionsTbody");
+  if (!tb || !codirState) return;
+  const actions = codirState.actions || [];
+  if (!actions.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="empty-cell">Aucune action planifiée.</td></tr>';
+    return;
+  }
+  tb.innerHTML = actions
+    .map(
+      (a) => `
+      <tr>
+        <td><span class="badge badge-tag">${esc(a.pillar_code)}</span></td>
+        <td><strong>${esc(a.title)}</strong>${a.notes ? `<div class="subtitle" style="font-size:11.5px;">${esc(a.notes)}</div>` : ""}</td>
+        <td>${esc(a.owner_name || "—")}</td>
+        <td>${esc(a.priority)}</td>
+        <td>${esc(a.due_date || "—")}</td>
+        <td><strong>${a.progress || 0}%</strong> (${esc(a.status)})</td>
+        <td class="col-actions" style="white-space:nowrap;">
+          ${a.status !== "done" ? `<button type="button" class="icon-btn cd-act-done" data-id="${a.id}" title="Marquer terminé">✅</button>` : ""}
+          <button type="button" class="icon-btn cd-act-edit" data-id="${a.id}">✏️</button>
+          <button type="button" class="icon-btn danger cd-act-del" data-id="${a.id}">🗑</button>
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+
+  tb.querySelectorAll(".cd-act-done").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const a = actions.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!a) return;
+      await api(`/api/codir/actions/${a.id}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...a, status: "done", progress: 100 }),
+      });
+      toast("Action soldée ✅", "success");
+      loadCodirHub();
+    });
+  });
+  tb.querySelectorAll(".cd-act-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const a = actions.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!a) return;
+      $("cdActEditId").value = a.id;
+      $("cdActPillar").value = a.pillar_code || "S1";
+      $("cdActTitle").value = a.title;
+      $("cdActOwner").value = a.owner_name || "";
+      $("cdActPrio").value = a.priority || "high";
+      $("cdActDue").value = a.due_date || "";
+      $("cdActStatus").value = a.status || "todo";
+      $("cdActProg").value = a.progress || 0;
+      $("cdActNotes").value = a.notes || "";
+      $("cdActionForm")?.classList.remove("hidden");
+    });
+  });
+  tb.querySelectorAll(".cd-act-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Supprimer cette action ?")) return;
+      await api(`/api/codir/actions/${btn.dataset.id}`, { method: "DELETE" });
+      toast("Action supprimée.", "success");
+      loadCodirHub();
+    });
+  });
+}
+
+function renderCodirSeatsTable() {
+  const tb = $("cdSeatsTbody");
+  if (!tb || !codirState) return;
+  const seats = codirState.seats || [];
+  tb.innerHTML = seats
+    .map(
+      (s) => `
+      <tr>
+        <td><strong>${s.is_chair ? "👑 " : ""}${esc(s.display_name)}</strong>${s.is_auto_user ? ' <span class="badge badge-st-contacted">Auto CRM</span>' : ""}</td>
+        <td>${esc(s.job_title)} · <span class="subtitle">${esc(s.department)}</span></td>
+        <td><span style="display:inline-block;width:16px;height:16px;border-radius:4px;background:${esc(s.suit_color)};vertical-align:middle;border:1px solid #cbd5e1;"></span> ${esc(s.suit_color)}</td>
+        <td>${s.actions_count || 0} action(s)</td>
+        <td class="col-actions">
+          ${!s.is_auto_user ? `<button type="button" class="icon-btn cd-seat-edit" data-id="${s.id}">✏️</button> <button type="button" class="icon-btn danger cd-seat-del" data-id="${s.id}">🗑</button>` : '<span class="subtitle">Compte CRM</span>'}
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+
+  tb.querySelectorAll(".cd-seat-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const s = seats.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!s) return;
+      $("cdSeatEditId").value = s.id;
+      $("cdSeatName").value = s.display_name;
+      $("cdSeatTitle").value = s.job_title;
+      $("cdSeatDept").value = s.department || "Direction";
+      $("cdSeatUser").value = s.linked_username || "";
+      $("cdSeatSuit").value = s.suit_color || "#006e89";
+      $("cdSeatSkin").value = s.skin_tone || "#8d5524";
+      $("cdSeatChair").checked = !!s.is_chair;
+      $("cdSeatForm")?.classList.remove("hidden");
+    });
+  });
+  tb.querySelectorAll(".cd-seat-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Retirer ce siège de la Salle CODIR 3D ?")) return;
+      await api(`/api/codir/seats/${btn.dataset.id}`, { method: "DELETE" });
+      toast("Siège retiré.", "success");
+      loadCodirHub();
+    });
+  });
+}
+
+// 3D Controls
+document.querySelectorAll(".codir-slide-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    codirSlideMode = btn.dataset.slide || "objective";
+    document.querySelectorAll(".codir-slide-btn").forEach((b) => {
+      const act = b === btn;
+      b.style.background = act ? "#facc15" : "rgba(2,40,61,0.88)";
+      b.style.color = act ? "#02283d" : "#e0f2fe";
+    });
+    window.Codir3D?.setSlide(codirSlideMode);
+  });
+});
+
+document.querySelectorAll(".codir-cam-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if (btn.dataset.cam !== "director") {
+      $("codirParticipantCard")?.classList.add("hidden");
+      codirSelectedSeatId = null;
+      renderCodirRoster();
+    }
+    window.Codir3D?.setCameraPreset(btn.dataset.cam);
+  });
+});
+
+$("codirTourBtn")?.addEventListener("click", () => {
+  const on = window.Codir3D?.setCameraPreset("tour");
+  toast(on ? "Rotation 360° activée" : "Rotation 360° en pause", "info");
+});
+
+$("codirFullscreenBtn")?.addEventListener("click", () => {
+  const el = $("codir3dWrapper");
+  if (!el) return;
+  if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+  else document.exitFullscreen?.();
+});
+
+// Forms
+$("codirStrategyForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/codir/strategy", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: ($("cdStratTitle")?.value || "").trim(),
+        period_label: ($("cdStratPeriod")?.value || "").trim(),
+        revenue_target: Number($("cdStratRevTarget")?.value || 0),
+        clients_target: Number($("cdStratCliTarget")?.value || 120),
+        global_objective: ($("cdStratObjective")?.value || "").trim(),
+        vision: ($("cdStratVision")?.value || "").trim(),
+        meeting_agenda: ($("cdStratAgenda")?.value || "").trim(),
+        decisions_notes: ($("cdStratDecisions")?.value || "").trim(),
+      }),
+    });
+    toast("Objectif global mis à jour sur l'écran 3D !", "success");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+
+$("cdNewPillarBtn")?.addEventListener("click", () => { $("cdPilEditId").value = ""; $("cdPillarForm")?.reset(); $("cdPillarForm")?.classList.toggle("hidden"); });
+$("cdPilCancelBtn")?.addEventListener("click", () => $("cdPillarForm")?.classList.add("hidden"));
+$("cdPillarForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdPilEditId")?.value || "").trim();
+  const payload = {
+    code: ($("cdPilCode")?.value || "S1").trim(),
+    title: ($("cdPilTitle")?.value || "").trim(),
+    owner_name: ($("cdPilOwner")?.value || "").trim(),
+    target_metric: ($("cdPilTarget")?.value || "").trim(),
+    progress: Number($("cdPilProg")?.value || 0),
+    status: ($("cdPilStatus")?.value || "on_track").trim(),
+    description: ($("cdPilDesc")?.value || "").trim(),
+  };
+  await api(id ? `/api/codir/pillars/${id}` : "/api/codir/pillars", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  toast("Stratégie enregistrée !", "success");
+  $("cdPillarForm")?.classList.add("hidden");
+  loadCodirHub();
+});
+
+$("cdNewKpiBtn")?.addEventListener("click", () => { $("cdKpiEditId").value = ""; $("cdKpiForm")?.reset(); $("cdKpiForm")?.classList.toggle("hidden"); });
+$("cdKpiCancelBtn")?.addEventListener("click", () => $("cdKpiForm")?.classList.add("hidden"));
+$("cdKpiForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdKpiEditId")?.value || "").trim();
+  const payload = {
+    pillar_code: ($("cdKpiPillar")?.value || "GLOBAL").trim(),
+    name: ($("cdKpiName")?.value || "").trim(),
+    auto_metric: ($("cdKpiAuto")?.value || "").trim(),
+    current_value: Number($("cdKpiCur")?.value || 0),
+    target_value: Number($("cdKpiTgt")?.value || 100),
+    unit: ($("cdKpiUnit")?.value || "").trim(),
+    owner_name: ($("cdKpiOwner")?.value || "").trim(),
+  };
+  await api(id ? `/api/codir/kpis/${id}` : "/api/codir/kpis", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  toast("KPI enregistré !", "success");
+  $("cdKpiForm")?.classList.add("hidden");
+  loadCodirHub();
+});
+
+$("cdNewActionBtn")?.addEventListener("click", () => { $("cdActEditId").value = ""; $("cdActionForm")?.reset(); $("cdActionForm")?.classList.toggle("hidden"); });
+$("cdActCancelBtn")?.addEventListener("click", () => $("cdActionForm")?.classList.add("hidden"));
+$("cdActionForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdActEditId")?.value || "").trim();
+  const payload = {
+    pillar_code: ($("cdActPillar")?.value || "S1").trim(),
+    title: ($("cdActTitle")?.value || "").trim(),
+    owner_name: ($("cdActOwner")?.value || "").trim(),
+    priority: ($("cdActPrio")?.value || "high").trim(),
+    due_date: ($("cdActDue")?.value || "").trim(),
+    status: ($("cdActStatus")?.value || "todo").trim(),
+    progress: Number($("cdActProg")?.value || 0),
+    notes: ($("cdActNotes")?.value || "").trim(),
+  };
+  await api(id ? `/api/codir/actions/${id}` : "/api/codir/actions", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  toast("Action enregistrée !", "success");
+  $("cdActionForm")?.classList.add("hidden");
+  loadCodirHub();
+});
+
+$("cdNewSeatBtn")?.addEventListener("click", () => { $("cdSeatEditId").value = ""; $("cdSeatForm")?.reset(); $("cdSeatForm")?.classList.toggle("hidden"); });
+$("cdSeatCancelBtn")?.addEventListener("click", () => $("cdSeatForm")?.classList.add("hidden"));
+$("cdSeatForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdSeatEditId")?.value || "").trim();
+  const payload = {
+    display_name: ($("cdSeatName")?.value || "").trim(),
+    job_title: ($("cdSeatTitle")?.value || "").trim(),
+    department: ($("cdSeatDept")?.value || "Direction").trim(),
+    linked_username: ($("cdSeatUser")?.value || "").trim(),
+    suit_color: ($("cdSeatSuit")?.value || "#006e89").trim(),
+    skin_tone: ($("cdSeatSkin")?.value || "#8d5524").trim(),
+    is_chair: !!$("cdSeatChair")?.checked,
+  };
+  await api(id ? `/api/codir/seats/${id}` : "/api/codir/seats", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  toast("Membre ajouté autour de la table 3D !", "success");
+  $("cdSeatForm")?.classList.add("hidden");
+  loadCodirHub();
 });

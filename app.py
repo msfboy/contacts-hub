@@ -25,6 +25,7 @@ import ai_assistant
 import booking_hub
 import campaigns
 import catalog_hub
+import codir_hub
 import connectors
 import db
 import enrichment
@@ -5292,6 +5293,153 @@ def api_growth_playbook_track(pid: int):
     if not res.get("ok"):
         return jsonify(res), 400
     return jsonify(res)
+
+
+# ---------------- PILOTAGE : SALLE CODIR 3D & PLAN D'ACTION STRATÉGIQUE ----------------
+
+
+@app.route("/api/codir/state", methods=["GET"])
+def api_codir_state():
+    ws_id = _active_ws_id()
+    return jsonify(codir_hub.get_codir_state(ws_id, _public_base_url(ws_id)))
+
+
+@app.route("/api/codir/strategy", methods=["PUT", "POST"])
+def api_codir_strategy():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.update_strategy(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("codir_strategy_update", res["strategy"]["title"])
+    return jsonify(res)
+
+
+@app.route("/api/codir/pillars", methods=["POST"])
+def api_codir_pillar_create():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_pillar(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/codir/pillars/<int:pid>", methods=["PUT", "DELETE"])
+def api_codir_pillar_item(pid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = codir_hub.delete_pillar(ws_id, pid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "Pilier introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_pillar(ws_id, data, pid=pid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/codir/kpis", methods=["POST"])
+def api_codir_kpi_create():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_kpi(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/codir/kpis/<int:kid>", methods=["PUT", "DELETE"])
+def api_codir_kpi_item(kid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = codir_hub.delete_kpi(ws_id, kid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "KPI introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_kpi(ws_id, data, kid=kid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/codir/actions", methods=["POST"])
+def api_codir_action_create():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_action(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/codir/actions/<int:aid>", methods=["PUT", "DELETE"])
+def api_codir_action_item(aid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = codir_hub.delete_action(ws_id, aid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "Action introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_action(ws_id, data, aid=aid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/codir/seats", methods=["POST"])
+def api_codir_seat_create():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_seat(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/codir/seats/<int:sid>", methods=["PUT", "DELETE"])
+def api_codir_seat_item(sid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = codir_hub.delete_seat(ws_id, sid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "Membre introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = codir_hub.save_seat(ws_id, data, sid=sid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/codir/plan-strategique", methods=["GET"])
+def view_codir_strategic_plan():
+    ws_id = _active_ws_id()
+    base = _public_base_url(ws_id)
+    state_data = codir_hub.get_codir_state(ws_id, base)
+    html_out = render_template("codir_plan.html", base_url=base, **state_data)
+    if (request.args.get("download") or "").strip() in ("1", "true", "yes"):
+        return Response(
+            html_out,
+            mimetype="text/html; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="Plan_Action_Strategique_CODIR.html"'},
+        )
+    return html_out
+
+
+@app.route("/api/codir/export-xlsx", methods=["GET"])
+def api_codir_export_xlsx():
+    ws_id = _active_ws_id()
+    buf = codir_hub.export_codir_plan_xlsx(ws_id, _public_base_url(ws_id))
+    return send_file(
+        buf,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name="Plan_Action_Strategique_CODIR.xlsx",
+    )
 
 
 if __name__ == "__main__":
