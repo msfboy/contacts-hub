@@ -1563,6 +1563,104 @@ def init_db() -> None:
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_b2b_ws ON b2b_partners(workspace_id)")
 
+        # Growth & Closing Hub: Objection Playbook + A/B Script Tracker & Ambassador Rewards
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS growth_playbooks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                category TEXT DEFAULT 'objection',
+                title TEXT NOT NULL,
+                objection_trigger TEXT DEFAULT '',
+                script_a TEXT NOT NULL,
+                script_b TEXT DEFAULT '',
+                a_sent INTEGER DEFAULT 0,
+                a_replies INTEGER DEFAULT 0,
+                a_wins INTEGER DEFAULT 0,
+                b_sent INTEGER DEFAULT 0,
+                b_replies INTEGER DEFAULT 0,
+                b_wins INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_growth_playbooks_ws ON growth_playbooks(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS referral_rewards (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                ambassador_contact_id INTEGER NOT NULL,
+                referral_code TEXT DEFAULT '',
+                reward_label TEXT NOT NULL,
+                amount REAL DEFAULT 0,
+                status TEXT DEFAULT 'granted',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                paid_at TEXT DEFAULT ''
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_referral_rewards_ws ON referral_rewards(workspace_id)")
+
+        if conn.execute("SELECT COUNT(*) FROM growth_playbooks").fetchone()[0] == 0:
+            now_pb = datetime.now().isoformat(timespec="seconds")
+            pb_seeds = [
+                (
+                    "objection",
+                    "« C'est trop cher / Pas le budget »",
+                    "Prix, budget, trop cher, 30 000 F, 25 000 F",
+                    "Bonjour {prenom} ! Je comprends tout à fait. C'est justement pour rester accessible que la Formation Anglais Pratique est à 30 000 FCFA (5 000 FCFA d'inscription seulement pour bloquer votre place, puis paiement échelonné). Et pour démarrer à petit budget dès samedi, le Bootcamp IA & Anglais est à 10 000 F (Étudiants) / 25 000 F (Pros). Quel créneau vous arrange pour qu'on en parle 2 min ?",
+                    "Bonjour {prenom}, voyez-le comme un investissement rentabilisé dès le 1er mois : avec l'anglais pro + l'IA, nos apprenants rédigent leurs dossiers 2x plus vite et visent de meilleurs postes. Vous pouvez réserver votre siège avec l'acompte d'inscription (5 000 F) et solder à la rentrée du 12 Décembre. On vous bloque une place ?",
+                ),
+                (
+                    "objection",
+                    "« Je n'ai pas le temps »",
+                    "Pas le temps, occupé, travail, emploi du temps",
+                    "C'est exactement pour les personnes très occupées que nous avons prévu 3 créneaux flexibles du lundi au vendredi (Matin 08h-11h, Midi 12h30-14h, Soir 18h30-20h) à Avédji Limousine ! Et si seule la fin de semaine est libre, notre Bootcamp IA & Anglais tient en seulement 2 samedis (12 & 19 Déc., 3h chacun). Quelle tranche horaire colle à votre agenda, {prenom} ?",
+                    "Justement {prenom}, l'objectif de la méthode MSF est de vous faire gagner 3 à 5 heures par semaine grâce à l'IA tout en pratiquant l'anglais sur des cas réels. 1h30 le midi ou le soir suffit ! Voulez-vous tester le créneau de 12h30 ou celui de 18h30 ?",
+                ),
+                (
+                    "objection",
+                    "« Je vais réfléchir / Je reviens vers vous »",
+                    "Réfléchir, plus tard, prochaine session",
+                    "Avec plaisir {prenom} ! Petite précision utile : la rentrée du 12 Décembre 2026 approche et les groupes sont limités pour garantir la prise de parole à l'oral. Pendant que vous y réfléchissez, je peux vous envoyer le test de niveau gratuit (2 min) ou vous bloquer une option gratuite 48h sans engagement ?",
+                    "Bien sûr {prenom}, prenez le temps nécessaire. Pour vous aider à décider concrètement, qu'est-ce qui vous fait encore hésiter : le programme, les horaires ou les modalités de règlement ?",
+                ),
+                (
+                    "closing",
+                    "« Envoyez-moi juste le programme / les infos »",
+                    "Envoyez le programme, brochure, détails",
+                    "Avec joie {prenom} ! Avant de vous envoyer exactement la bonne fiche, dites-moi en 1 mot : vous cherchez plutôt l'Anglais Pratique du quotidien/pro (rentrée 12 Déc.) ou le Bootcamp intensif IA & Anglais des samedis 12 & 19 Déc. ? Comme ça je vous envoie le bon flyer + le lien direct.",
+                    "Je vous envoie tout ça tout de suite {prenom} ! Dites-moi juste si vous êtes plutôt Matin, Midi ou Soir (ou Samedis) afin que je joigne le calendrier exact du groupe qui correspond à votre niveau.",
+                ),
+                (
+                    "objection",
+                    "« Je suis débutant complet en Anglais / IA »",
+                    "Débutant, nul en anglais, jamais utilisé l'IA",
+                    "C'est notre spécialité {prenom} ! Notre méthode communicative est conçue pour tous les niveaux, sans jugement, avec 100 % de pratique dès la 1ère heure. En plus, au Bootcamp IA & Anglais, vous repartez avec votre propre assistant IA configuré étape par étape. Vous serez guidé(e) dès le premier mot !",
+                    "Rassurez-vous {prenom} : 70 % de nos inscrits partent de zéro ou n'osent pas encore parler. C'est pour cela qu'on commence par un diagnostic gratuit pour vous placer dans un groupe homogène et bienveillant. On fait votre test rapide aujourd'hui ?",
+                ),
+                (
+                    "relance",
+                    "Relance suite Enquête / Pré-inscription non réglée",
+                    "Enquête, attente paiement, panier abandonné",
+                    "Bonjour {prenom} 👋 Merci encore pour votre intérêt chez MSF GROUP ({entreprise}) ! Il reste quelques places pour la session du 12 Décembre à Avédji Limousine. Souhaitez-vous finaliser votre inscription aujourd'hui ou passer faire un rapide bilan gratuit sur place ?",
+                    "Bonjour {prenom}, petit rappel amical de MSF GROUP : votre pré-inscription est toujours ouverte mais les tarifs lancement (10 000 F Étudiants / 25 000 F Pros pour le Bootcamp IA & Anglais) arrivent bientôt à échéance. Répondez-moi « OUI » et je vous envoie le récapitulatif TMoney/Flooz !",
+                ),
+            ]
+            for cat, title, trig, sa, sb in pb_seeds:
+                conn.execute(
+                    """
+                    INSERT INTO growth_playbooks
+                    (workspace_id, category, title, objection_trigger, script_a, script_b, created_at, updated_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (cat, title, trig, sa, sb, now_pb, now_pb),
+                )
+
         # Seed a default welcome template if none exists
         cnt = conn.execute("SELECT COUNT(*) FROM email_templates").fetchone()[0]
         if cnt == 0:

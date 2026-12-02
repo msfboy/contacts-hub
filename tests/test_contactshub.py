@@ -1396,6 +1396,180 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertGreaterEqual(d["merged_contacts"], 2)
         self.assertEqual(d["errors"], [])
 
+    # --- 24. CRM & Croissance : 5 Fonctions Closing & Growth Hub ---
+    def test_24_growth_and_closing_5_features(self):
+        from datetime import datetime, timedelta
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        now = datetime.now().isoformat(timespec="seconds")
+        old_ts = (datetime.now() - timedelta(days=15)).isoformat(timespec="seconds")
+
+        with db.get_conn() as conn:
+            c_dial = conn.execute(
+                """
+                INSERT INTO contacts
+                (email, full_name, phone, tags, status, lead_score, source_type, last_contacted_at, workspace_id, created_at, updated_at)
+                VALUES ('dialer.prospect@example.com', 'Abla Dialer', '+22890112233', 'ENQUETTE, Anglais', 'new', 70, 'whatsapp', '', 1, ?, ?)
+                """,
+                (now, now),
+            ).lastrowid
+            c_stale = conn.execute(
+                """
+                INSERT INTO contacts
+                (email, full_name, phone, tags, status, lead_score, deal_value, source_type, last_contacted_at, workspace_id, created_at, updated_at)
+                VALUES ('stale.hot@example.com', 'Komlan Dormant', '+22890223344', 'ENQUETTE', 'followup', 85, 30000, 'form', ?, 1, ?, ?)
+                """,
+                (old_ts, old_ts, old_ts),
+            ).lastrowid
+            c_client = conn.execute(
+                """
+                INSERT INTO contacts
+                (email, full_name, phone, tags, status, lead_score, source_type, workspace_id, created_at, updated_at)
+                VALUES ('ambassador.client@example.com', 'Yawa Ambassadrice', '+22890334455', 'Client, Anglais', 'client', 100, 'manual', 1, ?, ?)
+                """,
+                (now, now),
+            ).lastrowid
+            conn.execute(
+                """
+                INSERT INTO student_payments
+                (receipt_num, contact_id, student_name, student_phone, course_name, total_fee, amount_paid, payment_method, workspace_id, paid_at, created_at)
+                VALUES ('REC-GR-001', ?, 'Yawa Ambassadrice', '+22890334455', 'Anglais Pratique', 30000, 30000, 'TMoney', 1, ?, ?)
+                """,
+                (c_client, now[:10], now),
+            )
+            conn.execute(
+                """
+                INSERT INTO quotes
+                (quote_num, doc_type, contact_id, client_name, client_phone, client_email, title, total_amount, status, workspace_id, created_at)
+                VALUES ('DEV-GR-001', 'devis', ?, 'Komlan Dormant', '+22890223344', 'stale.hot@example.com', 'Formation Pro Anglais', 45000, 'sent', 1, ?)
+                """,
+                (c_stale, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO privilege_vouchers
+                (code, workspace_id, holder_name, holder_phone, interest_pole, value_amount, status, expires_at, contact_id, created_at)
+                VALUES ('VIP-GR-15K', 1, 'Komlan Dormant', '+22890223344', 'Bootcamp IA', 15000, 'issued', '2026-12-31', ?, ?)
+                """,
+                (c_stale, now),
+            )
+
+        # 1. Power Dialer queue + outcome ('interested' creates task, 'won' marks client 100)
+        r_q = self.client.get("/api/growth/dialer/queue?tag=ENQUETTE&only_with_phone=1")
+        self.assertEqual(r_q.status_code, 200)
+        q_items = r_q.get_json()["items"]
+        self.assertTrue(any(i["id"] == c_dial for i in q_items))
+
+        r_out = self.client.post(
+            "/api/growth/dialer/outcome",
+            headers=hdrs,
+            json={"contact_id": c_dial, "outcome": "interested", "note": "Veut démarrer samedi", "next_followup_days": 2},
+        )
+        self.assertEqual(r_out.status_code, 200)
+        d_out = r_out.get_json()
+        self.assertTrue(d_out["ok"])
+        self.assertEqual(d_out["contact"]["status"], "followup")
+        self.assertEqual(d_out["contact"]["lead_score"], 85)
+        self.assertIsNotNone(d_out["task_created"])
+
+        r_won = self.client.post(
+            "/api/growth/dialer/outcome",
+            headers=hdrs,
+            json={"contact_id": c_dial, "outcome": "won", "note": "Payé comptant"},
+        )
+        self.assertEqual(r_won.status_code, 200)
+        self.assertEqual(r_won.get_json()["contact"]["status"], "client")
+        self.assertEqual(r_won.get_json()["contact"]["lead_score"], 100)
+
+        # 2. Funnel & ROI par source / tag
+        r_fn = self.client.get("/api/growth/funnel-roi")
+        self.assertEqual(r_fn.status_code, 200)
+        fn_data = r_fn.get_json()
+        self.assertGreaterEqual(fn_data["funnel"]["leads"], 3)
+        self.assertGreaterEqual(fn_data["funnel"]["revenue"], 30000)
+        self.assertTrue(any(s["label"] == "manual" and s["revenue"] >= 30000 for s in fn_data["by_source"]))
+        self.assertTrue(any(t["label"] == "Anglais" and t["revenue"] >= 30000 for t in fn_data["by_tag"]))
+
+        # 3. Radar de réactivation (argent qui dort)
+        r_re = self.client.get("/api/growth/reactivation?stale_days=7")
+        self.assertEqual(r_re.status_code, 200)
+        re_data = r_re.get_json()
+        self.assertGreater(re_data["summary"]["potential_fcfa"], 0)
+        self.assertTrue(any("DEV-GR-001" in u["label"] for u in re_data["unpaid_items"]))
+        self.assertTrue(any(s["contact_id"] == c_stale for s in re_data["stale_hot_leads"]))
+        self.assertTrue(any(u["contact_id"] == c_client for u in re_data["upsell_candidates"]))
+        self.assertTrue(any(v["code"] == "VIP-GR-15K" for v in re_data["expiring_vouchers"]))
+
+        # 4. Hub Parrainage & Ambassadeurs
+        r_amb = self.client.post(
+            "/api/growth/referrals/ambassador",
+            headers=hdrs,
+            json={"contact_id": c_client},
+        )
+        self.assertEqual(r_amb.status_code, 200)
+        ref_code = r_amb.get_json()["referral_code"]
+        self.assertTrue(ref_code.startswith("VIP"))
+        self.assertIn(f"?ref={ref_code}", r_amb.get_json()["bootcamp_url"])
+
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO contacts
+                (email, full_name, phone, status, referred_by, workspace_id, created_at, updated_at)
+                VALUES ('filleul.test@example.com', 'Edem Filleul', '+22890445566', 'client', ?, 1, ?, ?)
+                """,
+                (ref_code, now, now),
+            )
+
+        r_rw = self.client.post(
+            "/api/growth/referrals/reward",
+            headers=hdrs,
+            json={"contact_id": c_client, "reward_label": "Commission Bootcamp", "amount": 5000},
+        )
+        self.assertEqual(r_rw.status_code, 201)
+
+        r_ref_hub = self.client.get("/api/growth/referrals")
+        self.assertEqual(r_ref_hub.status_code, 200)
+        hub = r_ref_hub.get_json()
+        self.assertGreaterEqual(hub["summary"]["total_referrals"], 1)
+        self.assertGreaterEqual(hub["summary"]["converted_referrals"], 1)
+        amb_row = next(a for a in hub["ambassadors"] if a["contact_id"] == c_client)
+        self.assertEqual(amb_row["rewards_amount"], 5000)
+
+        # 5. Playbook Closing & Objections + A/B Tracker
+        r_pbs = self.client.get("/api/growth/playbooks")
+        self.assertEqual(r_pbs.status_code, 200)
+        self.assertGreaterEqual(len(r_pbs.get_json()["items"]), 6)
+
+        r_pb_new = self.client.post(
+            "/api/growth/playbooks",
+            headers=hdrs,
+            json={
+                "category": "objection",
+                "title": "Test Objection A/B",
+                "objection_trigger": "trop loin",
+                "script_a": "Option présentiel ou visio Live {prenom}.",
+                "script_b": "Nous avons aussi une session 100% en ligne {prenom} !",
+            },
+        )
+        self.assertEqual(r_pb_new.status_code, 201)
+        pid = r_pb_new.get_json()["item"]["id"]
+
+        for _ in range(3):
+            self.client.post(f"/api/growth/playbooks/{pid}/track", headers=hdrs, json={"variant": "B", "metric": "sent"})
+        self.client.post(f"/api/growth/playbooks/{pid}/track", headers=hdrs, json={"variant": "B", "metric": "win"})
+        for _ in range(3):
+            self.client.post(f"/api/growth/playbooks/{pid}/track", headers=hdrs, json={"variant": "A", "metric": "sent"})
+
+        r_pbs_after = self.client.get("/api/growth/playbooks")
+        pb_item = next(p for p in r_pbs_after.get_json()["items"] if p["id"] == pid)
+        self.assertEqual(pb_item["winner"], "B")
+        self.assertEqual(pb_item["b_wins"], 1)
+
+        r_pb_del = self.client.delete(f"/api/growth/playbooks/{pid}", headers=hdrs)
+        self.assertEqual(r_pb_del.status_code, 200)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -70,6 +70,10 @@
           <span class="nav-icon">✉️</span>
           <span>Emailing &amp; Séquences</span>
         </button>
+        <button class="nav-item" data-tab="growth">
+          <span class="nav-icon">🚀</span>
+          <span>Croissance &amp; Closing</span>
+        </button>
 
         <div class="nav-section-label">Finances &amp; Événements</div>
         <button class="nav-item" data-tab="payments">
@@ -2616,6 +2620,294 @@ Virement</textarea></label>
         </div>
       </section>
 
+      <!-- TAB: CROISSANCE & CLOSING (5 FONCTIONS COMMERCIALES) -->
+      <section class="tab-panel" id="tab-growth">
+        <header class="page-header">
+          <div>
+            <h1>🚀 Croissance &amp; Closing</h1>
+            <p class="subtitle">Cockpit de relance rapide 1-à-1, ROI par source/tag, radar d'argent qui dort, parrainage et playbook A/B.</p>
+          </div>
+          <button class="btn btn-secondary" id="refreshGrowthHubBtn">↻ Actualiser tout</button>
+        </header>
+
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="gr-dialer">📞 Relance Rapide</button>
+          <button class="subtab" data-subtab="gr-funnel">📊 Entonnoir &amp; ROI</button>
+          <button class="subtab" data-subtab="gr-react">🧲 Argent qui dort</button>
+          <button class="subtab" data-subtab="gr-referrals">🤝 Parrainage &amp; Ambassadeurs</button>
+          <button class="subtab" data-subtab="gr-playbook">🎯 Playbook Objections &amp; A/B</button>
+        </div>
+
+        <!-- 1. POWER DIALER / FILE DE RELANCE RAPIDE -->
+        <div class="subtab-panel active" id="subtab-gr-dialer">
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <div>
+                <h3>📞 File de Relance Rapide (Mode Closing 1-à-1)</h3>
+                <p class="subtitle">Filtrez un segment prioritaire puis enchaînez appel / WhatsApp / email et résultat en 1 clic.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <span class="badge badge-st-followup" id="grDialerCounter">0 / 0</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="grDialerPrevBtn">← Précédent</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="grDialerNextBtn">Suivant →</button>
+              </div>
+            </div>
+            <div class="form-grid" style="margin-bottom:10px;">
+              <label class="field">
+                <span>Tag cible</span>
+                <input type="text" id="grDialerTag" list="bcTagsDatalist" class="input" placeholder="Ex: ENQUETTE, Bootcamp…" />
+              </label>
+              <label class="field">
+                <span>Statut CRM</span>
+                <select id="grDialerStatus" class="input">
+                  <option value="">Tous (hors désabonnés)</option>
+                  <option value="new">Nouveau</option>
+                  <option value="contacted">Contacté</option>
+                  <option value="replied">A répondu</option>
+                  <option value="followup">À relancer</option>
+                  <option value="client">Client</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Score min</span>
+                <input type="number" id="grDialerMinScore" class="input" value="0" min="0" max="100" />
+              </label>
+              <label class="field">
+                <span>Non contacté depuis (jours)</span>
+                <input type="number" id="grDialerStaleDays" class="input" value="0" min="0" max="365" />
+              </label>
+              <label class="field">
+                <span>Recherche</span>
+                <input type="text" id="grDialerSearch" class="input" placeholder="Nom, tél, entreprise…" />
+              </label>
+              <div class="field" style="justify-content:flex-end;">
+                <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:6px;">
+                  <input type="checkbox" id="grDialerOnlyPhone" checked /> Avec téléphone
+                </label>
+                <button type="button" class="btn btn-primary" id="grDialerLoadBtn">⚡ Charger la file</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="grDialerCard" style="margin-top:12px;">
+            <div id="grDialerBody">
+              <p class="empty-cell">Cliquez sur « Charger la file » ou sélectionnez des filtres ci-dessus.</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. ENTONNOIR DE CONVERSION & ROI -->
+        <div class="subtab-panel" id="subtab-gr-funnel">
+          <div class="kpi-grid" style="margin-bottom:14px;">
+            <div class="kpi-card"><span>Total Leads</span><strong id="grFnLeads">0</strong></div>
+            <div class="kpi-card"><span>Contactés</span><strong id="grFnContacted">0</strong></div>
+            <div class="kpi-card"><span>Répondu / Chauds</span><strong id="grFnReplied">0</strong></div>
+            <div class="kpi-card"><span>Clients convertis</span><strong id="grFnClients">0</strong></div>
+            <div class="kpi-card"><span>CA Encaissé Total</span><strong id="grFnRevenue" style="color:#15803d;">0 FCFA</strong></div>
+          </div>
+
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h3>📊 Entonnoir Global &amp; Taux de Conversion</h3>
+              <button type="button" class="btn btn-secondary btn-sm" id="grFnRefreshBtn">↻ Recalculer</button>
+            </div>
+            <div id="grFunnelBars" style="display:flex;flex-direction:column;gap:10px;"></div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card table-card">
+              <div class="browser-header"><strong>ROI par Source d'acquisition</strong></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Source</th><th>Leads</th><th>Contactés</th><th>Clients</th><th>Conv. %</th><th>CA Encaissé</th></tr>
+                  </thead>
+                  <tbody id="grRoiSourceTbody">
+                    <tr><td colspan="6" class="empty-cell">Chargement…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card table-card">
+              <div class="browser-header"><strong>ROI par Tag / Campagne</strong></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr><th>Tag</th><th>Leads</th><th>Contactés</th><th>Clients</th><th>Conv. %</th><th>CA Encaissé</th></tr>
+                  </thead>
+                  <tbody id="grRoiTagTbody">
+                    <tr><td colspan="6" class="empty-cell">Chargement…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. RADAR DE RÉACTIVATION (ARGENT QUI DORT) -->
+        <div class="subtab-panel" id="subtab-gr-react">
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <h3>🧲 Radar de Réactivation — « Argent qui dort »</h3>
+                <p class="subtitle">Poches de chiffre d'affaires récupérables immédiatement en 1 clic WhatsApp ou Email.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                <label style="font-size:13px;display:flex;align-items:center;gap:6px;">
+                  Dormants &gt;
+                  <input type="number" id="grReactStaleDays" class="input" value="7" min="1" max="180" style="width:74px;" /> j
+                </label>
+                <button type="button" class="btn btn-primary btn-sm" id="grReactRefreshBtn">🔍 Scanner</button>
+              </div>
+            </div>
+            <div class="kpi-grid" style="margin-top:12px;">
+              <div class="kpi-card"><span>Opportunités détectées</span><strong id="grReactTotal">0</strong></div>
+              <div class="kpi-card"><span>Potentiel récupérable</span><strong id="grReactPotential" style="color:#b45309;">0 FCFA</strong></div>
+              <div class="kpi-card"><span>Impayés / Devis ouverts</span><strong id="grReactUnpaidCnt">0</strong></div>
+              <div class="kpi-card"><span>Leads chauds + Upsells + Bons</span><strong id="grReactOtherCnt">0</strong></div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="gap:14px;">
+            <div class="card">
+              <h4 style="margin-bottom:8px;">💳 Billets, Commandes &amp; Devis en attente</h4>
+              <div id="grReactUnpaidList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+            </div>
+            <div class="card">
+              <h4 style="margin-bottom:8px;">🔥 Leads chauds dormants (Score ≥ 60 / À relancer)</h4>
+              <div id="grReactStaleList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+            </div>
+            <div class="card">
+              <h4 style="margin-bottom:8px;">🚀 Clients à Upseller (Bootcamp IA &amp; Anglais)</h4>
+              <div id="grReactUpsellList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+            </div>
+            <div class="card">
+              <h4 style="margin-bottom:8px;">🎟️ Bons Privilèges 15 000 F actifs à convertir</h4>
+              <div id="grReactVouchersList" style="display:flex;flex-direction:column;gap:8px;max-height:360px;overflow-y:auto;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. HUB PARRAINAGE & AMBASSADEURS -->
+        <div class="subtab-panel" id="subtab-gr-referrals">
+          <div class="kpi-grid" style="margin-bottom:14px;">
+            <div class="kpi-card"><span>Ambassadeurs actifs</span><strong id="grRefAmbCount">0</strong></div>
+            <div class="kpi-card"><span>Filleuls inscrits</span><strong id="grRefTotalCount">0</strong></div>
+            <div class="kpi-card"><span>Filleuls convertis (Clients)</span><strong id="grRefConvCount">0</strong></div>
+            <div class="kpi-card"><span>CA généré par parrainage</span><strong id="grRefRevenue" style="color:#15803d;">0 FCFA</strong></div>
+          </div>
+
+          <div class="card" style="margin-bottom:14px;">
+            <h3 style="margin-bottom:8px;">✨ Activer un contact comme Ambassadeur</h3>
+            <p class="subtitle" style="margin-bottom:10px;">Générez son code personnel (?ref=CODE) et ses liens directs Bootcamp IA &amp; Anglais Pratique.</p>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <input type="text" id="grRefContactSearch" class="input" style="flex:1;min-width:240px;" placeholder="Chercher un contact par nom, email ou téléphone…" />
+              <select id="grRefContactSelect" class="input" style="flex:1;min-width:260px;">
+                <option value="">-- Sélectionnez un contact --</option>
+              </select>
+              <button type="button" class="btn btn-primary" id="grRefActivateBtn">🤝 Activer &amp; Générer liens</button>
+            </div>
+            <div id="grRefActivatedPreview" class="hidden" style="margin-top:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;"></div>
+          </div>
+
+          <div class="card table-card" style="margin-bottom:14px;">
+            <div class="browser-header">
+              <strong>🏆 Classement des Ambassadeurs</strong>
+              <button type="button" class="btn btn-secondary btn-sm" id="grRefRefreshBtn">↻ Actualiser</button>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Ambassadeur</th>
+                    <th>Code</th>
+                    <th>Filleuls</th>
+                    <th>Convertis</th>
+                    <th>CA Apporté</th>
+                    <th>Récompenses</th>
+                    <th>Actions rapides</th>
+                  </tr>
+                </thead>
+                <tbody id="grRefAmbTbody">
+                  <tr><td colspan="7" class="empty-cell">Aucun ambassadeur actif.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="browser-header"><strong>🎁 Historique des récompenses accordées</strong></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Date</th><th>Ambassadeur</th><th>Code</th><th>Récompense</th><th>Montant</th></tr>
+                </thead>
+                <tbody id="grRefRewardsTbody">
+                  <tr><td colspan="5" class="empty-cell">Aucune récompense enregistrée.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. PLAYBOOK CLOSING & OBJECTIONS + COMPARATEUR A/B -->
+        <div class="subtab-panel" id="subtab-gr-playbook">
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+              <div>
+                <h3>🎯 Playbook Closing &amp; Objections + Tests A/B</h3>
+                <p class="subtitle">Réponses prêtes à envoyer sur WhatsApp/Email et suivi en direct du Script A vs Script B gagnant.</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <select id="grPbFilterCat" class="input" style="width:auto;">
+                  <option value="">Toutes catégories</option>
+                  <option value="objection">Objections</option>
+                  <option value="closing">Closing</option>
+                  <option value="relance">Relances</option>
+                </select>
+                <button type="button" class="btn btn-primary btn-sm" id="grPbNewToggleBtn">+ Nouveau script A/B</button>
+              </div>
+            </div>
+
+            <form id="grPbForm" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--border);">
+              <input type="hidden" id="grPbEditId" value="" />
+              <div class="form-grid">
+                <label class="field">
+                  <span>Titre / Objection *</span>
+                  <input type="text" id="grPbTitle" class="input" placeholder="Ex: « C'est trop cher »" required />
+                </label>
+                <label class="field">
+                  <span>Catégorie</span>
+                  <select id="grPbCat" class="input">
+                    <option value="objection">Objection</option>
+                    <option value="closing">Closing</option>
+                    <option value="relance">Relance</option>
+                  </select>
+                </label>
+                <label class="field full">
+                  <span>Mots-clés déclencheurs</span>
+                  <input type="text" id="grPbTrigger" class="input" placeholder="Ex: budget, prix, cher, réfléchir…" />
+                </label>
+                <label class="field">
+                  <span>Script A * (variables : {prenom}, {entreprise})</span>
+                  <textarea id="grPbScriptA" class="input" rows="4" required></textarea>
+                </label>
+                <label class="field">
+                  <span>Script B (Variante test A/B optionnelle)</span>
+                  <textarea id="grPbScriptB" class="input" rows="4"></textarea>
+                </label>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <button type="submit" class="btn btn-primary btn-sm">💾 Enregistrer Playbook</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="grPbCancelBtn">Annuler</button>
+              </div>
+            </form>
+          </div>
+
+          <div id="grPlaybooksGrid" style="display:flex;flex-direction:column;gap:14px;"></div>
+        </div>
+      </section>
+
       <!-- TAB 7: HISTORY -->
       <section class="tab-panel" id="tab-history">
         <header class="page-header">
@@ -3179,6 +3471,6 @@ Virement</textarea></label>
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="/static/app.js?v=20261202-target-control"></script>
+  <script src="/static/app.js?v=20261202-growth5"></script>
 </body>
 </html>

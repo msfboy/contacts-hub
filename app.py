@@ -31,6 +31,7 @@ import enrichment
 import events_hub
 import executive_brief
 import gdrive_client
+import growth_hub
 import growth_pack
 import licensing
 import local_radar
@@ -5123,6 +5124,171 @@ def api_growth_autopilot():
 @app.route("/api/growth/weekly-brief/send", methods=["POST"])
 def api_growth_weekly_brief_send():
     res = growth_pack.send_weekly_director_brief(_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+# ---------------- CRM & CROISSANCE : 5 FONCTIONS CLOSING & GROWTH HUB ----------------
+
+
+@app.route("/api/growth/dialer/queue", methods=["GET"])
+def api_growth_dialer_queue():
+    try:
+        min_score = int(request.args.get("min_score") or 0)
+    except ValueError:
+        min_score = 0
+    try:
+        stale_days = int(request.args.get("stale_days") or 0)
+    except ValueError:
+        stale_days = 0
+    try:
+        limit = int(request.args.get("limit") or 50)
+    except ValueError:
+        limit = 50
+    only_phone = (request.args.get("only_with_phone") or "").strip().lower() in ("1", "true", "yes")
+    res = growth_hub.get_dialer_queue(
+        workspace_id=_active_ws_id(),
+        tag=(request.args.get("tag") or "").strip(),
+        status=(request.args.get("status") or "").strip(),
+        min_score=min_score,
+        stale_days=stale_days,
+        search=(request.args.get("search") or "").strip(),
+        only_with_phone=only_phone,
+        limit=limit,
+    )
+    return jsonify(res)
+
+
+@app.route("/api/growth/dialer/outcome", methods=["POST"])
+def api_growth_dialer_outcome():
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        cid = int(data.get("contact_id") or 0)
+    except (TypeError, ValueError):
+        cid = 0
+    try:
+        next_days = int(data.get("next_followup_days") or 0)
+    except (TypeError, ValueError):
+        next_days = 0
+    if cid <= 0:
+        return jsonify({"ok": False, "error": "contact_id invalide"}), 400
+    res = growth_hub.log_dialer_outcome(
+        contact_id=cid,
+        outcome=(data.get("outcome") or "").strip(),
+        note=(data.get("note") or "").strip(),
+        next_followup_days=next_days,
+        workspace_id=_active_ws_id(),
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("growth_dialer_outcome", f"cid={cid} outcome={res.get('outcome')}")
+    return jsonify(res)
+
+
+@app.route("/api/growth/funnel-roi", methods=["GET"])
+def api_growth_funnel_roi():
+    return jsonify(growth_hub.get_conversion_funnel_roi(_active_ws_id()))
+
+
+@app.route("/api/growth/reactivation", methods=["GET"])
+def api_growth_reactivation():
+    try:
+        stale_days = int(request.args.get("stale_days") or 7)
+    except ValueError:
+        stale_days = 7
+    return jsonify(growth_hub.get_reactivation_radar(_active_ws_id(), stale_days=stale_days))
+
+
+@app.route("/api/growth/referrals", methods=["GET"])
+def api_growth_referrals():
+    ws_id = _active_ws_id()
+    return jsonify(growth_hub.get_referral_hub(ws_id, _public_base_url(ws_id)))
+
+
+@app.route("/api/growth/referrals/ambassador", methods=["POST"])
+def api_growth_referrals_ambassador():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        cid = int(data.get("contact_id") or 0)
+    except (TypeError, ValueError):
+        cid = 0
+    if cid <= 0:
+        return jsonify({"ok": False, "error": "contact_id invalide"}), 400
+    res = growth_hub.activate_ambassador(cid, ws_id, _public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("growth_ambassador_activate", f"cid={cid} code={res.get('referral_code')}")
+    return jsonify(res)
+
+
+@app.route("/api/growth/referrals/reward", methods=["POST"])
+def api_growth_referrals_reward():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        cid = int(data.get("contact_id") or 0)
+    except (TypeError, ValueError):
+        cid = 0
+    try:
+        amt = float(data.get("amount") or 0)
+    except (TypeError, ValueError):
+        amt = 0.0
+    if cid <= 0:
+        return jsonify({"ok": False, "error": "contact_id invalide"}), 400
+    res = growth_hub.grant_referral_reward(
+        contact_id=cid,
+        reward_label=(data.get("reward_label") or "").strip(),
+        amount=amt,
+        notes=(data.get("notes") or "").strip(),
+        workspace_id=ws_id,
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("growth_referral_reward", f"cid={cid} amount={amt}")
+    return jsonify(res), 201
+
+
+@app.route("/api/growth/playbooks", methods=["GET", "POST"])
+def api_growth_playbooks():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = growth_hub.save_playbook(ws_id, data)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        _log_audit("growth_playbook_create", res["item"]["title"])
+        return jsonify(res), 201
+    cat = (request.args.get("category") or "").strip()
+    return jsonify({"items": growth_hub.list_playbooks(ws_id, category=cat)})
+
+
+@app.route("/api/growth/playbooks/<int:pid>", methods=["PUT", "DELETE"])
+def api_growth_playbook_item(pid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = growth_hub.delete_playbook(pid, ws_id)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "Playbook introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = growth_hub.save_playbook(ws_id, data, pid=pid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/growth/playbooks/<int:pid>/track", methods=["POST"])
+def api_growth_playbook_track(pid: int):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = growth_hub.record_playbook_event(
+        pid=pid,
+        variant=(data.get("variant") or "A").strip(),
+        metric=(data.get("metric") or "").strip(),
+        workspace_id=ws_id,
+    )
     if not res.get("ok"):
         return jsonify(res), 400
     return jsonify(res)

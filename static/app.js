@@ -150,6 +150,7 @@ function switchTab(tab) {
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
   if (tab === "connectors") loadWebhookInfo();
   if (tab === "emailing") { loadTemplates(); loadSmtp(); }
+  if (tab === "growth") loadGrowthHub();
   if (tab === "history") loadHistory();
   if (tab === "admin") loadAdmin();
 }
@@ -293,6 +294,11 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "em-sequences") loadSequences();
     if (btn.dataset.subtab === "em-deliverability") loadMultiSmtp();
     if (btn.dataset.subtab === "em-analytics") loadEmailLogs();
+    if (btn.dataset.subtab === "gr-dialer") loadDialerQueue();
+    if (btn.dataset.subtab === "gr-funnel") loadFunnelRoi();
+    if (btn.dataset.subtab === "gr-react") loadReactivationRadar();
+    if (btn.dataset.subtab === "gr-referrals") loadReferralHub();
+    if (btn.dataset.subtab === "gr-playbook") loadPlaybooks();
     if (btn.dataset.subtab === "crm-kanban") loadKanban();
     if (btn.dataset.subtab === "crm-tasks") loadTasks();
     if (btn.dataset.subtab === "crm-segments") loadSegments();
@@ -7735,5 +7741,672 @@ $("sendWeeklyBriefNowBtn")?.addEventListener("click", async () => {
     toast(`Briefing hebdo envoyé (WA: ${res.whatsapp_sent ? "Oui" : "Non"} · Email: ${res.email_sent ? "Oui" : "Non"}) !`, "success");
   } catch (e) {
     toast(e.message, "error");
+  }
+});
+
+// =========================================================================
+// CRM & CROISSANCE : 5 FONCTIONS CLOSING & GROWTH HUB
+// =========================================================================
+
+let grDialerQueue = [];
+let grDialerIdx = 0;
+let grPlaybooksCache = [];
+let grReactCache = null;
+
+async function loadGrowthHub() {
+  await Promise.allSettled([
+    loadDialerQueue(),
+    loadFunnelRoi(),
+    loadReactivationRadar(),
+    loadReferralHub(),
+    loadPlaybooks(),
+  ]);
+}
+
+$("refreshGrowthHubBtn")?.addEventListener("click", loadGrowthHub);
+
+// 1. POWER DIALER / RELANCE RAPIDE
+async function loadDialerQueue() {
+  const params = new URLSearchParams();
+  const tag = ($("grDialerTag")?.value || "").trim();
+  const status = ($("grDialerStatus")?.value || "").trim();
+  const minScore = ($("grDialerMinScore")?.value || "0").trim();
+  const staleDays = ($("grDialerStaleDays")?.value || "0").trim();
+  const search = ($("grDialerSearch")?.value || "").trim();
+  const onlyPhone = !!$("grDialerOnlyPhone")?.checked;
+  if (tag) params.set("tag", tag);
+  if (status) params.set("status", status);
+  if (Number(minScore) > 0) params.set("min_score", minScore);
+  if (Number(staleDays) > 0) params.set("stale_days", staleDays);
+  if (search) params.set("search", search);
+  if (onlyPhone) params.set("only_with_phone", "1");
+  params.set("limit", "60");
+
+  try {
+    const data = await api(`/api/growth/dialer/queue?${params.toString()}`);
+    grDialerQueue = data.items || [];
+    grDialerIdx = 0;
+    renderDialerCurrent(data.total_matching);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderDialerCurrent(totalMatching = null) {
+  const body = $("grDialerBody");
+  const counter = $("grDialerCounter");
+  if (!body) return;
+  const n = grDialerQueue.length;
+  if (counter) {
+    const pos = n > 0 ? `${grDialerIdx + 1} / ${n}` : "0 / 0";
+    counter.textContent = totalMatching && totalMatching > n ? `${pos} (${totalMatching} total)` : pos;
+  }
+  if (!n) {
+    body.innerHTML = '<p class="empty-cell">Aucun contact ne correspond à ces filtres. Essayez d’élargir le tag ou le statut.</p>';
+    return;
+  }
+  if (grDialerIdx >= n) grDialerIdx = 0;
+  if (grDialerIdx < 0) grDialerIdx = n - 1;
+  const c = grDialerQueue[grDialerIdx];
+  const tagsHtml = (c.tags || "")
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .map((t) => `<span class="badge badge-tag">${esc(t)}</span>`)
+    .join(" ");
+  const acts = (c.recent_activities || [])
+    .map((a) => `<div style="font-size:12px;padding:4px 0;border-bottom:1px dashed var(--border);"><strong>${esc((a.created_at || "").slice(0, 10))}</strong> — ${esc(a.content)}</div>`)
+    .join("");
+
+  body.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:14px;">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h2 style="margin:0;">${esc(c.full_name || c.email)}</h2>
+          ${scoreBadge(c.lead_score)}
+          ${statusBadge(c.status)}
+          ${c.pending_tasks > 0 ? `<span class="badge badge-st-followup">⏰ ${c.pending_tasks} tâche(s)</span>` : ""}
+        </div>
+        <div class="subtitle" style="margin-top:4px;">
+          ${c.company ? `🏢 ${esc(c.company)} · ` : ""}${c.phone ? `📞 ${esc(c.phone)} · ` : ""}${c.email && !c.email.endsWith(".local") ? `✉️ ${esc(c.email)}` : ""}
+        </div>
+        <div style="margin-top:6px;display:flex;gap:4px;flex-wrap:wrap;">${tagsHtml}</div>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        ${c.phone ? `<button type="button" class="btn btn-primary btn-sm" id="grDialCallBtn">📞 Appeler</button>` : ""}
+        ${c.phone ? `<button type="button" class="btn btn-secondary btn-sm" id="grDialWaBtn">💬 WhatsApp</button>` : ""}
+        ${c.email && !c.email.endsWith(".local") ? `<button type="button" class="btn btn-secondary btn-sm" id="grDialEmailBtn">✉️ Email 1-à-1</button>` : ""}
+        <button type="button" class="btn btn-ghost btn-sm" id="grDialProfileBtn">👤 Fiche complète</button>
+      </div>
+    </div>
+
+    ${c.notes ? `<div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid var(--border);margin-bottom:12px;font-size:13px;"><strong>Notes CRM :</strong> ${esc(c.notes)}</div>` : ""}
+
+    <div style="margin-bottom:14px;">
+      <strong style="font-size:12.5px;">Dernières interactions :</strong>
+      <div style="margin-top:4px;">${acts || '<span class="subtitle">Aucune interaction enregistrée pour le moment.</span>'}</div>
+    </div>
+
+    <div style="padding-top:12px;border-top:1px solid var(--border);">
+      <div class="form-grid" style="margin-bottom:10px;">
+        <label class="field" style="grid-column:span 2;">
+          <span>Note d'appel / Résumé de l'échange</span>
+          <input type="text" id="grDialNote" class="input" placeholder="Ex: Intéressé par le Bootcamp du 12 Déc., rappeler demain midi…" />
+        </label>
+        <label class="field">
+          <span>Planifier relance dans</span>
+          <select id="grDialNextDays" class="input">
+            <option value="0">Aucune tâche auto</option>
+            <option value="1">Dans 1 jour (Demain)</option>
+            <option value="2" selected>Dans 2 jours</option>
+            <option value="3">Dans 3 jours</option>
+            <option value="7">Dans 7 jours</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary btn-sm gr-outcome-btn" data-outcome="no_answer">📵 Injoignable</button>
+        <button type="button" class="btn btn-primary btn-sm gr-outcome-btn" data-outcome="interested">🔥 Intéressé</button>
+        <button type="button" class="btn btn-primary btn-sm gr-outcome-btn" data-outcome="meeting_booked" style="background:#0e89ab;">📅 RDV pris</button>
+        <button type="button" class="btn btn-primary btn-sm gr-outcome-btn" data-outcome="won" style="background:#16a34a;">🏆 Vendu / Inscrit</button>
+        <button type="button" class="btn btn-ghost btn-sm gr-outcome-btn" data-outcome="unsubscribed" style="color:#dc2626;">🚫 Ne plus contacter</button>
+      </div>
+    </div>
+  `;
+
+  $("grDialCallBtn")?.addEventListener("click", () => callContact(c));
+  $("grDialWaBtn")?.addEventListener("click", () => openWhatsAppForContact(c));
+  $("grDialEmailBtn")?.addEventListener("click", () => openDirectEmailModal({ email: c.email, name: c.full_name, contactId: c.id, contact: c }));
+  $("grDialProfileBtn")?.addEventListener("click", () => openProfileModal(c.id));
+  body.querySelectorAll(".gr-outcome-btn").forEach((btn) => {
+    btn.addEventListener("click", () => submitDialerOutcome(c.id, btn.dataset.outcome));
+  });
+}
+
+async function submitDialerOutcome(contactId, outcome) {
+  const note = ($("grDialNote")?.value || "").trim();
+  const nextDays = Number($("grDialNextDays")?.value || 0);
+  try {
+    const res = await api("/api/growth/dialer/outcome", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contact_id: contactId, outcome, note, next_followup_days: nextDays }),
+    });
+    const extra = res.task_created ? ` · Tâche créée (${res.task_created.due_date})` : "";
+    toast(`Résultat enregistré (${outcome})${extra}`, "success");
+    if (grDialerQueue.length > 1) {
+      grDialerQueue.splice(grDialerIdx, 1);
+      if (grDialerIdx >= grDialerQueue.length) grDialerIdx = 0;
+    } else {
+      grDialerQueue = [];
+      grDialerIdx = 0;
+    }
+    renderDialerCurrent();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("grDialerLoadBtn")?.addEventListener("click", loadDialerQueue);
+$("grDialerPrevBtn")?.addEventListener("click", () => {
+  if (!grDialerQueue.length) return;
+  grDialerIdx = (grDialerIdx - 1 + grDialerQueue.length) % grDialerQueue.length;
+  renderDialerCurrent();
+});
+$("grDialerNextBtn")?.addEventListener("click", () => {
+  if (!grDialerQueue.length) return;
+  grDialerIdx = (grDialerIdx + 1) % grDialerQueue.length;
+  renderDialerCurrent();
+});
+
+// 2. ENTONNOIR DE CONVERSION & ROI
+async function loadFunnelRoi() {
+  try {
+    const data = await api("/api/growth/funnel-roi");
+    const f = data.funnel || {};
+    if ($("grFnLeads")) $("grFnLeads").textContent = String(f.leads || 0);
+    if ($("grFnContacted")) $("grFnContacted").textContent = `${f.contacted || 0} (${f.contact_rate || 0}%)`;
+    if ($("grFnReplied")) $("grFnReplied").textContent = `${f.replied || 0} (${f.reply_rate || 0}%)`;
+    if ($("grFnClients")) $("grFnClients").textContent = `${f.clients || 0} (${f.win_rate || 0}%)`;
+    if ($("grFnRevenue")) $("grFnRevenue").textContent = fmtFcfa(f.revenue || 0);
+
+    const barsEl = $("grFunnelBars");
+    if (barsEl) {
+      const total = Math.max(1, Number(f.leads || 0));
+      const stages = [
+        { label: "Leads totaux", val: f.leads || 0, color: "#02283d" },
+        { label: "Contactés", val: f.contacted || 0, color: "#006e89" },
+        { label: "Répondu / Chauds", val: f.replied || 0, color: "#0e89ab" },
+        { label: "RDV / Suivi actif", val: f.appointments || 0, color: "#f59e0b" },
+        { label: "Clients payants", val: f.clients || 0, color: "#16a34a" },
+      ];
+      barsEl.innerHTML = stages
+        .map((s) => {
+          const pct = Math.round((Number(s.val) / total) * 100);
+          return `
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+                <span><strong>${esc(s.label)}</strong></span>
+                <span><strong>${s.val}</strong> (${pct}%)</span>
+              </div>
+              <div style="height:10px;border-radius:999px;background:#e2e8f0;overflow:hidden;">
+                <div style="width:${Math.max(pct, s.val > 0 ? 3 : 0)}%;height:100%;background:${s.color};border-radius:999px;"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    const renderRoiRows = (tbodyId, rows, emptyMsg) => {
+      const tb = $(tbodyId);
+      if (!tb) return;
+      if (!rows || !rows.length) {
+        tb.innerHTML = `<tr><td colspan="6" class="empty-cell">${emptyMsg}</td></tr>`;
+        return;
+      }
+      tb.innerHTML = rows
+        .map(
+          (r) => `
+          <tr>
+            <td><strong>${esc(r.label)}</strong></td>
+            <td>${r.leads}</td>
+            <td>${r.contacted}</td>
+            <td>${r.clients}</td>
+            <td><span class="badge ${r.win_rate >= 10 ? "badge-st-client" : "badge-st-new"}">${r.win_rate}%</span></td>
+            <td style="font-weight:700;color:#15803d;">${fmtFcfa(r.revenue)}</td>
+          </tr>
+        `
+        )
+        .join("");
+    };
+    renderRoiRows("grRoiSourceTbody", data.by_source, "Aucune source enregistrée.");
+    renderRoiRows("grRoiTagTbody", data.by_tag, "Aucun tag trouvé.");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+$("grFnRefreshBtn")?.addEventListener("click", loadFunnelRoi);
+
+// 3. RADAR DE RÉACTIVATION ("ARGENT QUI DORT")
+function _reactItemHtml(item, bucket, idx, subtitleText) {
+  const hasPhone = !!(item.phone || "").trim();
+  const hasEmail = !!(item.email || "").trim() && !String(item.email).endsWith(".local");
+  return `
+    <div style="padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+      <div style="min-width:180px;flex:1;">
+        <div style="font-weight:700;font-size:13.5px;">${esc(item.name)} ${item.amount ? `<span style="color:#b45309;">· ${fmtFcfa(item.amount)}</span>` : ""}</div>
+        <div class="subtitle" style="font-size:12px;">${esc(subtitleText)}</div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        ${hasPhone ? `<button type="button" class="btn btn-primary btn-sm gr-react-wa" data-bucket="${bucket}" data-idx="${idx}">💬 WA</button>` : ""}
+        ${hasEmail ? `<button type="button" class="btn btn-secondary btn-sm gr-react-em" data-bucket="${bucket}" data-idx="${idx}">✉️ Email</button>` : ""}
+      </div>
+    </div>
+  `;
+}
+
+async function loadReactivationRadar() {
+  const stale = Number($("grReactStaleDays")?.value || 7);
+  try {
+    const data = await api(`/api/growth/reactivation?stale_days=${stale}`);
+    grReactCache = data;
+    const sum = data.summary || {};
+    if ($("grReactTotal")) $("grReactTotal").textContent = String(sum.total_items || 0);
+    if ($("grReactPotential")) $("grReactPotential").textContent = fmtFcfa(sum.potential_fcfa || 0);
+    if ($("grReactUnpaidCnt")) $("grReactUnpaidCnt").textContent = String(sum.unpaid_count || 0);
+    if ($("grReactOtherCnt")) $("grReactOtherCnt").textContent = String((sum.stale_count || 0) + (sum.upsell_count || 0) + (sum.vouchers_count || 0));
+
+    const bindBucket = (elId, items, bucket, labelFn, emptyMsg) => {
+      const el = $(elId);
+      if (!el) return;
+      if (!items || !items.length) {
+        el.innerHTML = `<p class="empty-cell">${emptyMsg}</p>`;
+        return;
+      }
+      el.innerHTML = items.map((it, i) => _reactItemHtml(it, bucket, i, labelFn(it))).join("");
+      el.querySelectorAll(".gr-react-wa").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = (grReactCache[btn.dataset.bucket] || [])[Number(btn.dataset.idx)];
+          if (!item) return;
+          openWhatsAppForContact(
+            { id: item.contact_id || null, full_name: item.name, phone: item.phone, email: item.email },
+            item.suggested_wa_message
+          );
+        });
+      });
+      el.querySelectorAll(".gr-react-em").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = (grReactCache[btn.dataset.bucket] || [])[Number(btn.dataset.idx)];
+          if (!item) return;
+          openDirectEmailModal({
+            email: item.email,
+            name: item.name,
+            contactId: item.contact_id || "",
+          });
+          if ($("deBody") && item.suggested_wa_message) {
+            setTimeout(() => { if ($("deBody") && !$("deBody").value) $("deBody").value = item.suggested_wa_message; }, 80);
+          }
+        });
+      });
+    };
+
+    bindBucket("grReactUnpaidList", data.unpaid_items, "unpaid_items", (it) => `${it.label}${it.date ? " · " + it.date : ""}`, "Aucun paiement/devis en attente.");
+    bindBucket("grReactStaleList", data.stale_hot_leads, "stale_hot_leads", (it) => `Score ${it.lead_score} · Dernier contact : ${it.last_touch || "—"}`, "Aucun lead chaud dormant.");
+    bindBucket("grReactUpsellList", data.upsell_candidates, "upsell_candidates", (it) => `Client éligible Bootcamp IA & Anglais (${it.tags || "Client MSF"})`, "Tous vos clients sont déjà inscrits !");
+    bindBucket("grReactVouchersList", data.expiring_vouchers, "expiring_vouchers", (it) => `Code ${it.code} · ${it.pole}${it.expires_at ? " · Exp. " + it.expires_at : ""}`, "Aucun bon actif en attente.");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+$("grReactRefreshBtn")?.addEventListener("click", loadReactivationRadar);
+
+// 4. HUB PARRAINAGE & AMBASSADEURS
+let _grRefSearchTimer = null;
+async function loadReferralContactOptions(q = "") {
+  const sel = $("grRefContactSelect");
+  if (!sel) return;
+  try {
+    const params = new URLSearchParams({ per_page: "40", page: "1" });
+    if (q) params.set("q", q);
+    const data = await api(`/api/contacts?${params.toString()}`);
+    const items = data.items || [];
+    sel.innerHTML =
+      '<option value="">-- Sélectionnez un contact --</option>' +
+      items
+        .map((c) => `<option value="${c.id}">${esc(c.full_name || c.email)} (${esc(c.phone || c.email)})</option>`)
+        .join("");
+  } catch {}
+}
+
+$("grRefContactSearch")?.addEventListener("input", (e) => {
+  clearTimeout(_grRefSearchTimer);
+  _grRefSearchTimer = setTimeout(() => loadReferralContactOptions(e.target.value.trim()), 250);
+});
+
+async function loadReferralHub() {
+  loadReferralContactOptions(($("grRefContactSearch")?.value || "").trim());
+  try {
+    const data = await api("/api/growth/referrals");
+    const sum = data.summary || {};
+    if ($("grRefAmbCount")) $("grRefAmbCount").textContent = String(sum.total_ambassadors || 0);
+    if ($("grRefTotalCount")) $("grRefTotalCount").textContent = String(sum.total_referrals || 0);
+    if ($("grRefConvCount")) $("grRefConvCount").textContent = String(sum.converted_referrals || 0);
+    if ($("grRefRevenue")) $("grRefRevenue").textContent = fmtFcfa(sum.referral_revenue || 0);
+
+    const ambTbody = $("grRefAmbTbody");
+    const ambs = data.ambassadors || [];
+    if (ambTbody) {
+      if (!ambs.length) {
+        ambTbody.innerHTML = '<tr><td colspan="7" class="empty-cell">Aucun ambassadeur activé pour le moment.</td></tr>';
+      } else {
+        ambTbody.innerHTML = ambs
+          .map(
+            (a, idx) => `
+            <tr>
+              <td><strong>${esc(a.full_name)}</strong><br/><span class="subtitle">${esc(a.phone || a.email)}</span></td>
+              <td><span class="badge badge-tag">${esc(a.referral_code)}</span></td>
+              <td>${a.referrals_count}</td>
+              <td><strong style="color:#15803d;">${a.converted_count}</strong></td>
+              <td style="font-weight:700;">${fmtFcfa(a.revenue)}</td>
+              <td>${a.rewards_count} (${fmtFcfa(a.rewards_amount)})</td>
+              <td class="col-actions" style="white-space:nowrap;">
+                <button type="button" class="icon-btn gr-ref-copy" data-url="${esc(a.bootcamp_url)}" title="Copier lien Bootcamp IA (?ref)">📋 Bootcamp</button>
+                <button type="button" class="icon-btn gr-ref-copy" data-url="${esc(a.anglais_url)}" title="Copier lien Formation Anglais (?ref)">📋 Anglais</button>
+                ${a.phone ? `<button type="button" class="icon-btn gr-ref-wa" data-idx="${idx}" title="Envoyer kit Ambassadeur par WhatsApp">💬</button>` : ""}
+                <button type="button" class="icon-btn gr-ref-reward" data-cid="${a.contact_id}" data-name="${esc(a.full_name)}" title="Accorder une récompense">🎁</button>
+              </td>
+            </tr>
+          `
+          )
+          .join("");
+        ambTbody.querySelectorAll(".gr-ref-copy").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            await navigator.clipboard.writeText(btn.dataset.url || "");
+            toast("Lien de parrainage copié !", "success");
+          });
+        });
+        ambTbody.querySelectorAll(".gr-ref-wa").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const a = ambs[Number(btn.dataset.idx)];
+            if (a) openWhatsAppForContact({ id: a.contact_id, full_name: a.full_name, phone: a.phone, email: a.email }, a.wa_kit_message);
+          });
+        });
+        ambTbody.querySelectorAll(".gr-ref-reward").forEach((btn) => {
+          btn.addEventListener("click", () => promptGrantReferralReward(Number(btn.dataset.cid), btn.dataset.name));
+        });
+      }
+    }
+
+    const rwTbody = $("grRefRewardsTbody");
+    const rws = data.recent_rewards || [];
+    if (rwTbody) {
+      if (!rws.length) {
+        rwTbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Aucune récompense accordée pour le moment.</td></tr>';
+      } else {
+        rwTbody.innerHTML = rws
+          .map(
+            (r) => `
+            <tr>
+              <td>${esc((r.created_at || "").slice(0, 10))}</td>
+              <td><strong>${esc(r.ambassador_name || `#${r.ambassador_contact_id}`)}</strong></td>
+              <td><span class="badge badge-tag">${esc(r.referral_code)}</span></td>
+              <td>${esc(r.reward_label)}</td>
+              <td style="font-weight:700;color:#15803d;">${fmtFcfa(r.amount)}</td>
+            </tr>
+          `
+          )
+          .join("");
+      }
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+async function activateGrowthAmbassador() {
+  const cid = Number($("grRefContactSelect")?.value || 0);
+  if (!cid) return toast("Sélectionnez d'abord un contact.", "error");
+  try {
+    const res = await api("/api/growth/referrals/ambassador", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contact_id: cid }),
+    });
+    const box = $("grRefActivatedPreview");
+    if (box) {
+      box.classList.remove("hidden");
+      box.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+          <div><strong>🎉 ${esc(res.full_name)}</strong> est maintenant Ambassadeur · Code : <span class="badge badge-tag">${esc(res.referral_code)}</span></div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="grRefActCopyBootBtn">📋 Copier Bootcamp</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="grRefActCopyAngBtn">📋 Copier Anglais</button>
+            ${res.phone ? `<button type="button" class="btn btn-primary btn-sm" id="grRefActSendWaBtn">💬 Envoyer kit WA</button>` : ""}
+          </div>
+        </div>
+      `;
+      $("grRefActCopyBootBtn")?.addEventListener("click", async () => { await navigator.clipboard.writeText(res.bootcamp_url); toast("Lien Bootcamp copié !", "success"); });
+      $("grRefActCopyAngBtn")?.addEventListener("click", async () => { await navigator.clipboard.writeText(res.anglais_url); toast("Lien Anglais copié !", "success"); });
+      $("grRefActSendWaBtn")?.addEventListener("click", () => openWhatsAppForContact({ id: res.contact_id, full_name: res.full_name, phone: res.phone, email: res.email }, res.wa_kit_message));
+    }
+    toast(`Code ambassadeur généré : ${res.referral_code}`, "success");
+    loadReferralHub();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+async function promptGrantReferralReward(contactId, fullName) {
+  const label = window.prompt(`Récompense pour ${fullName} :`, "Bonus parrainage Bootcamp / Anglais");
+  if (!label) return;
+  const amtRaw = window.prompt("Montant en FCFA (ex: 5000, ou 0 si avantage en nature) :", "5000");
+  if (amtRaw === null) return;
+  try {
+    await api("/api/growth/referrals/reward", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contact_id: contactId, reward_label: label, amount: Number(amtRaw) || 0 }),
+    });
+    toast("Récompense enregistrée !", "success");
+    loadReferralHub();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("grRefActivateBtn")?.addEventListener("click", activateGrowthAmbassador);
+$("grRefRefreshBtn")?.addEventListener("click", loadReferralHub);
+
+// 5. PLAYBOOK CLOSING & OBJECTIONS + COMPARATEUR A/B
+async function loadPlaybooks() {
+  const cat = ($("grPbFilterCat")?.value || "").trim();
+  const qs = cat ? `?category=${encodeURIComponent(cat)}` : "";
+  try {
+    const data = await api(`/api/growth/playbooks${qs}`);
+    grPlaybooksCache = data.items || [];
+    renderPlaybooksGrid();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function _playbookVariantHtml(pb, variant) {
+  const isA = variant === "A";
+  const text = isA ? pb.script_a : pb.script_b;
+  if (!text) return '<div style="padding:10px;border:1px dashed var(--border);border-radius:8px;color:#64748b;font-size:12.5px;">Aucune variante B configurée (cliquez sur ✏️ pour en ajouter une et lancer un test A/B).</div>';
+  const sent = isA ? pb.a_sent : pb.b_sent;
+  const rep = isA ? pb.a_replies : pb.b_replies;
+  const win = isA ? pb.a_wins : pb.b_wins;
+  const repRate = isA ? pb.a_reply_rate : pb.b_reply_rate;
+  const winRate = isA ? pb.a_win_rate : pb.b_win_rate;
+  const isWinner = pb.winner === variant;
+
+  return `
+    <div style="padding:12px;border:1px solid ${isWinner ? "#16a34a" : "var(--border)"};border-radius:10px;background:${isWinner ? "#f0fdf4" : "#f8fafc"};display:flex;flex-direction:column;justify-content:space-between;gap:8px;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap;">
+          <strong>Script ${variant} ${isWinner ? '<span class="badge badge-st-client">🏆 Gagnant</span>' : ""}</strong>
+          <span style="font-size:11.5px;color:#475569;">${sent} env. · ${rep} rép. (${repRate}%) · <strong>${win} closings (${winRate}%)</strong></span>
+        </div>
+        <div style="font-size:13px;white-space:pre-wrap;line-height:1.45;">${esc(text)}</div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:6px;border-top:1px dashed var(--border);">
+        <button type="button" class="btn btn-secondary btn-sm gr-pb-copy" data-id="${pb.id}" data-v="${variant}">📋 Copier</button>
+        <button type="button" class="btn btn-primary btn-sm gr-pb-wa" data-id="${pb.id}" data-v="${variant}">💬 Envoyer WA</button>
+        <button type="button" class="btn btn-ghost btn-sm gr-pb-track" data-id="${pb.id}" data-v="${variant}" data-m="sent">+1 Envoi</button>
+        <button type="button" class="btn btn-ghost btn-sm gr-pb-track" data-id="${pb.id}" data-v="${variant}" data-m="reply">+1 Rép.</button>
+        <button type="button" class="btn btn-ghost btn-sm gr-pb-track" data-id="${pb.id}" data-v="${variant}" data-m="win" style="color:#15803d;font-weight:700;">+1 Vente</button>
+      </div>
+    </div>
+  `;
+}
+
+function renderPlaybooksGrid() {
+  const grid = $("grPlaybooksGrid");
+  if (!grid) return;
+  if (!grPlaybooksCache.length) {
+    grid.innerHTML = '<div class="card"><p class="empty-cell">Aucun playbook dans cette catégorie.</p></div>';
+    return;
+  }
+  grid.innerHTML = grPlaybooksCache
+    .map(
+      (pb) => `
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;margin-bottom:10px;flex-wrap:wrap;">
+          <div>
+            <span class="badge badge-tag">${esc(pb.category)}</span>
+            <strong style="font-size:15px;margin-left:6px;">${esc(pb.title)}</strong>
+            ${pb.objection_trigger ? `<div class="subtitle" style="margin-top:2px;">Déclencheurs : ${esc(pb.objection_trigger)}</div>` : ""}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="icon-btn gr-pb-edit" data-id="${pb.id}" title="Modifier">✏️</button>
+            <button type="button" class="icon-btn danger gr-pb-del" data-id="${pb.id}" title="Supprimer">🗑</button>
+          </div>
+        </div>
+        <div class="grid-2" style="gap:10px;">
+          ${_playbookVariantHtml(pb, "A")}
+          ${_playbookVariantHtml(pb, "B")}
+        </div>
+      </div>
+    `
+    )
+    .join("");
+
+  grid.querySelectorAll(".gr-pb-copy").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pb = grPlaybooksCache.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!pb) return;
+      const txt = btn.dataset.v === "B" ? pb.script_b : pb.script_a;
+      await navigator.clipboard.writeText(txt || "");
+      toast(`Script ${btn.dataset.v} copié !`, "success");
+    });
+  });
+
+  grid.querySelectorAll(".gr-pb-wa").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pb = grPlaybooksCache.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!pb) return;
+      const tpl = btn.dataset.v === "B" ? pb.script_b : pb.script_a;
+      const activeContact = grDialerQueue[grDialerIdx];
+      if (activeContact && activeContact.phone) {
+        await api(`/api/growth/playbooks/${pb.id}/track`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ variant: btn.dataset.v, metric: "sent" }),
+        }).catch(() => {});
+        openWhatsAppForContact(activeContact, tpl);
+      } else {
+        switchTab("conversion");
+        if ($("waTplBody")) $("waTplBody").value = tpl;
+        toast(`Script ${btn.dataset.v} copié dans l'éditeur WhatsApp — choisissez un contact.`, "info");
+      }
+    });
+  });
+
+  grid.querySelectorAll(".gr-pb-track").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        const res = await api(`/api/growth/playbooks/${btn.dataset.id}/track`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ variant: btn.dataset.v, metric: btn.dataset.m }),
+        });
+        const idx = grPlaybooksCache.findIndex((x) => Number(x.id) === Number(btn.dataset.id));
+        if (idx >= 0 && res.item) grPlaybooksCache[idx] = res.item;
+        renderPlaybooksGrid();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+
+  grid.querySelectorAll(".gr-pb-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const pb = grPlaybooksCache.find((x) => Number(x.id) === Number(btn.dataset.id));
+      if (!pb) return;
+      if ($("grPbEditId")) $("grPbEditId").value = pb.id;
+      if ($("grPbTitle")) $("grPbTitle").value = pb.title;
+      if ($("grPbCat")) $("grPbCat").value = pb.category || "objection";
+      if ($("grPbTrigger")) $("grPbTrigger").value = pb.objection_trigger || "";
+      if ($("grPbScriptA")) $("grPbScriptA").value = pb.script_a || "";
+      if ($("grPbScriptB")) $("grPbScriptB").value = pb.script_b || "";
+      $("grPbForm")?.classList.remove("hidden");
+      $("grPbTitle")?.focus();
+    });
+  });
+
+  grid.querySelectorAll(".gr-pb-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Supprimer ce playbook ?")) return;
+      try {
+        await api(`/api/growth/playbooks/${btn.dataset.id}`, { method: "DELETE" });
+        toast("Playbook supprimé.", "success");
+        loadPlaybooks();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+}
+
+$("grPbFilterCat")?.addEventListener("change", loadPlaybooks);
+$("grPbNewToggleBtn")?.addEventListener("click", () => {
+  if ($("grPbEditId")) $("grPbEditId").value = "";
+  $("grPbForm")?.reset();
+  $("grPbForm")?.classList.toggle("hidden");
+});
+$("grPbCancelBtn")?.addEventListener("click", () => {
+  $("grPbForm")?.classList.add("hidden");
+});
+$("grPbForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const editId = ($("grPbEditId")?.value || "").trim();
+  const payload = {
+    title: ($("grPbTitle")?.value || "").trim(),
+    category: ($("grPbCat")?.value || "objection").trim(),
+    objection_trigger: ($("grPbTrigger")?.value || "").trim(),
+    script_a: ($("grPbScriptA")?.value || "").trim(),
+    script_b: ($("grPbScriptB")?.value || "").trim(),
+  };
+  try {
+    if (editId) {
+      await api(`/api/growth/playbooks/${editId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    } else {
+      await api("/api/growth/playbooks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+    }
+    toast("Playbook enregistré !", "success");
+    $("grPbForm")?.classList.add("hidden");
+    loadPlaybooks();
+  } catch (err) {
+    toast(err.message, "error");
   }
 });
