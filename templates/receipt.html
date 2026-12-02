@@ -79,10 +79,11 @@
       color: #166534;
     }
     .tot-row.rem { color: #b45309; font-weight: 600; }
-    .header-brand { display: flex; align-items: center; gap: 14px; }
+    .header-brand { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
     .header-logo {
-      width: 54px; height: 54px; border-radius: 10px; background: #fff; padding: 4px;
-      object-fit: contain; box-shadow: 0 3px 10px rgba(0,0,0,0.18); flex-shrink: 0;
+      height: 54px; width: auto; min-width: 54px; max-width: 195px;
+      border-radius: 10px; background: #fff; padding: 6px 12px;
+      object-fit: contain; box-shadow: 0 3px 10px rgba(0,0,0,0.18); flex-shrink: 0; display: block;
     }
     .footer {
       margin-top: 28px;

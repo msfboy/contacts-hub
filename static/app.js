@@ -199,6 +199,21 @@ document.addEventListener("keydown", (e) => {
 })();
 
 // Direct Workspace Logo Upload (stored in /data/uploads/)
+function updateWsLogoPreview(url) {
+  const box = $("wsLogoPreview");
+  const img = $("wsLogoPreviewImg");
+  if (!box || !img) return;
+  const safe = url && safeUrl(url) !== "#" ? safeUrl(url) : "";
+  if (safe) {
+    img.src = safe;
+    box.style.display = "flex";
+  } else {
+    img.removeAttribute("src");
+    box.style.display = "none";
+  }
+}
+
+$("wsLogoUrl")?.addEventListener("input", (e) => updateWsLogoPreview(e.target.value.trim()));
 $("uploadWsLogoBtn")?.addEventListener("click", () => $("wsLogoFileInput")?.click());
 $("wsLogoFileInput")?.addEventListener("change", async (e) => {
   const file = e.target.files?.[0];
@@ -210,7 +225,9 @@ $("wsLogoFileInput")?.addEventListener("change", async (e) => {
   try {
     const res = await api("/api/admin/workspace/logo", { method: "POST", body: fd });
     if ($("wsLogoUrl")) $("wsLogoUrl").value = res.logo_url;
+    updateWsLogoPreview(res.logo_url);
     toast("Logo importé et appliqué avec succès !", "success");
+    loadWorkspaces();
     loadStats();
   } catch (err) {
     toast(err.message, "error");
@@ -4499,9 +4516,15 @@ function applyWorkspaceBranding(ws) {
   if ($("mobileBrandTitle")) $("mobileBrandTitle").textContent = name;
   if ($("brandTagline")) $("brandTagline").textContent = tagline;
   if ($("brandIcon")) {
-    if (ws.logo_url && safeUrl(ws.logo_url) !== "#") {
-      $("brandIcon").innerHTML = `<img src="${esc(safeUrl(ws.logo_url))}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:8px;" />`;
+    const safeLogo = ws.logo_url && safeUrl(ws.logo_url) !== "#" ? safeUrl(ws.logo_url) : "";
+    if (safeLogo) {
+      $("brandIcon").classList.add("has-logo");
+      $("brandHeader")?.classList.add("has-logo");
+      $("brandIcon").style.background = "";
+      $("brandIcon").innerHTML = `<img src="${esc(safeLogo)}" alt="${esc(name)}" />`;
     } else {
+      $("brandIcon").classList.remove("has-logo");
+      $("brandHeader")?.classList.remove("has-logo");
       $("brandIcon").textContent = (name.trim()[0] || "@").toUpperCase();
       $("brandIcon").style.background = color;
     }
@@ -4510,6 +4533,7 @@ function applyWorkspaceBranding(ws) {
   if ($("wsName")) $("wsName").value = ws.name || "";
   if ($("wsTagline")) $("wsTagline").value = ws.tagline || "";
   if ($("wsLogoUrl")) $("wsLogoUrl").value = ws.logo_url || "";
+  updateWsLogoPreview(ws.logo_url || "");
   if ($("wsPrimaryColor")) $("wsPrimaryColor").value = color;
   if ($("wsPrimaryColorHex")) $("wsPrimaryColorHex").value = color;
   if ($("wsCurrency")) $("wsCurrency").value = ws.currency || "FCFA";

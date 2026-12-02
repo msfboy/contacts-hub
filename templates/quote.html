@@ -93,17 +93,21 @@
       display: flex;
       align-items: center;
       gap: 14px;
+      flex-wrap: wrap;
     }
 
     .header-logo {
-      width: 56px;
-      height: 56px;
+      height: 54px;
+      width: auto;
+      min-width: 54px;
+      max-width: 195px;
       border-radius: 10px;
       background: #fff;
-      padding: 4px;
+      padding: 6px 12px;
       object-fit: contain;
       box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2);
       flex-shrink: 0;
+      display: block;
     }
 
     .header h1 {
