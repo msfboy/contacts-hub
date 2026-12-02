@@ -9,11 +9,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
-      --primary: {{ workspace.primary_color or '#2563eb' }};
-      --dark: #0f172a;
-      --muted: #475569;
-      --border: #e2e8f0;
-      --soft: #f8fafc;
+      --primary: #006e89;
+      --cyan: #0e89ab;
+      --dark: #02283d;
+      --muted: #476273;
+      --border: #cde9f6;
+      --soft: #f4fbfe;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body { font-family: 'Inter', system-ui, sans-serif; color: var(--dark); background: #fff; line-height: 1.55; }
@@ -44,18 +45,18 @@
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
       padding: 10px 18px; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; border: 0;
     }
-    .btn-primary { background: var(--primary); color: #fff; }
-    .btn-primary:hover { opacity: 0.92; }
+    .btn-primary { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; }
+    .btn-primary:hover { opacity: 0.94; }
     .btn-outline { background: #fff; color: var(--dark); border: 1.5px solid var(--border); }
     .btn-wa { background: #16a34a; color: #fff; }
 
     /* Hero */
     .hero {
-      background: linear-gradient(180deg, #eff6ff 0%, #ffffff 100%);
+      background: linear-gradient(180deg, #dbf3fd 0%, #f8fcff 100%);
       padding: 68px 0 54px; text-align: center;
     }
     .pill {
-      display: inline-block; background: #dbeafe; color: #1d4ed8; font-weight: 700; font-size: 12.5px;
+      display: inline-block; background: #02283d; color: #facc15; font-weight: 700; font-size: 12.5px;
       padding: 5px 14px; border-radius: 999px; margin-bottom: 16px;
     }
     .hero h1 { font-size: clamp(28px, 4.4vw, 48px); line-height: 1.14; font-weight: 800; max-width: 820px; margin: 0 auto 16px; }

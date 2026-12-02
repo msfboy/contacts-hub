@@ -8,8 +8,8 @@
     * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: linear-gradient(135deg, #f0f7ff 0%, #f8fafc 100%);
-      color: #0f172a;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 60%, #eef9fe 100%);
+      color: #02283d;
       margin: 0;
       padding: 28px 16px;
       min-height: 100vh;
@@ -19,12 +19,12 @@
       margin: 0 auto;
       background: #fff;
       border-radius: 16px;
-      box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 14px 36px rgba(2, 40, 61, 0.10);
       overflow: hidden;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #cde9f6;
     }
     .hero {
-      background: {{ workspace.primary_color or '#2563eb' }};
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
       color: #fff;
       padding: 26px 28px;
     }
@@ -33,26 +33,29 @@
     .body { padding: 26px 28px; }
     .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
     .full { grid-column: 1 / -1; }
-    label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; color: #334155; }
+    label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; font-weight: 600; color: #185567; }
     input, select, textarea {
       padding: 10px 12px;
-      border: 1px solid #cbd5e1;
+      border: 1px solid #b8dfee;
       border-radius: 8px;
       font-size: 14px;
       font-family: inherit;
+      background: #f8fcff;
+      color: #02283d;
     }
-    input:focus, select:focus, textarea:focus { outline: 2px solid {{ workspace.primary_color or '#2563eb' }}; border-color: transparent; }
+    input:focus, select:focus, textarea:focus { outline: 2px solid #0e89ab; border-color: transparent; background: #fff; }
     .slots { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
     .slot-btn {
       padding: 8px 14px;
       border-radius: 8px;
-      border: 1px solid #cbd5e1;
-      background: #f8fafc;
+      border: 1px solid #b8dfee;
+      background: #f8fcff;
+      color: #02283d;
       cursor: pointer;
       font-weight: 600;
       font-size: 13px;
     }
-    .slot-btn.active { background: {{ workspace.primary_color or '#2563eb' }}; color: #fff; border-color: transparent; }
+    .slot-btn.active { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; border-color: transparent; }
     .slot-btn:disabled { opacity: 0.4; text-decoration: line-through; cursor: not-allowed; }
     .btn-submit {
       width: 100%;
@@ -60,7 +63,7 @@
       padding: 13px;
       border: 0;
       border-radius: 10px;
-      background: {{ workspace.primary_color or '#2563eb' }};
+      background: linear-gradient(135deg, #006e89, #0e89ab);
       color: #fff;
       font-size: 15px;
       font-weight: 700;

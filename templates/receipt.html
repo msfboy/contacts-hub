@@ -8,8 +8,8 @@
     * { box-sizing: border-box; }
     body {
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: #f1f5f9;
-      color: #0f172a;
+      background: #eef8fd;
+      color: #02283d;
       margin: 0;
       padding: 28px 16px;
     }
@@ -28,19 +28,19 @@
       cursor: pointer;
       font-size: 13.5px;
     }
-    .btn-primary { background: {{ workspace.primary_color or '#2563eb' }}; color: #fff; }
-    .btn-ghost { background: #fff; color: #334155; border: 1px solid #cbd5e1; }
+    .btn-primary { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; }
+    .btn-ghost { background: #fff; color: #02283d; border: 1px solid #b8dfee; }
     .receipt {
       max-width: 720px;
       margin: 0 auto;
       background: #fff;
       border-radius: 14px;
-      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 10px 30px rgba(2, 40, 61, 0.10);
       overflow: hidden;
-      border: 1px solid #e2e8f0;
+      border: 1px solid #cde9f6;
     }
     .header {
-      background: {{ workspace.primary_color or '#2563eb' }};
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
       color: #fff;
       padding: 24px 30px;
       display: flex;

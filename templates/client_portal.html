@@ -1,23 +1,30 @@
 <!DOCTYPE html>
 <html lang="fr">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Mon Espace Client VIP — {{ workspace.name }}</title>
   <style>
-    * { box-sizing: border-box; }
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: #f1f5f9;
-      color: #0f172a;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 100%);
+      color: #02283d;
       margin: 0;
       padding: 0 0 48px;
+      min-height: 100vh;
     }
+
     .hero {
-      background: linear-gradient(135deg, #0b1120 0%, {{ workspace.primary_color or '#1d4ed8' }} 100%);
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
       color: #fff;
       padding: 28px 20px 44px;
     }
+
     .hero-inner {
       max-width: 920px;
       margin: 0 auto;
@@ -27,14 +34,38 @@
       gap: 16px;
       flex-wrap: wrap;
     }
-    .brand { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-    .brand img {
-      height: 52px; width: auto; min-width: 52px; max-width: 190px;
-      border-radius: 10px; background: #fff; padding: 6px 12px;
-      object-fit: contain; flex-shrink: 0; display: block;
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
     }
-    .hero h1 { margin: 0; font-size: 22px; }
-    .hero p { margin: 4px 0 0; opacity: 0.88; font-size: 13.5px; }
+
+    .brand img {
+      height: 52px;
+      width: auto;
+      min-width: 52px;
+      max-width: 190px;
+      border-radius: 10px;
+      background: #fff;
+      padding: 6px 12px;
+      object-fit: contain;
+      flex-shrink: 0;
+      display: block;
+    }
+
+    .hero h1 {
+      margin: 0;
+      font-size: 22px;
+    }
+
+    .hero p {
+      margin: 4px 0 0;
+      opacity: 0.88;
+      font-size: 13.5px;
+    }
+
     .vip-pill {
       background: rgba(212, 175, 55, 0.2);
       border: 1px solid rgba(212, 175, 55, 0.6);
@@ -45,6 +76,7 @@
       font-weight: 700;
       letter-spacing: 0.5px;
     }
+
     .wrap {
       max-width: 920px;
       margin: -24px auto 0;
@@ -53,11 +85,13 @@
       flex-direction: column;
       gap: 16px;
     }
+
     .kpi-grid {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
       gap: 14px;
     }
+
     .card {
       background: #fff;
       border-radius: 14px;
@@ -65,8 +99,20 @@
       box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
       padding: 18px 20px;
     }
-    .kpi-label { font-size: 11.5px; text-transform: uppercase; color: #64748b; font-weight: 700; }
-    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 4px; }
+
+    .kpi-label {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      color: #64748b;
+      font-weight: 700;
+    }
+
+    .kpi-val {
+      font-size: 22px;
+      font-weight: 800;
+      margin-top: 4px;
+    }
+
     .btn {
       display: inline-flex;
       align-items: center;
@@ -79,23 +125,75 @@
       border: 0;
       cursor: pointer;
     }
-    .btn-primary { background: {{ workspace.primary_color or '#2563eb' }}; color: #fff; }
-    .btn-green { background: #16a34a; color: #fff; }
-    .btn-ghost { background: #f8fafc; color: #0f172a; border: 1px solid #cbd5e1; }
-    h2 { margin: 0 0 12px; font-size: 16px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { padding: 10px 10px; text-align: left; border-bottom: 1px solid #e2e8f0; font-size: 13.5px; }
-    th { font-size: 11.5px; text-transform: uppercase; color: #64748b; background: #f8fafc; }
-    .empty { color: #64748b; font-size: 13px; text-align: center; padding: 16px; }
-    .actions-bar { display: flex; gap: 10px; flex-wrap: wrap; }
+
+    .btn-primary {
+      background: {
+          {
+          workspace.primary_color or '#2563eb'
+        }
+      }
+
+      ;
+      color: #fff;
+    }
+
+    .btn-green {
+      background: #16a34a;
+      color: #fff;
+    }
+
+    .btn-ghost {
+      background: #f8fafc;
+      color: #0f172a;
+      border: 1px solid #cbd5e1;
+    }
+
+    h2 {
+      margin: 0 0 12px;
+      font-size: 16px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+
+    th,
+    td {
+      padding: 10px 10px;
+      text-align: left;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 13.5px;
+    }
+
+    th {
+      font-size: 11.5px;
+      text-transform: uppercase;
+      color: #64748b;
+      background: #f8fafc;
+    }
+
+    .empty {
+      color: #64748b;
+      font-size: 13px;
+      text-align: center;
+      padding: 16px;
+    }
+
+    .actions-bar {
+      display: flex;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
   </style>
 </head>
+
 <body>
   <header class="hero">
     <div class="hero-inner">
       <div class="brand">
         {% if workspace.logo_url %}
-          <img src="{{ workspace.logo_url }}" alt="{{ workspace.name }}" />
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name }}" />
         {% endif %}
         <div>
           <h1>Bonjour {{ contact.full_name }} 👋</h1>
@@ -110,7 +208,8 @@
     <div class="kpi-grid">
       <div class="card">
         <div class="kpi-label">Total réglé</div>
-        <div class="kpi-val" style="color:#15803d;">{{ "{:,.0f}".format(summary.total_paid).replace(",", " ") }} {{ summary.currency }}</div>
+        <div class="kpi-val" style="color:#15803d;">{{ "{:,.0f}".format(summary.total_paid).replace(",", " ") }} {{
+          summary.currency }}</div>
       </div>
       <div class="card">
         <div class="kpi-label">Solde restant</div>
@@ -121,7 +220,8 @@
       <div class="card" style="display:flex;flex-direction:column;justify-content:center;gap:8px;">
         <div class="actions-bar">
           {% if online_pay_url %}
-            <a class="btn btn-green" href="{{ online_pay_url }}" target="_blank" rel="noopener noreferrer">💳 Payer mon solde</a>
+          <a class="btn btn-green" href="{{ online_pay_url }}" target="_blank" rel="noopener noreferrer">💳 Payer mon
+            solde</a>
           {% endif %}
           <a class="btn btn-primary" href="/rdv" target="_blank">📅 Prendre RDV</a>
         </div>
@@ -133,7 +233,16 @@
       {% if payments %}
       <div style="overflow-x:auto;">
         <table>
-          <thead><tr><th>N° Reçu</th><th>Formation / Prestation</th><th>Date</th><th>Mode</th><th>Montant</th><th>PDF</th></tr></thead>
+          <thead>
+            <tr>
+              <th>N° Reçu</th>
+              <th>Formation / Prestation</th>
+              <th>Date</th>
+              <th>Mode</th>
+              <th>Montant</th>
+              <th>PDF</th>
+            </tr>
+          </thead>
           <tbody>
             {% for p in payments %}
             <tr>
@@ -158,7 +267,15 @@
       <h2>🎓 Mes Dossiers d'Inscription</h2>
       <div style="overflow-x:auto;">
         <table>
-          <thead><tr><th>N° Dossier</th><th>Formation</th><th>Session / Niveau</th><th>Date</th><th>Fiche A4</th></tr></thead>
+          <thead>
+            <tr>
+              <th>N° Dossier</th>
+              <th>Formation</th>
+              <th>Session / Niveau</th>
+              <th>Date</th>
+              <th>Fiche A4</th>
+            </tr>
+          </thead>
           <tbody>
             {% for s in submissions %}
             <tr>
@@ -180,7 +297,15 @@
       <h2>📄 Mes Devis &amp; Factures Proforma</h2>
       <div style="overflow-x:auto;">
         <table>
-          <thead><tr><th>Réf</th><th>Objet</th><th>Montant TTC</th><th>Statut</th><th>Document</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Réf</th>
+              <th>Objet</th>
+              <th>Montant TTC</th>
+              <th>Statut</th>
+              <th>Document</th>
+            </tr>
+          </thead>
           <tbody>
             {% for q in quotes %}
             <tr>
@@ -203,19 +328,26 @@
         <div>
           <h2 style="margin:0 0 4px;">🔥 Programme Ambassadeur &amp; Parrainage VIP</h2>
           <div style="font-size:13px;color:#475569;">
-            Partagez votre lien personnel : chaque ami inscrit vous crédite automatiquement <strong>+100 points VIP</strong> !
+            Partagez votre lien personnel : chaque ami inscrit vous crédite automatiquement <strong>+100 points
+              VIP</strong> !
           </div>
         </div>
         <div style="text-align:right;">
-          <div style="font-size:20px;font-weight:800;color:#b45309;">{{ referral.referrals_count }} filleul(s) · {{ referral.points }} pts</div>
+          <div style="font-size:20px;font-weight:800;color:#b45309;">{{ referral.referrals_count }} filleul(s) · {{
+            referral.points }} pts</div>
           <div style="font-size:12px;color:#64748b;">Code parrain : <strong>{{ referral.code }}</strong></div>
         </div>
       </div>
       {% set full_ref_url = public_base_url ~ referral.share_path %}
       <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-        <input type="text" id="portalRefUrl" value="{{ full_ref_url }}" readonly style="flex:1;min-width:220px;padding:9px 12px;border:1px solid #fcd34d;border-radius:8px;background:#fff;font-size:13px;" />
-        <button type="button" class="btn btn-primary" onclick="navigator.clipboard.writeText(document.getElementById('portalRefUrl').value);this.textContent='✅ Lien copié !';">📋 Copier mon lien</button>
-        <a class="btn btn-green" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text={{ ('Bonjour ! Je te recommande ' ~ workspace.name ~ ' ! Inscris-toi via mon lien VIP : ' ~ full_ref_url) | urlencode }}">📲 Partager sur WhatsApp</a>
+        <input type="text" id="portalRefUrl" value="{{ full_ref_url }}" readonly
+          style="flex:1;min-width:220px;padding:9px 12px;border:1px solid #fcd34d;border-radius:8px;background:#fff;font-size:13px;" />
+        <button type="button" class="btn btn-primary"
+          onclick="navigator.clipboard.writeText(document.getElementById('portalRefUrl').value);this.textContent='✅ Lien copié !';">📋
+          Copier mon lien</button>
+        <a class="btn btn-green" target="_blank" rel="noopener noreferrer"
+          href="https://wa.me/?text={{ ('Bonjour ! Je te recommande ' ~ workspace.name ~ ' ! Inscris-toi via mon lien VIP : ' ~ full_ref_url) | urlencode }}">📲
+          Partager sur WhatsApp</a>
       </div>
     </div>
     {% endif %}
@@ -225,7 +357,15 @@
       <h2>📅 Mes Rendez-vous</h2>
       <div style="overflow-x:auto;">
         <table>
-          <thead><tr><th>Date</th><th>Heure</th><th>Objet</th><th>Mode</th><th>Statut</th></tr></thead>
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Heure</th>
+              <th>Objet</th>
+              <th>Mode</th>
+              <th>Statut</th>
+            </tr>
+          </thead>
           <tbody>
             {% for a in appointments %}
             <tr>
@@ -243,4 +383,5 @@
     {% endif %}
   </main>
 </body>
+
 </html>

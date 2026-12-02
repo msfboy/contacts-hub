@@ -9,7 +9,9 @@
     body {
       margin: 0; padding: 24px 14px;
       font-family: 'Segoe UI', system-ui, sans-serif;
-      background: #070a12; color: #f8fafc;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 100%);
+      color: #02283d;
+      min-height: 100vh;
     }
     .toolbar {
       max-width: 680px; margin: 0 auto 14px;
@@ -19,50 +21,53 @@
       padding: 10px 16px; border-radius: 10px; border: 0; font-weight: 700;
       cursor: pointer; text-decoration: none; font-size: 13.5px; display: inline-flex; align-items: center; gap: 6px;
     }
-    .btn-gold { background: linear-gradient(135deg, #d4af37, #b58d22); color: #070a12; }
+    .btn-gold { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; }
     .btn-green { background: #16a34a; color: #fff; }
-    .btn-ghost { background: #1e293b; color: #f8fafc; border: 1px solid #334155; }
+    .btn-ghost { background: #fff; color: #02283d; border: 1px solid #b8dfee; }
     .ticket {
       max-width: 680px; margin: 0 auto;
-      background: #111827;
-      border: 2px solid #d4af37;
+      background: #ffffff;
+      border: 2px solid #0e89ab;
       border-radius: 20px;
       overflow: hidden;
-      box-shadow: 0 20px 50px rgba(0,0,0,0.6);
+      box-shadow: 0 20px 50px rgba(2, 40, 61, 0.14);
     }
     .head {
-      background: linear-gradient(135deg, #0b101d 0%, #1e293b 100%);
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
       padding: 24px 26px;
-      border-bottom: 1px dashed rgba(212,175,55,0.45);
+      border-bottom: 1px dashed rgba(255,255,255,0.35);
       display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap;
+      color: #fff;
     }
-    .head h1 { margin: 4px 0 0; font-size: 20px; color: #f5d77a; }
+    .head h1 { margin: 4px 0 0; font-size: 20px; color: #ffffff; }
     .status-pill {
       padding: 6px 14px; border-radius: 999px; font-weight: 800; font-size: 12px;
     }
-    .st-paid { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid #22c55e; }
-    .st-pending { background: rgba(245,158,11,0.2); color: #fbbf24; border: 1px solid #f59e0b; }
+    .st-paid { background: rgba(34,197,94,0.22); color: #dcfce7; border: 1px solid #4ade80; }
+    .st-pending { background: rgba(250,204,21,0.2); color: #fde047; border: 1px solid #facc15; }
     .body {
       padding: 24px 26px;
       display: grid; grid-template-columns: 1.4fr 1fr; gap: 20px; align-items: center;
     }
     @media (max-width: 620px) { .body { grid-template-columns: 1fr; } }
-    .kv { margin-bottom: 10px; font-size: 14px; }
-    .kv span { display: block; font-size: 11px; text-transform: uppercase; color: #9ca3af; font-weight: 700; }
+    .kv { margin-bottom: 10px; font-size: 14px; color: #02283d; }
+    .kv span { display: block; font-size: 11px; text-transform: uppercase; color: #476273; font-weight: 700; }
     .qr-box {
-      background: #fff; color: #0f172a; border-radius: 14px; padding: 14px; text-align: center;
+      background: #f8fcff; color: #02283d; border: 1px solid #cde9f6; border-radius: 14px; padding: 14px; text-align: center;
     }
     .qr-box img { width: 170px; height: 170px; display: block; margin: 0 auto 6px; }
     .trial-box {
       margin: 0 26px 20px;
-      background: rgba(34,197,94,0.12);
-      border: 1px solid #22c55e;
+      background: #ecfdf5;
+      border: 1px solid #10b981;
+      color: #065f46;
       border-radius: 12px; padding: 14px 16px;
     }
     .viral-box {
       margin: 0 26px 24px;
-      background: rgba(212,175,55,0.1);
-      border: 1px solid rgba(212,175,55,0.4);
+      background: #eff9fd;
+      border: 1px solid #7dd3fc;
+      color: #02283d;
       border-radius: 12px; padding: 14px 16px;
     }
     @media print {
@@ -88,7 +93,7 @@
   <div class="ticket">
     <div class="head">
       <div>
-        <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:1px;color:#9ca3af;">PASS OFFICIEL · {{ workspace.name }}</div>
+        <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:1px;color:#bae6fd;">PASS OFFICIEL · {{ workspace.name }}</div>
         <h1>{{ event.title }}</h1>
       </div>
       {% if registration.payment_status == 'paid' %}
@@ -103,29 +108,29 @@
         <div class="kv"><span>Participant</span><strong>{{ registration.full_name }}</strong></div>
         {% if registration.company %}<div class="kv"><span>Organisation / École</span><strong>{{ registration.company }}</strong></div>{% endif %}
         <div class="kv"><span>Dates &amp; Lieu</span><strong>{{ event.event_time }}</strong><br/>{{ event.location }}</div>
-        <div class="kv"><span>Tarif Lancement</span><strong style="color:#f5d77a;">{{ '💼 Pro' if registration.ticket_tier == 'pro' else '🎓 Étudiant' }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }}</strong></div>
+        <div class="kv"><span>Tarif Lancement</span><strong style="color:#006e89;">{{ '💼 Pro' if registration.ticket_tier == 'pro' else '🎓 Étudiant' }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }}</strong></div>
         <div class="kv"><span>Livrables Inclus</span>Assistant IA configuré · CV anglais IA · Attestation MSF GROUP</div>
       </div>
       <div class="qr-box">
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={{ registration.ticket_code | urlencode }}" alt="QR Code {{ registration.ticket_code }}" />
         <div style="font-weight:900;font-size:15px;letter-spacing:1px;">{{ registration.ticket_code }}</div>
-        <div style="font-size:11px;color:#475569;">Présentez ce QR Code à l'entrée</div>
+        <div style="font-size:11px;color:#476273;">Présentez ce QR Code à l'entrée</div>
       </div>
     </div>
 
     {% if registration.trial_license_key %}
     <div class="trial-box">
-      <strong style="color:#4ade80;">🔑 Votre Clé d'Accès Gratuit ({{ event.trial_days }} jours) est ACTIVE !</strong>
-      <div style="font-size:12.5px;color:#d1d5db;margin:4px 0;">Activez votre propre espace ContactsHub SaaS isolé en 30 secondes avec cette clé :</div>
-      <code style="display:block;background:#070a12;padding:8px 10px;border-radius:8px;word-break:break-all;font-size:12px;color:#f5d77a;margin-bottom:10px;">{{ registration.trial_license_key }}</code>
+      <strong style="color:#065f46;">🔑 Votre Clé d'Accès Gratuit ({{ event.trial_days }} jours) est ACTIVE !</strong>
+      <div style="font-size:12.5px;color:#047857;margin:4px 0;">Activez votre propre espace ContactsHub SaaS isolé en 30 secondes avec cette clé :</div>
+      <code style="display:block;background:#02283d;padding:8px 10px;border-radius:8px;word-break:break-all;font-size:12px;color:#facc15;margin-bottom:10px;">{{ registration.trial_license_key }}</code>
       <a class="btn btn-green no-print" href="/signup?key={{ registration.trial_license_key | urlencode }}">🚀 Activer mon espace SaaS maintenant</a>
     </div>
     {% endif %}
 
     {% set invite_url = public_base_url ~ '/event/' ~ event.slug ~ ('?ref=' ~ referral_code if referral_code else '') %}
     <div class="viral-box no-print">
-      <strong style="color:#f5d77a;">🔥 Partagez « J'y serai ! » &amp; Invitez votre réseau</strong>
-      <div style="font-size:13px;color:#cbd5e1;margin:4px 0 10px;">
+      <strong style="color:#006e89;">🔥 Partagez « J'y serai ! » &amp; Invitez votre réseau</strong>
+      <div style="font-size:13px;color:#3b5566;margin:4px 0 10px;">
         Invitez vos collègues, étudiants et amis à rejoindre le Bootcamp IA &amp; Anglais (Samedis 12 &amp; 19 Déc.) :
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">

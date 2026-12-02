@@ -8,63 +8,68 @@
     * { box-sizing: border-box; }
     body {
       margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: #0b1220; color: #f8fafc; line-height: 1.5;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 55%, #eef9fe 100%);
+      color: #02283d; line-height: 1.5; min-height: 100vh;
     }
     .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 18px 60px; }
     .hero {
-      background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #172554 100%);
-      border: 1px solid rgba(250, 204, 21, 0.35); border-radius: 20px; padding: 30px 26px;
-      margin-bottom: 24px; box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      border: 1px solid rgba(14, 137, 171, 0.35); border-radius: 20px; padding: 30px 26px;
+      margin-bottom: 24px; box-shadow: 0 20px 50px rgba(2, 40, 61, 0.18); color: #ffffff;
     }
     .pill {
       display: inline-block; padding: 5px 12px; border-radius: 999px;
-      background: rgba(250, 204, 21, 0.16); color: #fde047; font-size: 12px; font-weight: 700;
-      margin-bottom: 10px;
+      background: rgba(250, 204, 21, 0.18); border: 1px solid rgba(250, 204, 21, 0.45);
+      color: #facc15; font-size: 12px; font-weight: 700; margin-bottom: 10px;
     }
-    h1 { margin: 0 0 8px; font-size: clamp(24px, 3.6vw, 34px); }
-    .sub { color: #cbd5e1; margin: 0; font-size: 14.5px; }
+    h1 { margin: 0 0 8px; font-size: clamp(24px, 3.6vw, 34px); color: #ffffff; }
+    .sub { color: #e0f2fe; margin: 0; font-size: 14.5px; }
     .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 20px; }
     .f-btn {
-      padding: 8px 14px; border-radius: 999px; border: 1px solid #334155; background: #111827;
-      color: #cbd5e1; font-size: 13px; font-weight: 600; cursor: pointer;
+      padding: 8px 14px; border-radius: 999px; border: 1px solid #b8dfee; background: #ffffff;
+      color: #02283d; font-size: 13px; font-weight: 600; cursor: pointer;
     }
-    .f-btn.active { background: #eab308; color: #0f172a; border-color: #eab308; }
+    .f-btn.active { background: linear-gradient(135deg, #006e89, #0e89ab); color: #ffffff; border-color: transparent; }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
     .card {
-      background: #111827; border: 1px solid #1e293b; border-radius: 16px; padding: 18px;
+      background: #ffffff; border: 1px solid #cde9f6; border-radius: 16px; padding: 18px;
       display: flex; flex-direction: column; justify-content: space-between; gap: 12px;
-      transition: transform .15s, border-color .15s;
+      transition: transform .15s, border-color .15s, box-shadow .15s;
+      box-shadow: 0 8px 24px rgba(2, 40, 61, 0.06);
     }
-    .card:hover { transform: translateY(-2px); border-color: #eab308; }
+    .card:hover { transform: translateY(-2px); border-color: #0e89ab; box-shadow: 0 14px 32px rgba(0, 110, 137, 0.14); }
     .fmt { font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px; display: inline-block; }
-    .fmt-ebook { background: rgba(56,189,248,0.16); color: #38bdf8; }
-    .fmt-physical { background: rgba(251,191,36,0.16); color: #fbbf24; }
-    .fmt-service { background: rgba(74,222,128,0.14); color: #4ade80; }
-    .title { font-size: 16px; font-weight: 700; margin: 6px 0 4px; color: #f8fafc; }
-    .desc { font-size: 13px; color: #94a3b8; margin: 0; }
-    .price-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; }
-    .price { font-size: 18px; font-weight: 800; color: #fde047; }
+    .fmt-ebook { background: #e0f4fc; color: #006e89; }
+    .fmt-physical { background: #fef9c3; color: #854d0e; }
+    .fmt-service { background: #e6f7f5; color: #0f5c6e; }
+    .title { font-size: 16px; font-weight: 700; margin: 6px 0 4px; color: #02283d; }
+    .desc { font-size: 13px; color: #476273; margin: 0; }
+    .price-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+    .price { font-size: 18px; font-weight: 800; color: #006e89; }
     .btn {
       border: 0; border-radius: 10px; padding: 10px 14px; font-weight: 700; font-size: 13px; cursor: pointer;
     }
-    .btn-gold { background: linear-gradient(135deg, #facc15, #eab308); color: #0f172a; }
+    .btn-gold { background: linear-gradient(135deg, #006e89, #0e89ab); color: #ffffff; }
+    .btn-gold:hover { background: linear-gradient(135deg, #02283d, #006e89); }
+    .add-cart-btn { background: #e6f6fc !important; color: #02283d !important; border: 1px solid #b8dfee !important; }
     .modal-bg {
-      position: fixed; inset: 0; background: rgba(2,6,23,0.78); display: none;
+      position: fixed; inset: 0; background: rgba(2, 40, 61, 0.68); display: none;
       place-items: center; padding: 16px; z-index: 50;
     }
     .modal-bg.open { display: grid; }
     .modal {
-      background: #0f172a; border: 1px solid #334155; border-radius: 18px;
-      width: 100%; max-width: 460px; padding: 24px;
+      background: #ffffff; border: 1px solid #cde9f6; border-radius: 18px;
+      width: 100%; max-width: 460px; padding: 24px; color: #02283d;
+      box-shadow: 0 24px 60px rgba(2, 40, 61, 0.25);
     }
-    label { display: block; font-size: 12px; color: #94a3b8; margin: 10px 0 4px; font-weight: 600; }
+    label { display: block; font-size: 12px; color: #185567; margin: 10px 0 4px; font-weight: 700; }
     input, select {
-      width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #334155;
-      background: #020617; color: #f8fafc; font-size: 14px;
+      width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #b8dfee;
+      background: #f8fcff; color: #02283d; font-size: 14px;
     }
     .ok-box {
-      background: rgba(34,197,94,0.12); border: 1px solid rgba(74,222,128,0.4);
-      padding: 14px; border-radius: 12px; color: #bbf7d0; font-size: 13.5px; margin-top: 12px;
+      background: #ecfdf5; border: 1px solid #10b981;
+      padding: 14px; border-radius: 12px; color: #065f46; font-size: 13.5px; margin-top: 12px;
     }
   </style>
 </head>
@@ -81,8 +86,8 @@
     </div>
 
     <div class="filters">
-      <input id="catSearchInput" placeholder="🔎 Rechercher un livre, TOEFL, Python, IA, PME…" style="min-width:220px;flex:1;padding:8px 14px;border-radius:999px;" />
-      <button type="button" id="openCartBtn" class="btn btn-gold" style="border-radius:999px;padding:8px 16px;">🛒 Panier (<span id="cartCountBadge">0</span>)</button>
+      <input id="catSearchInput" placeholder="🔎 Rechercher un livre, TOEFL, Python, IA, PME…" style="min-width:220px;flex:1;padding:8px 14px;border-radius:999px;background:#fff;" />
+      <button type="button" id="openCartBtn" class="btn" style="background:#02283d;color:#facc15;border-radius:999px;padding:8px 16px;">🛒 Panier (<span id="cartCountBadge">0</span>)</button>
       <button class="f-btn active" data-cat="all">Tout voir ({{ items|length }})</button>
       <button class="f-btn" data-cat="book_ebook">📱 E-Books PDF</button>
       <button class="f-btn" data-cat="book_physical">📖 Livres Physiques</button>
@@ -97,7 +102,7 @@
         <div>
           {% if it.image_url %}
             <a href="{{ it.image_url }}" target="_blank" rel="noopener noreferrer" style="display:block;margin-bottom:10px;">
-              <img src="{{ it.image_url }}" alt="{{ it.title }}" style="width:100%;max-height:220px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #1e293b;" />
+              <img src="{{ it.image_url }}" alt="{{ it.title }}" style="width:100%;max-height:220px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #cde9f6;" />
             </a>
           {% endif %}
           {% if it.item_format == 'ebook' %}
@@ -108,7 +113,7 @@
             <span class="fmt fmt-service">🎓 {{ it.pole_label }}</span>
           {% endif %}
           <h2 class="title">{{ it.title }}</h2>
-          {% if it.subtitle %}<div style="font-size:12px;color:#cbd5e1;margin-bottom:6px;">{{ it.subtitle }}</div>{% endif %}
+          {% if it.subtitle %}<div style="font-size:12px;color:#476273;margin-bottom:6px;font-weight:600;">{{ it.subtitle }}</div>{% endif %}
           <p class="desc">{{ it.description }}</p>
         </div>
         <div class="price-row">
@@ -144,7 +149,7 @@
         <h3 style="margin:0;font-size:17px;" id="mTitle">Commander</h3>
         <button type="button" id="mClose" style="background:none;border:0;color:#94a3b8;font-size:18px;cursor:pointer;">✕</button>
       </div>
-      <div id="mPrice" style="color:#fde047;font-weight:700;font-size:14px;margin-top:4px;"></div>
+      <div id="mPrice" style="color:#006e89;font-weight:700;font-size:14px;margin-top:4px;"></div>
       <form id="orderForm">
         <input type="hidden" id="oItemId" />
         <input type="hidden" id="oRep" value="{{ rep_code or '' }}" />
@@ -159,11 +164,11 @@
         <label>Code Bon Privilège 15 000 FCFA (optionnel)</label>
         <div style="display:flex;gap:6px;">
           <input id="oVoucherCode" placeholder="Ex: ZED-01-XXXX" style="flex:1;text-transform:uppercase;" />
-          <button type="button" id="applyVoucherBtn" class="btn" style="background:#1e293b;color:#fde047;">Appliquer</button>
+          <button type="button" id="applyVoucherBtn" class="btn" style="background:#02283d;color:#facc15;">Appliquer</button>
         </div>
-        <div id="oVoucherMsg" style="font-size:12px;margin-top:4px;color:#94a3b8;"></div>
-        <div id="oCartSummary" style="font-size:12px;color:#cbd5e1;margin-top:6px;"></div>
-        <div id="oTotalPreview" style="font-size:13px;font-weight:700;color:#4ade80;margin-top:6px;"></div>
+        <div id="oVoucherMsg" style="font-size:12px;margin-top:4px;color:#476273;"></div>
+        <div id="oCartSummary" style="font-size:12px;color:#3b5566;margin-top:6px;"></div>
+        <div id="oTotalPreview" style="font-size:13px;font-weight:700;color:#0f766e;margin-top:6px;"></div>
         <div id="addrWrap">
           <label>Adresse de livraison ou Retrait Avédji (Livre Physique)</label>
           <input id="oAddr" placeholder="Ex: Retrait Avédji Limousine / Livraison Lomé" />
