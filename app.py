@@ -39,6 +39,7 @@ import local_radar
 import net_guard
 import parsers
 import payments_hub
+import pilotage_hub
 import premium_hub
 import prospecting
 import quotes_hub
@@ -5440,6 +5441,138 @@ def api_codir_export_xlsx():
         as_attachment=True,
         download_name="Plan_Action_Strategique_CODIR.xlsx",
     )
+
+
+# ---------------- PILOTAGE : 5 MODULES DIRECTION & STRATÉGIE ----------------
+
+
+@app.route("/api/pilotage/pnl", methods=["GET"])
+def api_pilotage_pnl():
+    return jsonify(pilotage_hub.get_finance_pnl(_active_ws_id()))
+
+
+@app.route("/api/pilotage/pnl/export-xlsx", methods=["GET"])
+def api_pilotage_pnl_xlsx():
+    buf = pilotage_hub.export_pnl_xlsx(_active_ws_id())
+    return send_file(
+        buf,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name="Tresorerie_PnL_MSF.xlsx",
+    )
+
+
+@app.route("/api/pilotage/expenses", methods=["POST"])
+def api_pilotage_expense_create():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = pilotage_hub.save_expense(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("pilotage_expense_add", f"{res['item']['label']} ({res['item']['amount']})")
+    return jsonify(res), 201
+
+
+@app.route("/api/pilotage/expenses/<int:eid>", methods=["DELETE"])
+def api_pilotage_expense_delete(eid: int):
+    res = pilotage_hub.delete_expense(_active_ws_id(), eid)
+    if not res.get("ok"):
+        return jsonify({"ok": False, "error": "Dépense introuvable"}), 404
+    return jsonify(res)
+
+
+@app.route("/api/pilotage/okrs", methods=["GET", "POST"])
+def api_pilotage_okrs():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = pilotage_hub.save_team_okr(ws_id, data)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        return jsonify(res), 201
+    pm = (request.args.get("period_month") or "").strip()
+    return jsonify(pilotage_hub.list_team_okrs(ws_id, pm))
+
+
+@app.route("/api/pilotage/okrs/<int:oid>", methods=["PUT", "DELETE"])
+def api_pilotage_okr_item(oid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = pilotage_hub.delete_team_okr(ws_id, oid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "Objectif introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = pilotage_hub.save_team_okr(ws_id, data, oid=oid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/pilotage/minutes", methods=["GET", "POST"])
+def api_pilotage_minutes():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = pilotage_hub.save_codir_minute(ws_id, data)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        return jsonify(res), 201
+    return jsonify({"items": pilotage_hub.list_codir_minutes(ws_id)})
+
+
+@app.route("/api/pilotage/minutes/<int:mid>", methods=["PUT", "DELETE"])
+def api_pilotage_minute_item(mid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = pilotage_hub.delete_codir_minute(ws_id, mid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "PV introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = pilotage_hub.save_codir_minute(ws_id, data, mid=mid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/pilotage/minutes/<int:mid>/dispatch", methods=["POST"])
+def api_pilotage_minute_dispatch(mid: int):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = pilotage_hub.dispatch_codir_minute(ws_id, mid, channel=(data.get("channel") or "both").strip())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("codir_pv_dispatch", f"mid={mid} wa={res.get('sent_wa')} em={res.get('sent_email')}")
+    return jsonify(res)
+
+
+@app.route("/codir/pv/<int:mid>", methods=["GET"])
+def view_codir_pv(mid: int):
+    ws_id = _active_ws_id()
+    pv = pilotage_hub.get_codir_minute(ws_id, mid)
+    if not pv:
+        return "Procès-verbal CODIR introuvable.", 404
+    base = _public_base_url(ws_id)
+    st = codir_hub.get_codir_state(ws_id, base)
+    return render_template("codir_pv.html", pv=pv, workspace=st["workspace"], actions=st["actions"], base_url=base)
+
+
+@app.route("/api/pilotage/health", methods=["GET"])
+def api_pilotage_health():
+    return jsonify(pilotage_hub.get_health_radar(_active_ws_id()))
+
+
+@app.route("/api/pilotage/simulate", methods=["POST"])
+def api_pilotage_simulate():
+    data = request.get_json(force=True, silent=True) or {}
+    return jsonify(pilotage_hub.simulate_what_if(_active_ws_id(), data))
+
+
+@app.route("/api/pilotage/copilot", methods=["POST"])
+def api_pilotage_copilot():
+    data = request.get_json(force=True, silent=True) or {}
+    return jsonify(pilotage_hub.ask_executive_copilot(_active_ws_id(), data.get("question") or ""))
 
 
 if __name__ == "__main__":

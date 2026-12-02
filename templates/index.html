@@ -56,6 +56,10 @@
           <span class="nav-icon">🏛️</span>
           <span>Salle CODIR 3D</span>
         </button>
+        <button class="nav-item" data-tab="pilotage-exec">
+          <span class="nav-icon">🧭</span>
+          <span>Direction &amp; Stratégie</span>
+        </button>
 
         <div class="nav-section-label">CRM &amp; Croissance</div>
         <button class="nav-item" data-tab="contacts">
@@ -2265,6 +2269,246 @@ Virement</textarea></label>
         </div>
       </section>
 
+      <!-- TAB: DIRECTION & STRATÉGIE (5 MODULES PILOTAGE DG) -->
+      <section class="tab-panel" id="tab-pilotage-exec">
+        <header class="page-header">
+          <div>
+            <h1>🧭 Direction &amp; Stratégie (Pilotage)</h1>
+            <p class="subtitle">Trésorerie &amp; Rentabilité (P&amp;L), OKRs &amp; Primes équipe, PV de CODIR diffusables, Météo des risques et Copilote What-If.</p>
+          </div>
+          <button type="button" class="btn btn-secondary" id="refreshPilotageExecBtn">↻ Actualiser tout</button>
+        </header>
+
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="pe-finance">💸 Trésorerie &amp; P&amp;L</button>
+          <button class="subtab" data-subtab="pe-okrs">🏆 Objectifs &amp; Primes</button>
+          <button class="subtab" data-subtab="pe-minutes">📝 PV CODIR &amp; Diffusion</button>
+          <button class="subtab" data-subtab="pe-health">🚨 Météo &amp; Risques</button>
+          <button class="subtab" data-subtab="pe-copilot">🤖 Copilote &amp; What-If</button>
+        </div>
+
+        <!-- 1. TRÉSORERIE, BUDGET & RENTABILITÉ (P&L) -->
+        <div class="subtab-panel active" id="subtab-pe-finance">
+          <div class="kpi-grid" style="margin-bottom:14px;">
+            <div class="kpi-card"><span>CA Encaissé Total</span><strong id="pePnlRev" style="color:#15803d;">0 FCFA</strong></div>
+            <div class="kpi-card"><span>Dépenses &amp; Charges</span><strong id="pePnlExp" style="color:#dc2626;">0 FCFA</strong></div>
+            <div class="kpi-card"><span>Bénéfice Net</span><strong id="pePnlNet">0 FCFA</strong></div>
+            <div class="kpi-card"><span>Marge Nette</span><strong id="pePnlMargin">0 %</strong></div>
+          </div>
+
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;flex-wrap:wrap;gap:8px;">
+              <h3>💸 Saisir une Dépense / Charge</h3>
+              <a class="btn btn-secondary btn-sm" href="/api/pilotage/pnl/export-xlsx">📥 Exporter Trésorerie &amp; P&amp;L (.xlsx)</a>
+            </div>
+            <form id="peExpenseForm">
+              <div class="form-grid">
+                <label class="field"><span>Date</span><input type="date" id="peExpDate" class="input" /></label>
+                <label class="field"><span>Catégorie</span>
+                  <select id="peExpCat" class="input">
+                    <option value="Publicité & Acquisition">Publicité &amp; Acquisition</option>
+                    <option value="Loyer & Salle">Loyer &amp; Salle</option>
+                    <option value="Formateurs & Pédagogie">Formateurs &amp; Pédagogie</option>
+                    <option value="Impression & Supports">Impression &amp; Supports</option>
+                    <option value="Commissions & Primes">Commissions &amp; Primes</option>
+                    <option value="Logistique & Internet">Logistique &amp; Internet</option>
+                    <option value="Autres">Autres</option>
+                  </select>
+                </label>
+                <label class="field"><span>Programme imputé</span>
+                  <select id="peExpProg" class="input">
+                    <option value="Général">Général (Structure)</option>
+                    <option value="Formation Anglais Pratique">Formation Anglais Pratique</option>
+                    <option value="Bootcamp IA & Anglais">Bootcamp IA &amp; Anglais</option>
+                    <option value="Boutique & Autres">Boutique &amp; Autres</option>
+                  </select>
+                </label>
+                <label class="field"><span>Libellé *</span><input type="text" id="peExpLabel" class="input" placeholder="Ex: Sponsoring Facebook Bootcamp" required /></label>
+                <label class="field"><span>Montant (FCFA) *</span><input type="number" id="peExpAmt" class="input" min="1" required /></label>
+                <label class="field"><span>Mode</span>
+                  <select id="peExpMethod" class="input">
+                    <option value="TMoney">TMoney</option>
+                    <option value="Flooz">Flooz</option>
+                    <option value="Espèces">Espèces</option>
+                    <option value="Virement">Virement</option>
+                  </select>
+                </label>
+                <label class="field" style="justify-content:center;"><label style="display:flex;align-items:center;gap:6px;"><input type="checkbox" id="peExpRec" /> Charge mensuelle récurrente</label></label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm" style="margin-top:8px;">➕ Enregistrer la dépense</button>
+            </form>
+          </div>
+
+          <div class="grid-2" style="gap:14px;margin-bottom:14px;">
+            <div class="card table-card">
+              <div class="browser-header"><strong>Rentabilité par Programme / Offre</strong></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Programme</th><th>CA</th><th>Dépenses</th><th>Net</th><th>Marge</th></tr></thead>
+                  <tbody id="peProgPnlTbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card table-card">
+              <div class="browser-header"><strong>Prévision Trésorerie 30 / 60 / 90 jours</strong></div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Horizon</th><th>Entrées est.</th><th>Sorties est.</th><th>Trésorerie nette est.</th></tr></thead>
+                  <tbody id="peForecastTbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="browser-header"><strong>Journal des Dépenses</strong></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Catégorie</th><th>Programme</th><th>Libellé</th><th>Montant</th><th>Mode</th><th>Action</th></tr></thead>
+                <tbody id="peExpensesTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. OBJECTIFS & PRIMES ÉQUIPE (OKRs) -->
+        <div class="subtab-panel" id="subtab-pe-okrs">
+          <div class="kpi-grid" style="margin-bottom:14px;">
+            <div class="kpi-card"><span>OKRs Actifs</span><strong id="peOkrCount">0</strong></div>
+            <div class="kpi-card"><span>Atteinte Moyenne</span><strong id="peOkrAvg">0 %</strong></div>
+            <div class="kpi-card"><span>Primes Acquises (Paliers)</span><strong id="peOkrBonus" style="color:#15803d;">0 FCFA</strong></div>
+          </div>
+
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h3>🏆 Objectifs &amp; Simulateur de Primes Équipe</h3>
+              <button type="button" class="btn btn-primary btn-sm" id="peNewOkrBtn">+ Nouvel Objectif</button>
+            </div>
+            <p class="subtitle" style="margin-bottom:10px;">Paliers automatiques : &lt;80% = 0% · 80–99% = 50% de la prime · 100–119% = 100% · ≥120% = 120% (Super-bonus).</p>
+            <form id="peOkrForm" class="hidden" style="margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
+              <input type="hidden" id="peOkrEditId" value="" />
+              <div class="form-grid">
+                <label class="field"><span>Membre *</span><input type="text" id="peOkrMember" class="input" required /></label>
+                <label class="field"><span>Username CRM (optionnel)</span><input type="text" id="peOkrUser" class="input" placeholder="Ex: admin, afi_scorp" /></label>
+                <label class="field" style="grid-column:span 2;"><span>Objectif mensuel *</span><input type="text" id="peOkrTitle" class="input" required /></label>
+                <label class="field"><span>Calcul</span>
+                  <select id="peOkrMetric" class="input">
+                    <option value="manual">Manuel</option>
+                    <option value="revenue">Auto CRM : CA Encaissé</option>
+                    <option value="clients">Auto CRM : Clients Closés</option>
+                    <option value="leads">Auto CRM : Leads Assignés</option>
+                  </select>
+                </label>
+                <label class="field"><span>Actuel</span><input type="number" id="peOkrCur" class="input" step="any" value="0" /></label>
+                <label class="field"><span>Cible *</span><input type="number" id="peOkrTgt" class="input" step="any" value="100" required /></label>
+                <label class="field"><span>Unité</span><input type="text" id="peOkrUnit" class="input" value="inscrits" /></label>
+                <label class="field"><span>Prime à 100% (FCFA)</span><input type="number" id="peOkrBonusAmt" class="input" value="50000" /></label>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button type="submit" class="btn btn-primary btn-sm">💾 Enregistrer Objectif</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="peOkrCancelBtn">Annuler</button>
+              </div>
+            </form>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Membre</th><th>Objectif</th><th>Réalisé / Cible</th><th>Atteinte</th><th>Palier &amp; Prime acquise</th><th>Actions</th></tr></thead>
+                <tbody id="peOkrsTbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. PV DE RÉUNION CODIR & DIFFUSION -->
+        <div class="subtab-panel" id="subtab-pe-minutes">
+          <div class="card" style="margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+              <h3>📝 Procès-Verbaux (PV) CODIR &amp; Diffusion Équipe</h3>
+              <button type="button" class="btn btn-primary btn-sm" id="peNewPvBtn">+ Rédiger un PV</button>
+            </div>
+            <form id="pePvForm" class="hidden" style="margin-bottom:12px;padding:12px;border:1px solid var(--border);border-radius:10px;background:#f8fafc;">
+              <input type="hidden" id="pePvEditId" value="" />
+              <div class="form-grid">
+                <label class="field"><span>Date séance</span><input type="date" id="pePvDate" class="input" /></label>
+                <label class="field" style="grid-column:span 2;"><span>Titre de la séance *</span><input type="text" id="pePvTitle" class="input" required /></label>
+                <label class="field"><span>Prochain CODIR</span><input type="date" id="pePvNextDate" class="input" /></label>
+                <label class="field"><span>Présents</span><input type="text" id="pePvAtt" class="input" /></label>
+                <label class="field"><span>Absents</span><input type="text" id="pePvAbs" class="input" /></label>
+                <label class="field full"><span>Résumé des échanges</span><textarea id="pePvSum" class="input" rows="2"></textarea></label>
+                <label class="field"><span>Décisions actées</span><textarea id="pePvDec" class="input" rows="3"></textarea></label>
+                <label class="field"><span>Blocages &amp; Vigilance</span><textarea id="pePvBlock" class="input" rows="3"></textarea></label>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:8px;">
+                <button type="submit" class="btn btn-primary btn-sm">💾 Enregistrer PV</button>
+                <button type="button" class="btn btn-ghost btn-sm" id="pePvCancelBtn">Annuler</button>
+              </div>
+            </form>
+            <div id="pePvList" style="display:flex;flex-direction:column;gap:10px;"></div>
+            <div id="pePvDispatchPreview" class="hidden" style="margin-top:14px;padding:12px;border:1px solid #0e89ab;border-radius:10px;background:#f0f9ff;"></div>
+          </div>
+        </div>
+
+        <!-- 4. MÉTÉO ENTREPRISE & RADAR DES RISQUES -->
+        <div class="subtab-panel" id="subtab-pe-health">
+          <div class="card" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+            <div style="display:flex;align-items:center;gap:16px;">
+              <div id="peHealthIcon" style="font-size:48px;">☀️</div>
+              <div>
+                <div class="subtitle">Score Global de Santé Entreprise</div>
+                <div style="font-size:30px;font-weight:800;" id="peHealthScore">— / 100</div>
+                <div id="peHealthLabel" style="font-weight:700;font-size:14px;">Analyse en cours…</div>
+              </div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm" id="peHealthRefreshBtn">↻ Recalculer la Météo</button>
+          </div>
+          <div class="grid-2" style="gap:14px;">
+            <div class="card">
+              <h4 style="margin-bottom:10px;">📊 Détail des 5 Piliers de Santé</h4>
+              <div id="peHealthAxes" style="display:flex;flex-direction:column;gap:12px;"></div>
+            </div>
+            <div class="card">
+              <h4 style="margin-bottom:10px;">🚨 Alertes &amp; Risques Prioritaires</h4>
+              <div id="peHealthAlerts" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5. COPILOTE DIRECTION & SIMULATEUR WHAT-IF -->
+        <div class="subtab-panel" id="subtab-pe-copilot">
+          <div class="grid-2" style="gap:14px;">
+            <div class="card">
+              <h3 style="margin-bottom:8px;">🎛️ Simulateur Stratégique « What-If »</h3>
+              <p class="subtitle" style="margin-bottom:12px;">Testez vos hypothèses de remplissage et voyez instantanément le CA, la marge et le bénéfice net projetés.</p>
+              <div class="form-grid" style="margin-bottom:12px;">
+                <label class="field"><span>Élèves Anglais (30 000 F)</span><input type="number" id="simAngQty" class="input sim-in" value="35" min="0" /></label>
+                <label class="field"><span>Étudiants Bootcamp (10 000 F)</span><input type="number" id="simBootStu" class="input sim-in" value="30" min="0" /></label>
+                <label class="field"><span>Pros Bootcamp (25 000 F)</span><input type="number" id="simBootPro" class="input sim-in" value="20" min="0" /></label>
+                <label class="field"><span>Contrats B2B (350 000 F)</span><input type="number" id="simB2bCnt" class="input sim-in" value="2" min="0" /></label>
+                <label class="field"><span>Budget Pub (FCFA)</span><input type="number" id="simAdBudget" class="input sim-in" value="100000" min="0" step="10000" /></label>
+                <label class="field"><span>Charges fixes (FCFA)</span><input type="number" id="simFixed" class="input sim-in" value="250000" min="0" step="10000" /></label>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="peRunSimBtn">⚡ Calculer Scénario</button>
+              <div id="peSimResults" style="margin-top:12px;padding:12px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);"></div>
+            </div>
+
+            <div class="card">
+              <h3 style="margin-bottom:8px;">🤖 Copilote Direction (Questions en temps réel)</h3>
+              <p class="subtitle" style="margin-bottom:10px;">Interrogez directement vos vraies données CRM, CODIR, Funnel &amp; Finances.</p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                <button type="button" class="btn btn-secondary btn-sm pe-cop-preset" data-q="Comment atteindre notre objectif CA ?">🎯 Atteindre objectif CA</button>
+                <button type="button" class="btn btn-secondary btn-sm pe-cop-preset" data-q="Quelle est notre rentabilité et marge ?">💸 Rentabilité &amp; Marge</button>
+                <button type="button" class="btn btn-secondary btn-sm pe-cop-preset" data-q="Quelles sources et tags ont le meilleur ROI ?">📊 Meilleurs canaux ROI</button>
+                <button type="button" class="btn btn-secondary btn-sm pe-cop-preset" data-q="Quels sont les risques urgents ?">🚨 Risques urgents</button>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:10px;">
+                <input type="text" id="peCopilotInput" class="input" placeholder="Posez une question stratégique au Copilote…" style="flex:1;" />
+                <button type="button" class="btn btn-primary btn-sm" id="peCopilotAskBtn">Analyser</button>
+              </div>
+              <div id="peCopilotAnswer" style="padding:14px;border-radius:10px;background:#02283d;color:#e0f2fe;font-size:13.5px;white-space:pre-wrap;min-height:180px;">Cliquez sur une question rapide ou tapez la vôtre ci-dessus.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- TAB 3: QUALITY & CLEANING -->
       <section class="tab-panel" id="tab-quality">
         <header class="page-header">
@@ -3733,6 +3977,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261202-codir3d"></script>
-  <script src="/static/app.js?v=20261202-codir3d"></script>
+  <script src="/static/app.js?v=20261202-pilotage5"></script>
 </body>
 </html>

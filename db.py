@@ -1845,6 +1845,117 @@ def init_db() -> None:
                     (lu, dn, jt, dept, so, sc, sk, hc, ic, sl, now_cd),
                 )
 
+        # Direction & Stratégie : Trésorerie/Dépenses, OKRs Équipe, PV de CODIR
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS exec_expenses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                expense_date TEXT NOT NULL,
+                category TEXT NOT NULL,
+                program_tag TEXT DEFAULT 'Général',
+                label TEXT NOT NULL,
+                amount REAL NOT NULL,
+                payment_method TEXT DEFAULT 'Espèces',
+                is_recurring INTEGER DEFAULT 0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_exec_expenses_ws ON exec_expenses(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS exec_team_okrs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                period_month TEXT NOT NULL,
+                member_name TEXT NOT NULL,
+                linked_username TEXT DEFAULT '',
+                objective_title TEXT NOT NULL,
+                metric_type TEXT DEFAULT 'manual',
+                current_value REAL DEFAULT 0,
+                target_value REAL DEFAULT 100,
+                unit TEXT DEFAULT 'FCFA',
+                bonus_amount REAL DEFAULT 0,
+                status TEXT DEFAULT 'active',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_exec_team_okrs_ws ON exec_team_okrs(workspace_id)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS codir_minutes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                meeting_date TEXT NOT NULL,
+                title TEXT NOT NULL,
+                attendees TEXT DEFAULT '',
+                absentees TEXT DEFAULT '',
+                summary TEXT DEFAULT '',
+                decisions TEXT DEFAULT '',
+                blockers TEXT DEFAULT '',
+                next_meeting_date TEXT DEFAULT '',
+                dispatched_count INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_codir_minutes_ws ON codir_minutes(workspace_id)")
+
+        now_pe = datetime.now().isoformat(timespec="seconds")
+        cur_month_pe = now_pe[:7]
+        if conn.execute("SELECT COUNT(*) FROM exec_expenses WHERE workspace_id = 1").fetchone()[0] == 0:
+            exp_seeds = [
+                (now_pe[:10], "Loyer & Salle", "Général", "Loyer Mensuel Centre Avédji Limousine", 120000, "Virement", 1, "Charge fixe mensuelle"),
+                (now_pe[:10], "Publicité & Acquisition", "Bootcamp IA & Anglais", "Campagne Pub WhatsApp & Réseaux Bootcamp 12 & 19 Déc.", 45000, "TMoney", 0, "Acquisition étudiants & pros"),
+                (now_pe[:10], "Impression & Supports", "Formation Anglais Pratique", "Flyers & Supports pédagogiques Rentrée 12 Déc.", 25000, "Espèces", 0, "Kits accueil"),
+            ]
+            for ed, cat, ptag, lbl, amt, pm, rec, nts in exp_seeds:
+                conn.execute(
+                    """
+                    INSERT INTO exec_expenses (workspace_id, expense_date, category, program_tag, label, amount, payment_method, is_recurring, notes, created_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (ed, cat, ptag, lbl, amt, pm, rec, nts, now_pe),
+                )
+        if conn.execute("SELECT COUNT(*) FROM exec_team_okrs WHERE workspace_id = 1").fetchone()[0] == 0:
+            okr_seeds = [
+                (cur_month_pe, "Resp. Commercial & Closing", "", "Clôturer 40 inscriptions Bootcamp & Anglais", "manual", 14, 40, "inscrits", 50000),
+                (cur_month_pe, "Resp. Marketing & Digital", "", "Générer 300 leads qualifiés (Enquête / Pub)", "manual", 120, 300, "leads", 35000),
+                (cur_month_pe, "Directeur Général", "admin", "Atteindre le CA objectif équipe", "revenue", 0, 1500000, "FCFA", 100000),
+            ]
+            for pm, mn, lu, obj, mt, cv, tv, un, ba in okr_seeds:
+                conn.execute(
+                    """
+                    INSERT INTO exec_team_okrs (workspace_id, period_month, member_name, linked_username, objective_title, metric_type, current_value, target_value, unit, bonus_amount, status, created_at, updated_at)
+                    VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
+                    """,
+                    (pm, mn, lu, obj, mt, cv, tv, un, ba, now_pe, now_pe),
+                )
+        if conn.execute("SELECT COUNT(*) FROM codir_minutes WHERE workspace_id = 1").fetchone()[0] == 0:
+            conn.execute(
+                """
+                INSERT INTO codir_minutes (workspace_id, meeting_date, title, attendees, absentees, summary, decisions, blockers, next_meeting_date, dispatched_count, created_at)
+                VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                """,
+                (
+                    now_pe[:10],
+                    "CODIR Stratégique — Lancement Rentrée 12 Déc. & Bootcamp IA",
+                    "Directeur Général, Resp. Commercial & Closing, Resp. Pédagogique & Formations, Resp. Marketing & Digital, Resp. Finance & Opérations",
+                    "Aucun",
+                    "Revue complète du remplissage des cohortes Anglais Pratique (30 000 F) et Bootcamp IA & Anglais (10 000 F / 25 000 F), et activation du Power Dialer CRM.",
+                    "1. Lancer la relance systématique de tous les contacts ENQUETTE via Power Dialer.\n2. Relancer chaque devis/billet en attente sous 48h.\n3. Activer le réseau d'Ambassadeurs avec suivi ?ref=.",
+                    "Règlements TMoney/Flooz à confirmer rapidement le jour même.",
+                    now_pe[:10],
+                    now_pe,
+                ),
+            )
+
         # Seed a default welcome template if none exists
         cnt = conn.execute("SELECT COUNT(*) FROM email_templates").fetchone()[0]
         if cnt == 0:

@@ -146,6 +146,7 @@ function switchTab(tab) {
   if (tab === "booking") loadBookingHub();
   if (tab === "dashboard") { loadDashboard(); loadExecutiveBrief(); loadSalesLeaderboard(); loadCommissionLedger(); loadGeoMap(); loadForecastAndAtRisk(); }
   if (tab === "codir") loadCodirHub();
+  if (tab === "pilotage-exec") loadPilotageExecHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -300,6 +301,11 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "gr-react") loadReactivationRadar();
     if (btn.dataset.subtab === "gr-referrals") loadReferralHub();
     if (btn.dataset.subtab === "gr-playbook") loadPlaybooks();
+    if (btn.dataset.subtab === "pe-finance") loadPilotagePnl();
+    if (btn.dataset.subtab === "pe-okrs") loadPilotageOkrs();
+    if (btn.dataset.subtab === "pe-minutes") loadPilotageMinutes();
+    if (btn.dataset.subtab === "pe-health") loadPilotageHealth();
+    if (btn.dataset.subtab === "pe-copilot") runWhatIfSimulation();
     if (btn.dataset.subtab === "crm-kanban") loadKanban();
     if (btn.dataset.subtab === "crm-tasks") loadTasks();
     if (btn.dataset.subtab === "crm-segments") loadSegments();
@@ -8938,4 +8944,464 @@ $("cdSeatForm")?.addEventListener("submit", async (e) => {
   toast("Membre ajouté autour de la table 3D !", "success");
   $("cdSeatForm")?.classList.add("hidden");
   loadCodirHub();
+});
+
+// =========================================================================
+// PILOTAGE : DIRECTION & STRATÉGIE (5 MODULES EXÉCUTIFS)
+// =========================================================================
+
+async function loadPilotageExecHub() {
+  if ($("peExpDate") && !$("peExpDate").value) $("peExpDate").value = new Date().toISOString().slice(0, 10);
+  if ($("pePvDate") && !$("pePvDate").value) $("pePvDate").value = new Date().toISOString().slice(0, 10);
+  await Promise.allSettled([
+    loadPilotagePnl(),
+    loadPilotageOkrs(),
+    loadPilotageMinutes(),
+    loadPilotageHealth(),
+    runWhatIfSimulation(),
+  ]);
+}
+
+$("refreshPilotageExecBtn")?.addEventListener("click", loadPilotageExecHub);
+
+// 1. TRÉSORERIE & P&L
+async function loadPilotagePnl() {
+  try {
+    const data = await api("/api/pilotage/pnl");
+    const s = data.summary || {};
+    if ($("pePnlRev")) $("pePnlRev").textContent = fmtFcfa(s.total_revenue || 0);
+    if ($("pePnlExp")) $("pePnlExp").textContent = fmtFcfa(s.total_expenses || 0);
+    if ($("pePnlNet")) {
+      $("pePnlNet").textContent = fmtFcfa(s.net_profit || 0);
+      $("pePnlNet").style.color = (s.net_profit || 0) >= 0 ? "#15803d" : "#dc2626";
+    }
+    if ($("pePnlMargin")) $("pePnlMargin").textContent = `${s.margin_pct || 0} %`;
+
+    const pTb = $("peProgPnlTbody");
+    if (pTb) {
+      const progs = data.by_program || [];
+      pTb.innerHTML = progs.length
+        ? progs
+            .map(
+              (p) => `
+            <tr>
+              <td><strong>${esc(p.program)}</strong></td>
+              <td>${fmtFcfa(p.revenue)}</td>
+              <td>${fmtFcfa(p.expenses)}</td>
+              <td style="font-weight:700;color:${p.net >= 0 ? "#15803d" : "#dc2626"};">${fmtFcfa(p.net)}</td>
+              <td>${p.margin_pct}%</td>
+            </tr>
+          `
+            )
+            .join("")
+        : '<tr><td colspan="5" class="empty-cell">Aucune donnée programme.</td></tr>';
+    }
+
+    const fTb = $("peForecastTbody");
+    if (fTb) {
+      fTb.innerHTML = (data.cashflow_forecast || [])
+        .map(
+          (f) => `
+          <tr>
+            <td><strong>J+${f.horizon_days}</strong></td>
+            <td style="color:#15803d;">+${fmtFcfa(f.projected_inflow)}</td>
+            <td style="color:#dc2626;">-${fmtFcfa(f.projected_outflow)}</td>
+            <td style="font-weight:700;">${fmtFcfa(f.projected_net)}</td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+
+    const eTb = $("peExpensesTbody");
+    if (eTb) {
+      const exps = data.expenses || [];
+      eTb.innerHTML = exps.length
+        ? exps
+            .map(
+              (e) => `
+            <tr>
+              <td>${esc(e.expense_date)}</td>
+              <td><span class="badge badge-tag">${esc(e.category)}</span></td>
+              <td>${esc(e.program_tag)}</td>
+              <td><strong>${esc(e.label)}</strong>${e.is_recurring ? ' <span class="badge badge-st-followup">Récurrent</span>' : ""}</td>
+              <td style="color:#dc2626;font-weight:700;">-${fmtFcfa(e.amount)}</td>
+              <td>${esc(e.payment_method)}</td>
+              <td><button type="button" class="icon-btn danger pe-exp-del" data-id="${e.id}">🗑</button></td>
+            </tr>
+          `
+            )
+            .join("")
+        : '<tr><td colspan="7" class="empty-cell">Aucune dépense enregistrée.</td></tr>';
+      eTb.querySelectorAll(".pe-exp-del").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/pilotage/expenses/${btn.dataset.id}`, { method: "DELETE" });
+          toast("Dépense supprimée.", "success");
+          loadPilotagePnl();
+        });
+      });
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("peExpenseForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/pilotage/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expense_date: ($("peExpDate")?.value || "").trim(),
+        category: ($("peExpCat")?.value || "Autres").trim(),
+        program_tag: ($("peExpProg")?.value || "Général").trim(),
+        label: ($("peExpLabel")?.value || "").trim(),
+        amount: Number($("peExpAmt")?.value || 0),
+        payment_method: ($("peExpMethod")?.value || "Espèces").trim(),
+        is_recurring: !!$("peExpRec")?.checked,
+      }),
+    });
+    toast("Dépense ajoutée au P&L !", "success");
+    if ($("peExpLabel")) $("peExpLabel").value = "";
+    if ($("peExpAmt")) $("peExpAmt").value = "";
+    loadPilotagePnl();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+
+// 2. OKRs & PRIMES ÉQUIPE
+async function loadPilotageOkrs() {
+  try {
+    const data = await api("/api/pilotage/okrs");
+    const s = data.summary || {};
+    if ($("peOkrCount")) $("peOkrCount").textContent = String(s.count || 0);
+    if ($("peOkrAvg")) $("peOkrAvg").textContent = `${s.avg_pct || 0} %`;
+    if ($("peOkrBonus")) $("peOkrBonus").textContent = fmtFcfa(s.total_earned_bonus || 0);
+
+    const tb = $("peOkrsTbody");
+    const items = data.items || [];
+    if (!tb) return;
+    if (!items.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucun objectif configuré.</td></tr>';
+      return;
+    }
+    tb.innerHTML = items
+      .map(
+        (o) => `
+        <tr>
+          <td><strong>${esc(o.member_name)}</strong><br/><span class="subtitle">${esc(o.period_month)}</span></td>
+          <td>${esc(o.objective_title)}</td>
+          <td><strong>${Math.round(o.current_value || 0).toLocaleString("fr-FR")}</strong> / ${Math.round(o.target_value || 0).toLocaleString("fr-FR")} ${esc(o.unit)}</td>
+          <td>
+            <strong>${o.pct}%</strong>
+            <div style="height:6px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-top:4px;width:90px;">
+              <div style="width:${Math.min(100, o.pct)}%;height:100%;background:${o.rag === "green" ? "#16a34a" : o.rag === "amber" ? "#f59e0b" : "#dc2626"};"></div>
+            </div>
+          </td>
+          <td><span class="subtitle">${esc(o.tier_label)}</span><br/><strong style="color:#15803d;">${fmtFcfa(o.earned_bonus || 0)}</strong></td>
+          <td class="col-actions">
+            <button type="button" class="icon-btn pe-okr-edit" data-id="${o.id}">✏️</button>
+            <button type="button" class="icon-btn danger pe-okr-del" data-id="${o.id}">🗑</button>
+          </td>
+        </tr>
+      `
+      )
+      .join("");
+
+    tb.querySelectorAll(".pe-okr-edit").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const o = items.find((x) => Number(x.id) === Number(btn.dataset.id));
+        if (!o) return;
+        $("peOkrEditId").value = o.id;
+        $("peOkrMember").value = o.member_name;
+        $("peOkrUser").value = o.linked_username || "";
+        $("peOkrTitle").value = o.objective_title;
+        $("peOkrMetric").value = o.metric_type || "manual";
+        $("peOkrCur").value = o.current_value || 0;
+        $("peOkrTgt").value = o.target_value || 100;
+        $("peOkrUnit").value = o.unit || "inscrits";
+        $("peOkrBonusAmt").value = o.bonus_amount || 0;
+        $("peOkrForm")?.classList.remove("hidden");
+      });
+    });
+    tb.querySelectorAll(".pe-okr-del").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        await api(`/api/pilotage/okrs/${btn.dataset.id}`, { method: "DELETE" });
+        toast("Objectif supprimé.", "success");
+        loadPilotageOkrs();
+      });
+    });
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("peNewOkrBtn")?.addEventListener("click", () => { $("peOkrEditId").value = ""; $("peOkrForm")?.reset(); $("peOkrForm")?.classList.toggle("hidden"); });
+$("peOkrCancelBtn")?.addEventListener("click", () => $("peOkrForm")?.classList.add("hidden"));
+$("peOkrForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("peOkrEditId")?.value || "").trim();
+  const payload = {
+    member_name: ($("peOkrMember")?.value || "").trim(),
+    linked_username: ($("peOkrUser")?.value || "").trim(),
+    objective_title: ($("peOkrTitle")?.value || "").trim(),
+    metric_type: ($("peOkrMetric")?.value || "manual").trim(),
+    current_value: Number($("peOkrCur")?.value || 0),
+    target_value: Number($("peOkrTgt")?.value || 100),
+    unit: ($("peOkrUnit")?.value || "inscrits").trim(),
+    bonus_amount: Number($("peOkrBonusAmt")?.value || 0),
+  };
+  await api(id ? `/api/pilotage/okrs/${id}` : "/api/pilotage/okrs", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  toast("Objectif enregistré !", "success");
+  $("peOkrForm")?.classList.add("hidden");
+  loadPilotageOkrs();
+});
+
+// 3. PV CODIR & DIFFUSION
+async function loadPilotageMinutes() {
+  try {
+    const data = await api("/api/pilotage/minutes");
+    const items = data.items || [];
+    const list = $("pePvList");
+    if (!list) return;
+    if (!items.length) {
+      list.innerHTML = '<p class="empty-cell">Aucun PV rédigé pour le moment.</p>';
+      return;
+    }
+    list.innerHTML = items
+      .map(
+        (m) => `
+        <div style="border:1px solid var(--border);border-radius:10px;padding:12px 14px;background:#fff;display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;">
+          <div style="flex:1;min-width:240px;">
+            <div style="font-size:12px;color:#006e89;font-weight:700;">📅 ${esc(m.meeting_date)} ${m.next_meeting_date ? `· Prochain CODIR : ${esc(m.next_meeting_date)}` : ""}</div>
+            <strong style="font-size:14.5px;">${esc(m.title)}</strong>
+            <div class="subtitle" style="font-size:12.5px;margin-top:4px;white-space:pre-wrap;">${esc(m.decisions || m.summary)}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <a class="btn btn-secondary btn-sm" href="/codir/pv/${m.id}" target="_blank" rel="noopener">👁️ PDF A4</a>
+            <button type="button" class="btn btn-primary btn-sm pe-pv-dispatch" data-id="${m.id}">📤 Diffuser à l'équipe</button>
+            <button type="button" class="icon-btn pe-pv-edit" data-id="${m.id}">✏️</button>
+            <button type="button" class="icon-btn danger pe-pv-del" data-id="${m.id}">🗑</button>
+          </div>
+        </div>
+      `
+      )
+      .join("");
+
+    list.querySelectorAll(".pe-pv-dispatch").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await api(`/api/pilotage/minutes/${btn.dataset.id}/dispatch`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ channel: "both" }),
+          });
+          toast(`Briefs générés (WA envoyés: ${res.sent_wa} · Emails: ${res.sent_email})`, "success");
+          const prev = $("pePvDispatchPreview");
+          if (prev) {
+            prev.classList.remove("hidden");
+            prev.innerHTML =
+              `<strong>📤 Aperçu des briefs personnalisés envoyés/prêts par membre :</strong>` +
+              (res.briefs || [])
+                .map(
+                  (b) => `
+                  <div style="margin-top:8px;padding:8px 10px;background:#fff;border:1px solid var(--border);border-radius:8px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                      <strong>${esc(b.member)} (${esc(b.job_title)}) — ${b.actions_count} action(s)</strong>
+                      <button type="button" class="btn btn-secondary btn-sm pe-pv-copy-brief" data-msg="${esc(b.message)}">📋 Copier</button>
+                    </div>
+                    <pre style="font-size:12px;white-space:pre-wrap;margin-top:4px;font-family:inherit;">${esc(b.message)}</pre>
+                  </div>
+                `
+                )
+                .join("");
+            prev.querySelectorAll(".pe-pv-copy-brief").forEach((cb) => {
+              cb.addEventListener("click", async () => {
+                await navigator.clipboard.writeText(cb.dataset.msg || "");
+                toast("Message copié !", "success");
+              });
+            });
+          }
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+    });
+
+    list.querySelectorAll(".pe-pv-edit").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const m = items.find((x) => Number(x.id) === Number(btn.dataset.id));
+        if (!m) return;
+        $("pePvEditId").value = m.id;
+        $("pePvDate").value = m.meeting_date;
+        $("pePvTitle").value = m.title;
+        $("pePvNextDate").value = m.next_meeting_date || "";
+        $("pePvAtt").value = m.attendees || "";
+        $("pePvAbs").value = m.absentees || "";
+        $("pePvSum").value = m.summary || "";
+        $("pePvDec").value = m.decisions || "";
+        $("pePvBlock").value = m.blockers || "";
+        $("pePvForm")?.classList.remove("hidden");
+      });
+    });
+
+    list.querySelectorAll(".pe-pv-del").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!window.confirm("Supprimer ce PV CODIR ?")) return;
+        await api(`/api/pilotage/minutes/${btn.dataset.id}`, { method: "DELETE" });
+        toast("PV supprimé.", "success");
+        loadPilotageMinutes();
+      });
+    });
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("peNewPvBtn")?.addEventListener("click", () => {
+  $("pePvEditId").value = "";
+  $("pePvForm")?.reset();
+  if ($("pePvDate")) $("pePvDate").value = new Date().toISOString().slice(0, 10);
+  $("pePvForm")?.classList.toggle("hidden");
+});
+$("pePvCancelBtn")?.addEventListener("click", () => $("pePvForm")?.classList.add("hidden"));
+$("pePvForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("pePvEditId")?.value || "").trim();
+  const payload = {
+    meeting_date: ($("pePvDate")?.value || "").trim(),
+    title: ($("pePvTitle")?.value || "").trim(),
+    next_meeting_date: ($("pePvNextDate")?.value || "").trim(),
+    attendees: ($("pePvAtt")?.value || "").trim(),
+    absentees: ($("pePvAbs")?.value || "").trim(),
+    summary: ($("pePvSum")?.value || "").trim(),
+    decisions: ($("pePvDec")?.value || "").trim(),
+    blockers: ($("pePvBlock")?.value || "").trim(),
+  };
+  await api(id ? `/api/pilotage/minutes/${id}` : "/api/pilotage/minutes", {
+    method: id ? "PUT" : "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  toast("PV CODIR enregistré !", "success");
+  $("pePvForm")?.classList.add("hidden");
+  loadPilotageMinutes();
+});
+
+// 4. MÉTÉO ENTREPRISE & RADAR DES RISQUES
+async function loadPilotageHealth() {
+  try {
+    const data = await api("/api/pilotage/health");
+    if ($("peHealthIcon")) $("peHealthIcon").textContent = data.weather?.icon || "☀️";
+    if ($("peHealthScore")) $("peHealthScore").textContent = `${data.score || 0} / 100`;
+    if ($("peHealthLabel")) {
+      $("peHealthLabel").textContent = data.weather?.label || "";
+      $("peHealthLabel").style.color = data.weather?.color || "#02283d";
+    }
+    const axEl = $("peHealthAxes");
+    if (axEl) {
+      axEl.innerHTML = (data.axes || [])
+        .map((a) => {
+          const pct = Math.round((a.score / a.max) * 100);
+          return `
+            <div>
+              <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
+                <strong>${esc(a.name)}</strong>
+                <span><strong>${a.score}/${a.max}</strong> · <span class="subtitle">${esc(a.detail)}</span></span>
+              </div>
+              <div style="height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
+                <div style="width:${pct}%;height:100%;background:${pct >= 70 ? "#16a34a" : pct >= 45 ? "#f59e0b" : "#dc2626"};"></div>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+    const alEl = $("peHealthAlerts");
+    if (alEl) {
+      alEl.innerHTML = (data.alerts || [])
+        .map(
+          (al) => `
+          <div style="padding:10px 12px;border-radius:10px;border:1px solid ${al.severity === "critical" ? "#fecaca" : al.severity === "warning" ? "#fde68a" : "#bfdbfe"};background:${al.severity === "critical" ? "#fef2f2" : al.severity === "warning" ? "#fffbeb" : "#eff6ff"};display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <strong style="font-size:13.5px;">${esc(al.title)}</strong>
+              <div style="font-size:12px;color:#475569;">${esc(al.detail)}</div>
+            </div>
+            <button type="button" class="btn btn-secondary btn-sm pe-alert-go" data-tab="${esc(al.target_tab)}">Agir →</button>
+          </div>
+        `
+        )
+        .join("");
+      alEl.querySelectorAll(".pe-alert-go").forEach((btn) => {
+        btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+      });
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+$("peHealthRefreshBtn")?.addEventListener("click", loadPilotageHealth);
+
+// 5. COPILOTE DIRECTION & SIMULATEUR WHAT-IF
+async function runWhatIfSimulation() {
+  try {
+    const res = await api("/api/pilotage/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        anglais_students: Number($("simAngQty")?.value || 0),
+        bootcamp_students: Number($("simBootStu")?.value || 0),
+        bootcamp_pros: Number($("simBootPro")?.value || 0),
+        b2b_contracts: Number($("simB2bCnt")?.value || 0),
+        ad_budget: Number($("simAdBudget")?.value || 0),
+        fixed_costs: Number($("simFixed")?.value || 0),
+      }),
+    });
+    const box = $("peSimResults");
+    if (!box) return;
+    const gapColor = res.target_gap >= 0 ? "#15803d" : "#b45309";
+    box.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div><span class="subtitle">CA Projeté</span><br/><strong style="font-size:17px;">${fmtFcfa(res.projected_revenue)}</strong></div>
+        <div><span class="subtitle">Bénéfice Net Projeté</span><br/><strong style="font-size:17px;color:${res.projected_net_profit >= 0 ? "#15803d" : "#dc2626"};">${fmtFcfa(res.projected_net_profit)}</strong></div>
+        <div><span class="subtitle">Marge Nette / ROI</span><br/><strong>${res.projected_margin_pct}% (${res.roi_x}x)</strong></div>
+        <div><span class="subtitle">Écart Objectif CODIR</span><br/><strong style="color:${gapColor};">${res.target_gap >= 0 ? "+" : ""}${fmtFcfa(res.target_gap)}</strong></div>
+      </div>
+      <div class="subtitle" style="margin-top:8px;font-size:12px;">Seuil de rentabilité : environ <strong>${res.break_even_anglais} élèves Anglais Pratique</strong> couvrent l'ensemble des charges saisies.</div>
+    `;
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("peRunSimBtn")?.addEventListener("click", runWhatIfSimulation);
+document.querySelectorAll(".sim-in").forEach((inp) => inp.addEventListener("change", runWhatIfSimulation));
+
+async function askPilotageCopilot(q) {
+  const ans = $("peCopilotAnswer");
+  if (ans) ans.textContent = "Analyse de vos données en cours…";
+  try {
+    const res = await api("/api/pilotage/copilot", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ question: q }),
+    });
+    if (ans) ans.textContent = res.answer || "Aucune analyse disponible.";
+  } catch (e) {
+    if (ans) ans.textContent = e.message;
+  }
+}
+
+$("peCopilotAskBtn")?.addEventListener("click", () => askPilotageCopilot(($("peCopilotInput")?.value || "").trim()));
+document.querySelectorAll(".pe-cop-preset").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if ($("peCopilotInput")) $("peCopilotInput").value = btn.dataset.q || "";
+    askPilotageCopilot(btn.dataset.q || "");
+  });
 });

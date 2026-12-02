@@ -1664,6 +1664,123 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(self.client.delete(f"/api/codir/pillars/{pid}", headers=hdrs).status_code, 200)
         self.assertEqual(self.client.delete(f"/api/codir/seats/{sid}", headers=hdrs).status_code, 200)
 
+    # --- 26. Pilotage Direction & Stratégie : 5 Modules Exécutifs ---
+    def test_26_pilotage_5_executive_modules(self):
+        import io
+        import openpyxl
+        from unittest.mock import patch
+
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # 1. Trésorerie & P&L + Dépense + Excel Export
+        r_exp = self.client.post(
+            "/api/pilotage/expenses",
+            headers=hdrs,
+            json={
+                "expense_date": "2026-12-02",
+                "category": "Publicité & Acquisition",
+                "program_tag": "Bootcamp IA & Anglais",
+                "label": "Test Ads Bootcamp",
+                "amount": 35000,
+                "payment_method": "TMoney",
+                "is_recurring": False,
+            },
+        )
+        self.assertEqual(r_exp.status_code, 201)
+        eid = r_exp.get_json()["item"]["id"]
+
+        r_pnl = self.client.get("/api/pilotage/pnl")
+        self.assertEqual(r_pnl.status_code, 200)
+        pnl = r_pnl.get_json()
+        self.assertGreaterEqual(pnl["summary"]["total_expenses"], 35000)
+        self.assertEqual(len(pnl["cashflow_forecast"]), 3)
+
+        r_xlsx = self.client.get("/api/pilotage/pnl/export-xlsx")
+        self.assertEqual(r_xlsx.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(r_xlsx.data))
+        self.assertIn("Synthèse P&L", wb.sheetnames)
+        self.assertIn("Journal Dépenses", wb.sheetnames)
+        r_xlsx.close()
+        self.assertEqual(self.client.delete(f"/api/pilotage/expenses/{eid}", headers=hdrs).status_code, 200)
+
+        # 2. OKRs & Primes Équipe (test 100% tier bonus)
+        r_okr = self.client.post(
+            "/api/pilotage/okrs",
+            headers=hdrs,
+            json={
+                "member_name": "Kossi Commercial",
+                "objective_title": "10 clients Bootcamp",
+                "metric_type": "manual",
+                "current_value": 10,
+                "target_value": 10,
+                "unit": "clients",
+                "bonus_amount": 40000,
+            },
+        )
+        self.assertEqual(r_okr.status_code, 201)
+        oid = r_okr.get_json()["item"]["id"]
+
+        r_okrs = self.client.get("/api/pilotage/okrs")
+        self.assertEqual(r_okrs.status_code, 200)
+        okr_row = next(x for x in r_okrs.get_json()["items"] if x["id"] == oid)
+        self.assertEqual(okr_row["pct"], 100.0)
+        self.assertEqual(okr_row["earned_bonus"], 40000.0)
+        self.assertEqual(self.client.delete(f"/api/pilotage/okrs/{oid}", headers=hdrs).status_code, 200)
+
+        # 3. PV CODIR + PDF + Dispatch
+        r_pv = self.client.post(
+            "/api/pilotage/minutes",
+            headers=hdrs,
+            json={
+                "meeting_date": "2026-12-02",
+                "title": "CODIR Test Décembre",
+                "attendees": "DG, Commercial",
+                "decisions": "Accélérer relance ENQUETTE.",
+            },
+        )
+        self.assertEqual(r_pv.status_code, 201)
+        mid = r_pv.get_json()["item"]["id"]
+
+        r_pv_html = self.client.get(f"/codir/pv/{mid}")
+        self.assertEqual(r_pv_html.status_code, 200)
+        self.assertIn("CODIR Test Décembre", r_pv_html.get_data(as_text=True))
+
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_disp = self.client.post(
+                f"/api/pilotage/minutes/{mid}/dispatch",
+                headers=hdrs,
+                json={"channel": "whatsapp"},
+            )
+        self.assertEqual(r_disp.status_code, 200)
+        self.assertGreaterEqual(len(r_disp.get_json()["briefs"]), 5)
+        self.assertEqual(self.client.delete(f"/api/pilotage/minutes/{mid}", headers=hdrs).status_code, 200)
+
+        # 4. Météo & Radar des Risques
+        r_hlth = self.client.get("/api/pilotage/health")
+        self.assertEqual(r_hlth.status_code, 200)
+        h = r_hlth.get_json()
+        self.assertTrue(0 <= h["score"] <= 100)
+        self.assertEqual(len(h["axes"]), 5)
+        self.assertGreaterEqual(len(h["alerts"]), 1)
+
+        # 5. Simulateur What-If & Copilote Direction
+        r_sim = self.client.post(
+            "/api/pilotage/simulate",
+            headers=hdrs,
+            json={"anglais_students": 40, "bootcamp_students": 20, "bootcamp_pros": 20, "b2b_contracts": 1, "ad_budget": 100000, "fixed_costs": 200000},
+        )
+        self.assertEqual(r_sim.status_code, 200)
+        self.assertGreater(r_sim.get_json()["projected_revenue"], 2000000)
+
+        r_cop = self.client.post(
+            "/api/pilotage/copilot",
+            headers=hdrs,
+            json={"question": "Comment atteindre notre objectif CA ?"},
+        )
+        self.assertEqual(r_cop.status_code, 200)
+        self.assertIn("CODIR", r_cop.get_json()["answer"])
+
 
 if __name__ == "__main__":
     unittest.main()
