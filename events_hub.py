@@ -10,67 +10,127 @@ import premium_hub
 import wa_client
 
 DEFAULT_EVENT_SLUG = "lome-digital-ai-summit"
+BOOTCAMP_EVENT_SLUG = "bootcamp-ia-anglais"
+BOOTCAMP_FLYER_URL = "/static/flyers/bootcamp-ia-anglais-dec2026.jpg"
+BOOTCAMP_PHONES = "+228 78 26 10 96 / +228 71 80 12 64"
 
 
 def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
+def _bootcamp_defaults() -> Dict[str, Any]:
+    return {
+        "title": "Bootcamp IA & Anglais — Boostez votre travail et vos études !",
+        "subtitle": "2 samedis intensifs (12 & 19 Déc.) pour maîtriser l'IA au quotidien et l'anglais professionnel.",
+        "event_date": "2026-12-12",
+        "event_time": "Samedis 12 & 19 Décembre • 6h pratiques (2×3h)",
+        "location": "Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé",
+        "price": 10000.0,
+        "pro_price": 25000.0,
+        "flyer_url": BOOTCAMP_FLYER_URL,
+        "contact_phones": BOOTCAMP_PHONES,
+        "speakers": [
+            {
+                "name": "Sam. 12 Déc. (3h)",
+                "role": "IA & Productivité Quotidienne",
+                "topic": "ChatGPT / Gemini (emails, rapports & mémoires 2× plus vite)",
+            },
+            {
+                "name": "Outils Pro",
+                "role": "Bureautique & Data IA",
+                "topic": "Présentations pro & analyse de données Excel avec l'IA",
+            },
+            {
+                "name": "Sam. 19 Déc. (3h)",
+                "role": "Prompting Professionnel",
+                "topic": "Rédiger des prompts efficaces en anglais",
+            },
+            {
+                "name": "Coach Oral IA",
+                "role": "Anglais Oral en Temps Réel",
+                "topic": "Pratiquer l'anglais oral & corriger ses fautes en temps réel",
+            },
+        ],
+        "perks": [
+            "🤖 Assistant IA configuré pour votre métier / études",
+            "📄 CV professionnel en anglais optimisé par l'IA",
+            "🎓 Attestation de participation MSF GROUP",
+            "⚡ Méthode 100 % pratique dès la 1ère heure",
+        ],
+    }
+
+
 def ensure_default_event(workspace_id: int = 1) -> Dict[str, Any]:
-    """Seed the default Lomé VIP Launch Event if none exists."""
+    """Seed or migrate the default MSF GROUP Bootcamp IA & Anglais event."""
+    bc = _bootcamp_defaults()
     with db.get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM vip_events WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC LIMIT 1",
             (workspace_id,),
         ).fetchone()
         if row:
+            cur_ev = dict(row)
+            cur_title = cur_ev.get("title") or ""
+            if "Lomé Digital" in cur_title or "Summit" in cur_title or not (cur_ev.get("flyer_url") or "").strip():
+                conn.execute(
+                    """
+                    UPDATE vip_events SET
+                        title = ?,
+                        subtitle = ?,
+                        event_date = ?,
+                        event_time = ?,
+                        location = ?,
+                        price = ?,
+                        pro_price = ?,
+                        flyer_url = ?,
+                        contact_phones = ?,
+                        speakers_json = ?,
+                        perks_json = ?
+                    WHERE id = ?
+                    """,
+                    (
+                        bc["title"],
+                        bc["subtitle"],
+                        bc["event_date"],
+                        bc["event_time"],
+                        bc["location"],
+                        bc["price"],
+                        bc["pro_price"],
+                        bc["flyer_url"],
+                        bc["contact_phones"],
+                        json.dumps(bc["speakers"], ensure_ascii=False),
+                        json.dumps(bc["perks"], ensure_ascii=False),
+                        cur_ev["id"],
+                    ),
+                )
+                row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur_ev["id"],)).fetchone()
             return _hydrate_event(dict(row))
 
-        default_date = "2026-12-12"
-        speakers = [
-            {
-                "name": "Mawougna Yao Ossentini",
-                "role": "Fondateur & Architecte CRM / IA Commerciale",
-                "topic": "Démonstration Live : Automatiser sa prospection, son WhatsApp IA et ses encaissements",
-            },
-            {
-                "name": "Koutandji Simpa Ignace",
-                "role": "Expert Croissance & Stratégie Entreprise",
-                "topic": "Structurer son entreprise et multiplier son chiffre d'affaires avec les bons systèmes",
-            },
-            {
-                "name": "Justin Padaki",
-                "role": "Expert Acquisition Digitale & Conversion",
-                "topic": "Attirer des clients qualifiés chaque jour et transformer ses prospects en acheteurs",
-            },
-        ]
-        perks = [
-            "🔑 7 jours d'accès GRATUIT à la plateforme complète ContactsHub SaaS (clé activée automatiquement)",
-            "👕 1 T-Shirt Officiel VIP offert (votre taille réservée à l'inscription)",
-            "🎤 Workshop exclusif animé par 3 Experts (08h30 – 11h30) + Démo Live",
-            "🥂 Collation & Réseautage VIP (11h30 – 12h00) avec dirigeants et entrepreneurs de Lomé",
-        ]
         now = _now()
         cur = conn.execute(
             """
             INSERT INTO vip_events (
                 slug, title, subtitle, event_date, event_time, location,
-                price, currency, capacity, speakers_json, perks_json,
-                trial_days, workspace_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                price, pro_price, currency, capacity, flyer_url, contact_phones,
+                speakers_json, perks_json, trial_days, workspace_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                DEFAULT_EVENT_SLUG,
-                "Lomé Digital & AI Summit — Présentation Officielle",
-                "Le Workshop exclusif qui transforme votre gestion client, vos ventes WhatsApp et vos encaissements grâce à l'IA.",
-                default_date,
-                "08h30 – 11h30 (+ 30 min Collation & Réseautage)",
-                "Carrefour Adroukpapé, Avedji Limosine — Lomé, Togo",
-                10000.0,
+                BOOTCAMP_EVENT_SLUG,
+                bc["title"],
+                bc["subtitle"],
+                bc["event_date"],
+                bc["event_time"],
+                bc["location"],
+                bc["price"],
+                bc["pro_price"],
                 "FCFA",
                 100,
-                json.dumps(speakers, ensure_ascii=False),
-                json.dumps(perks, ensure_ascii=False),
+                bc["flyer_url"],
+                bc["contact_phones"],
+                json.dumps(bc["speakers"], ensure_ascii=False),
+                json.dumps(bc["perks"], ensure_ascii=False),
                 7,
                 workspace_id,
                 now,
@@ -89,6 +149,9 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
         ev["perks"] = json.loads(ev.get("perks_json") or "[]")
     except Exception:
         ev["perks"] = []
+    ev["pro_price"] = float(ev.get("pro_price") or 25000.0)
+    ev["flyer_url"] = (ev.get("flyer_url") or "").strip() or BOOTCAMP_FLYER_URL
+    ev["contact_phones"] = (ev.get("contact_phones") or "").strip() or BOOTCAMP_PHONES
     with db.get_conn() as conn:
         cnt_row = conn.execute(
             """
@@ -105,26 +168,37 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
             "SELECT tshirt_size, COUNT(*) AS c FROM event_registrations WHERE event_id = ? GROUP BY tshirt_size",
             (ev["id"],),
         ).fetchall()
+        tier_rows = conn.execute(
+            "SELECT COALESCE(NULLIF(LOWER(ticket_tier), ''), 'etudiant') AS tier, COUNT(*) AS c "
+            "FROM event_registrations WHERE event_id = ? GROUP BY tier",
+            (ev["id"],),
+        ).fetchall()
     ev["registered_count"] = int(cnt_row["total"] or 0)
     ev["paid_count"] = int(cnt_row["paid_count"] or 0)
     ev["checked_in_count"] = int(cnt_row["checked_in_count"] or 0)
     ev["revenue"] = float(cnt_row["revenue"] or 0.0)
     ev["seats_left"] = max(0, int(ev.get("capacity") or 100) - ev["registered_count"])
     ev["tshirt_counts"] = {r["tshirt_size"]: int(r["c"]) for r in size_rows}
+    ev["tier_counts"] = {r["tier"]: int(r["c"]) for r in tier_rows}
     return ev
 
 
 def get_event_by_slug(slug: str) -> Optional[Dict[str, Any]]:
-    ensure_default_event(1)
+    default_ev = ensure_default_event(1)
+    clean_slug = slug.strip()
     with db.get_conn() as conn:
-        row = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (slug.strip(),)).fetchone()
-    return _hydrate_event(dict(row)) if row else None
+        row = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (clean_slug,)).fetchone()
+    if row:
+        return _hydrate_event(dict(row))
+    if clean_slug in (BOOTCAMP_EVENT_SLUG, DEFAULT_EVENT_SLUG):
+        return default_ev
+    return None
 
 
 def update_event(event_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     fields = []
     params: List[Any] = []
-    for col in ("title", "subtitle", "event_date", "event_time", "location", "currency"):
+    for col in ("title", "subtitle", "event_date", "event_time", "location", "currency", "flyer_url", "contact_phones"):
         if col in data and data[col] is not None:
             fields.append(f"{col} = ?")
             params.append(str(data[col]).strip())
@@ -132,9 +206,10 @@ def update_event(event_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
         if col in data and data[col] is not None:
             fields.append(f"{col} = ?")
             params.append(max(1, int(data[col])))
-    if "price" in data and data["price"] is not None:
-        fields.append("price = ?")
-        params.append(max(0.0, float(data["price"])))
+    for col in ("price", "pro_price"):
+        if col in data and data[col] is not None:
+            fields.append(f"{col} = ?")
+            params.append(max(0.0, float(data[col])))
     if fields:
         params.append(event_id)
         with db.get_conn() as conn:
@@ -144,20 +219,33 @@ def update_event(event_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     return _hydrate_event(dict(row)) if row else {}
 
 
+def _tier_label(tier: str) -> str:
+    return "Pro" if (tier or "").strip().lower() == "pro" else "Étudiant"
+
+
+def _reg_price(reg: Dict[str, Any], ev: Dict[str, Any]) -> float:
+    if reg.get("ticket_price") is not None and float(reg.get("ticket_price") or 0) > 0:
+        return float(reg["ticket_price"])
+    if (reg.get("ticket_tier") or "").strip().lower() == "pro":
+        return float(ev.get("pro_price") or 25000.0)
+    return float(ev.get("price") or 10000.0)
+
+
 def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     ev = get_event_by_slug(slug)
     if not ev:
         return {"ok": False, "error": "Événement introuvable."}
     if ev["seats_left"] <= 0:
-        return {"ok": False, "error": "Désolé, toutes les places VIP sont réservées !"}
+        return {"ok": False, "error": "Désolé, toutes les places sont réservées !"}
 
     full_name = (data.get("full_name") or "").strip()
     phone = wa_client.format_plus_phone(data.get("phone") or "") if data.get("phone") else ""
     email = (data.get("email") or "").strip().lower()
     company = (data.get("company") or "").strip()
-    tshirt = (data.get("tshirt_size") or "L").strip().upper()
-    if tshirt not in ("S", "M", "L", "XL", "XXL"):
-        tshirt = "L"
+    raw_tier = (data.get("ticket_tier") or "etudiant").strip().lower()
+    ticket_tier = "pro" if raw_tier in ("pro", "professionnel", "entreprise") else "etudiant"
+    ticket_price = float(ev.get("pro_price") or 25000.0) if ticket_tier == "pro" else float(ev.get("price") or 10000.0)
+    tshirt = (data.get("tshirt_size") or "—").strip().upper()[:8] or "—"
     pay_method = (data.get("payment_method") or "TMoney").strip()
     pay_ref = (data.get("payment_ref") or "").strip()
     ref_code = (data.get("ref") or data.get("referred_by") or "").strip().upper()
@@ -168,6 +256,7 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
 
     ws_id = int(ev.get("workspace_id") or 1)
     rep_username = db.resolve_rep_username(raw_rep, ws_id)
+    tier_lbl = _tier_label(ticket_tier)
 
     synth_email = email if (email and "@" in email) else f"evt.{secrets.token_hex(4)}@event.local"
     db.upsert_contacts(
@@ -177,17 +266,17 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
             "phone": phone,
             "company": company,
             "status": "contacted",
-            "deal_value": float(ev.get("price") or 10000),
-            "notes": f"Inscrit Événement VIP : {ev['title']} (T-Shirt {tshirt})",
+            "deal_value": ticket_price,
+            "notes": f"Inscrit {ev['title']} (Tarif {tier_lbl} : {int(ticket_price):,} FCFA)".replace(",", " "),
         }],
         source_type="event",
         source_name=ev["title"],
-        extra_tag=f"Événement VIP, T-Shirt {tshirt}",
+        extra_tag=f"Bootcamp IA & Anglais, Tarif {tier_lbl}",
         workspace_id=ws_id,
     )
 
     now = _now()
-    ticket_code = f"VIP-{datetime.now().strftime('%m%d')}-{secrets.token_hex(3).upper()}"
+    ticket_code = f"BC-{datetime.now().strftime('%m%d')}-{secrets.token_hex(3).upper()}"
     cid = None
     with db.get_conn() as conn:
         c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
@@ -203,20 +292,20 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
             )
             conn.execute(
                 "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
-                (cid, f"🏷️ Billet VIP ({ticket_code}) attribué au collaborateur : {rep_username}", now),
+                (cid, f"🏷️ Inscription Bootcamp ({ticket_code} · Tarif {tier_lbl}) attribuée à : {rep_username}", now),
             )
 
         cur = conn.execute(
             """
             INSERT INTO event_registrations (
                 event_id, ticket_code, contact_id, full_name, phone, email,
-                company, tshirt_size, payment_method, payment_ref, payment_status,
+                company, tshirt_size, ticket_tier, ticket_price, payment_method, payment_ref, payment_status,
                 amount_paid, checked_in, checked_in_at, trial_license_key, referred_by, rep_username, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, '', '', ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, 0, '', '', ?, ?, ?)
             """,
             (
                 ev["id"], ticket_code, cid, full_name, phone, email,
-                company, tshirt, pay_method, pay_ref, ref_code, rep_username, now,
+                company, tshirt, ticket_tier, ticket_price, pay_method, pay_ref, ref_code, rep_username, now,
             ),
         )
         reg_id = cur.lastrowid
@@ -232,20 +321,23 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
         "id": reg_id,
         "ticket_code": ticket_code,
         "contact_id": cid,
+        "ticket_tier": ticket_tier,
+        "ticket_price": ticket_price,
     }
 
 
 def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str, Any]:
-    """Mark an event registration as PAID, record payment receipt & generate 7-day SaaS trial key."""
+    """Mark a Bootcamp registration as PAID, record payment receipt & generate 7-day trial key."""
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM event_registrations WHERE id = ?", (reg_id,)).fetchone()
         if not row:
             return {"ok": False, "error": "Inscription introuvable."}
         reg = dict(row)
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (reg["event_id"],)).fetchone()
-        ev = dict(ev_row) if ev_row else {"title": "Événement VIP", "price": 10000, "trial_days": 7, "workspace_id": 1}
+        ev = dict(ev_row) if ev_row else {"title": "Bootcamp IA & Anglais", "price": 10000, "pro_price": 25000, "trial_days": 7, "workspace_id": 1}
 
-    price = float(ev.get("price") or 10000)
+    price = _reg_price(reg, ev)
+    tier_lbl = _tier_label(reg.get("ticket_tier") or "etudiant")
     trial_days = int(ev.get("trial_days") or 7)
     trial_key = reg.get("trial_license_key") or ""
     if not trial_key:
@@ -265,12 +357,12 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
             "student_name": reg["full_name"],
             "student_phone": reg["phone"],
             "student_email": reg.get("email") or "",
-            "course_name": f"Ticket VIP — {ev['title']}",
+            "course_name": f"{ev['title']} ({tier_lbl})",
             "total_fee": price,
             "amount_paid": price,
             "payment_method": reg.get("payment_method") or "TMoney",
             "payment_ref": ref_final,
-            "notes": f"Billet {reg['ticket_code']} · T-Shirt {reg['tshirt_size']} · Licence {trial_days}j",
+            "notes": f"Pass {reg['ticket_code']} · Tarif {tier_lbl} · Samedis 12 & 19 Déc.",
             "workspace_id": int(ev.get("workspace_id") or 1),
         })
 
@@ -287,17 +379,17 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
             (price, ref_final, trial_key, reg_id),
         )
 
-    # Best-effort WhatsApp confirmation with 7-day trial key
     if reg.get("phone"):
         msg = (
-            f"🎟️ *BILLET VIP CONFIRMÉ — {ev['title']}*\n"
+            f"🎟️ *INSCRIPTION CONFIRMÉE — {ev['title']}*\n"
             f"Félicitations {reg['full_name']} !\n"
-            f"• N° Billet : *{reg['ticket_code']}*\n"
-            f"• Statut : *PAYÉ ({int(price):,} FCFA)* ✅\n"
-            f"• T-Shirt réservé : *Taille {reg['tshirt_size']}*\n"
-            f"• Lieu : {ev.get('location') or 'Lomé'}\n\n"
-            f"🔑 *Votre Clé d'Essai Gratuit ({trial_days} jours) :*\n`{trial_key}`\n\n"
-            f"Présentez votre QR Code à l'entrée le jour J. À très vite ! 🚀"
+            f"• N° Pass : *{reg['ticket_code']}*\n"
+            f"• Tarif : *{tier_lbl} — PAYÉ ({int(price):,} FCFA)* ✅\n"
+            f"• Dates : *{ev.get('event_time') or 'Samedis 12 & 19 Décembre • 6h pratiques'}*\n"
+            f"• Lieu : {ev.get('location') or 'Avédji Limousine • Carrefour Adroukpapé, Lomé'}\n\n"
+            f"🎁 *Inclus :* Assistant IA configuré, CV pro en anglais optimisé IA & Attestation MSF GROUP.\n"
+            f"🔑 *Bonus Clé SaaS ({trial_days} jours) :* `{trial_key}`\n\n"
+            f"Présentez votre QR Code à l'entrée. À samedi ! 🚀"
         ).replace(",", " ")
         try:
             wa_client.bridge_post("/send", {"phone": reg["phone"], "text": msg}, timeout=10.0)
@@ -352,8 +444,9 @@ def get_ticket_data(ticket_code: str) -> Optional[Dict[str, Any]]:
     ws_id = int(ev.get("workspace_id") or 1)
     ws = db.get_workspace(ws_id)
     ref_code = premium_hub.ensure_referral_code(int(reg["contact_id"])) if reg.get("contact_id") else ""
+    reg_price = _reg_price(reg, ev)
     pay_url = payments_hub.build_payment_link(
-        amount=float(ev.get("price") or 10000),
+        amount=reg_price,
         ref=reg["ticket_code"],
         customer_name=reg["full_name"],
         workspace_id=ws_id,
@@ -377,7 +470,7 @@ def list_registrations(event_id: int) -> List[Dict[str, Any]]:
 
 
 def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Dict[str, Any]:
-    """Send automated WhatsApp payment reminders to all pending (unpaid) VIP event reservations."""
+    """Send automated WhatsApp payment reminders to all pending (unpaid) Bootcamp reservations."""
     with db.get_conn() as conn:
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
         if not ev_row:
@@ -393,20 +486,21 @@ def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Di
     if not pending:
         return {"ok": True, "sent": 0, "failed": 0, "message": "Aucune réservation en attente de paiement."}
 
-    price_str = f"{int(round(float(ev.get('price') or 10000))):,}".replace(",", " ")
     sent = 0
     failed = 0
     for r in pending:
-        first = (r["full_name"] or "").split(" ")[0] or "Cher invité"
+        first = (r["full_name"] or "").split(" ")[0] or "Bonjour"
         ticket_url = f"{public_base_url.rstrip('/')}/event/ticket/{r['ticket_code']}" if public_base_url else ""
+        tier_lbl = _tier_label(r.get("ticket_tier") or "etudiant")
+        price_str = f"{int(round(_reg_price(r, ev))):,}".replace(",", " ")
         msg = (
             f"Bonjour {first} 👋\n"
-            f"Votre place VIP pour *{ev['title']}* ({ev.get('event_date')} · {ev.get('event_time')}) "
-            f"ainsi que votre *T-Shirt Taille {r['tshirt_size']}* sont pré-réservés !\n\n"
-            f"• Billet N° : *{r['ticket_code']}*\n"
-            f"• Participation : *{price_str} {ev.get('currency') or 'FCFA'}* (7 jours SaaS gratuits + T-Shirt + Workshop + Collation)\n"
-            + (f"• Votre billet QR Code : {ticket_url}\n\n" if ticket_url else "\n")
-            + "Validez votre règlement (TMoney / Flooz) dès maintenant pour recevoir automatiquement votre clé d'accès 7 jours gratuits ! 🚀"
+            f"Votre place pour *{ev['title']}* ({ev.get('event_time')}) est pré-réservée !\n\n"
+            f"• Pass N° : *{r['ticket_code']}*\n"
+            f"• Tarif {tier_lbl} : *{price_str} {ev.get('currency') or 'FCFA'}*\n"
+            f"• Livrables : Assistant IA configuré, CV anglais IA & Attestation MSF GROUP\n"
+            + (f"• Votre pass QR Code : {ticket_url}\n\n" if ticket_url else "\n")
+            + "Validez votre règlement dès maintenant pour confirmer définitivement votre place pour les Samedis 12 & 19 Déc. ! 🚀"
         )
         res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0)
         if res.get("ok"):
@@ -417,7 +511,7 @@ def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Di
 
 
 def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, Any]:
-    """Send J-1 WhatsApp reminder with QR Code link, exact venue & T-shirt size to all paid guests."""
+    """Send J-1 WhatsApp reminder with QR Code link & exact venue to all paid participants."""
     with db.get_conn() as conn:
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
         if not ev_row:
@@ -431,23 +525,23 @@ def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, A
             ).fetchall()
         ]
     if not confirmed:
-        return {"ok": True, "sent": 0, "failed": 0, "message": "Aucun invité confirmé avec téléphone."}
+        return {"ok": True, "sent": 0, "failed": 0, "message": "Aucun participant confirmé avec téléphone."}
 
     sent = 0
     failed = 0
     for r in confirmed:
-        first = (r["full_name"] or "").split(" ")[0] or "Cher invité"
+        first = (r["full_name"] or "").split(" ")[0] or "Bonjour"
         ticket_url = f"{public_base_url.rstrip('/')}/event/ticket/{r['ticket_code']}" if public_base_url else ""
+        tier_lbl = _tier_label(r.get("ticket_tier") or "etudiant")
         msg = (
             f"📣 *RAPPEL J-1 — {ev['title']}*\n"
-            f"Bonjour {first} 👋 Nous avons hâte de vous accueillir demain !\n\n"
-            f"• 📅 Date : *{ev.get('event_date')}*\n"
-            f"• ⏰ Heure : *{ev.get('event_time')}*\n"
+            f"Bonjour {first} 👋 Nous avons hâte de vous accueillir !\n\n"
+            f"• 📅 Session : *{ev.get('event_time')}*\n"
             f"• 📍 Lieu : *{ev.get('location')}*\n"
-            f"• 👕 Votre T-Shirt VIP : *Taille {r['tshirt_size']}* (réservé à l'entrée)\n"
-            f"• 🎟️ Billet N° : *{r['ticket_code']}*\n"
+            f"• 🎓 Tarif : *{tier_lbl}*\n"
+            f"• 🎟️ Pass N° : *{r['ticket_code']}*\n"
             + (f"\n🔗 Affichez votre QR Code d'entrée ici :\n{ticket_url}\n" if ticket_url else "")
-            + "\nÀ demain dès 08h15 pour le check-in VIP ! 🚀"
+            + "\nPensez à venir avec votre ordinateur/smartphone si possible. À demain ! 🚀"
         )
         res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0)
         if res.get("ok"):
@@ -458,7 +552,7 @@ def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, A
 
 
 def export_event_xlsx(event_id: int) -> Optional[bytes]:
-    """Export alphabetical attendance checklist + T-shirt order breakdown (S/M/L/XL/XXL) as XLSX."""
+    """Export alphabetical attendance checklist + pricing tier breakdown as XLSX."""
     import io
     import openpyxl
 
@@ -479,30 +573,27 @@ def export_event_xlsx(event_id: int) -> Optional[bytes]:
     s1 = wb.active
     s1.title = "Liste d'Émargement"
     s1.append([
-        "N° Billet", "Nom & Prénom", "Téléphone", "Email", "Entreprise",
-        "Taille T-Shirt", "Paiement", f"Montant ({ev.get('currency') or 'FCFA'})",
+        "N° Pass", "Nom & Prénom", "Téléphone", "Email", "Organisation",
+        "Tarif", "Paiement", f"Montant ({ev.get('currency') or 'FCFA'})",
         "Référence", "Check-In", "Signature Accueil",
     ])
-    sizes = ["S", "M", "L", "XL", "XXL"]
-    counts_all = {sz: 0 for sz in sizes}
-    counts_paid = {sz: 0 for sz in sizes}
+    tiers = ["etudiant", "pro"]
+    counts_all = {t: 0 for t in tiers}
+    counts_paid = {t: 0 for t in tiers}
 
     for r in regs:
-        sz = (r.get("tshirt_size") or "L").upper()
-        if sz not in counts_all:
-            counts_all[sz] = 0
-            counts_paid[sz] = 0
-        counts_all[sz] += 1
+        tkey = "pro" if (r.get("ticket_tier") or "").strip().lower() == "pro" else "etudiant"
+        counts_all[tkey] += 1
         is_paid = r.get("payment_status") == "paid"
         if is_paid:
-            counts_paid[sz] += 1
+            counts_paid[tkey] += 1
         s1.append([
             r.get("ticket_code") or "",
             r.get("full_name") or "",
             r.get("phone") or "",
             r.get("email") or "",
             r.get("company") or "",
-            sz,
+            _tier_label(tkey),
             "PAYÉ" if is_paid else "EN ATTENTE",
             float(r.get("amount_paid") or 0),
             r.get("payment_ref") or "",
@@ -510,18 +601,18 @@ def export_event_xlsx(event_id: int) -> Optional[bytes]:
             "",
         ])
 
-    s2 = wb.create_sheet("Commande T-Shirts")
+    s2 = wb.create_sheet("Répartition Tarifs")
     s2.append(["Événement", ev.get("title") or ""])
-    s2.append(["Date & Lieu", f"{ev.get('event_date') or ''} · {ev.get('location') or ''}"])
+    s2.append(["Date & Lieu", f"{ev.get('event_time') or ''} · {ev.get('location') or ''}"])
     s2.append([])
-    s2.append(["Taille", "Total Inscrits", "Inscrits Payés Confirmés", "Marge sécurité recommandée (+1)"])
-    for sz in sizes:
-        s2.append([sz, counts_all.get(sz, 0), counts_paid.get(sz, 0), counts_all.get(sz, 0) + 1])
+    s2.append(["Tarif", "Total Inscrits", "Inscrits Payés Confirmés", "Tarif Unitaire (FCFA)"])
+    s2.append(["Étudiants", counts_all["etudiant"], counts_paid["etudiant"], float(ev.get("price") or 10000)])
+    s2.append(["Pros", counts_all["pro"], counts_paid["pro"], float(ev.get("pro_price") or 25000)])
     s2.append([
         "TOTAL GÉNÉRAL",
         sum(counts_all.values()),
         sum(counts_paid.values()),
-        sum(counts_all.values()) + len(sizes),
+        "",
     ])
 
     buf = io.BytesIO()

@@ -1143,6 +1143,62 @@ def init_db() -> None:
                 "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (promo_tpl_name, promo_email_subject, promo_email_body, now_seed, now_seed),
             )
+
+        # Seed official WhatsApp & Email template for Bootcamp IA & Anglais (Samedis 12 & 19 Déc. 2026)
+        bc_tpl_name = "🚀 Bootcamp IA & Anglais — Samedis 12 & 19 Déc. 2026"
+        bc_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "🚀 *BOOTCAMP IA & ANGLAIS — MSF GROUP*\n"
+            "*Boostez votre travail et vos études !*\n"
+            "📅 *Samedis 12 & 19 Décembre • 6h pratiques (2×3h)*\n\n"
+            "2 samedis intensifs pour maîtriser l'IA au quotidien et l'anglais professionnel.\n\n"
+            "📋 *Au programme :*\n"
+            "• *Sam. 12 Déc. (3h) :* ChatGPT / Gemini (emails, rapports & mémoires 2× plus vite)\n"
+            "• *Outils Pro :* Présentations pro & analyse de données Excel avec l'IA\n"
+            "• *Sam. 19 Déc. (3h) :* Rédiger des prompts efficaces en anglais\n"
+            "• *Coach Oral IA :* Pratiquer l'anglais oral & corriger ses fautes en temps réel\n\n"
+            "🎁 *Vos livrables concrets inclus :*\n"
+            "• Assistant IA configuré pour votre métier / études\n"
+            "• CV professionnel en anglais optimisé par l'IA\n"
+            "• Attestation de participation MSF GROUP\n"
+            "• Méthode 100 % pratique dès la 1ère heure\n\n"
+            "💰 *Tarif Lancement :* Étudiants *10 000 FCFA* · Pros *25 000 FCFA*\n"
+            "📍 *Lieu :* Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n"
+            "📞 *Inscriptions :* +228 78 26 10 96 / +228 71 80 12 64\n\n"
+            "🎟️ *Réservez votre place en ligne ici :*\n"
+            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (bc_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (bc_tpl_name, bc_wa_body, now_seed),
+            )
+        bc_email_subject = "🚀 Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) — MSF GROUP"
+        bc_email_body = (
+            "Bonjour {prenom},\n\n"
+            "MSF GROUP lance le Bootcamp IA & Anglais : 2 samedis intensifs (12 & 19 Décembre, 6h pratiques) pour booster votre travail et vos études !\n\n"
+            "Programme (2 Samedis • 6h) :\n"
+            "• Sam. 12 Déc. (3h) : ChatGPT / Gemini (emails, rapports & mémoires 2× plus vite)\n"
+            "• Outils Pro : Présentations pro & analyse de données Excel avec l'IA\n"
+            "• Sam. 19 Déc. (3h) : Rédiger des prompts efficaces en anglais\n"
+            "• Coach Oral IA : Pratiquer l'anglais oral & corriger ses fautes en temps réel\n\n"
+            "Vos livrables concrets :\n"
+            "- Assistant IA configuré pour votre métier / études\n"
+            "- CV professionnel en anglais optimisé par l'IA\n"
+            "- Attestation de participation MSF GROUP\n"
+            "- Méthode 100 % pratique dès la 1ère heure\n\n"
+            "Tarif Lancement : Étudiants 10 000 FCFA · Pros 25 000 FCFA\n"
+            "Lieu : Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n"
+            "Inscriptions : +228 78 26 10 96 / +228 71 80 12 64\n\n"
+            "Réservez votre place ici :\n"
+            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais\n\n"
+            "L'équipe MSF GROUP"
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (bc_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (bc_tpl_name, bc_email_subject, bc_email_body, now_seed, now_seed),
+            )
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:
             now_s = datetime.now().isoformat(timespec="seconds")
@@ -1266,6 +1322,13 @@ def init_db() -> None:
             )
             """
         )
+        vip_cols = {r["name"] for r in conn.execute("PRAGMA table_info(vip_events)").fetchall()}
+        if "pro_price" not in vip_cols:
+            conn.execute("ALTER TABLE vip_events ADD COLUMN pro_price REAL DEFAULT 25000")
+        if "flyer_url" not in vip_cols:
+            conn.execute("ALTER TABLE vip_events ADD COLUMN flyer_url TEXT DEFAULT ''")
+        if "contact_phones" not in vip_cols:
+            conn.execute("ALTER TABLE vip_events ADD COLUMN contact_phones TEXT DEFAULT ''")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS event_registrations (
@@ -1294,6 +1357,10 @@ def init_db() -> None:
         evt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(event_registrations)").fetchall()}
         if "rep_username" not in evt_cols:
             conn.execute("ALTER TABLE event_registrations ADD COLUMN rep_username TEXT DEFAULT ''")
+        if "ticket_tier" not in evt_cols:
+            conn.execute("ALTER TABLE event_registrations ADD COLUMN ticket_tier TEXT DEFAULT 'etudiant'")
+        if "ticket_price" not in evt_cols:
+            conn.execute("ALTER TABLE event_registrations ADD COLUMN ticket_price REAL DEFAULT 10000")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_evt_reg_event ON event_registrations(event_id)")
 
         # Clean up legacy unresolved WhatsApp @lid ghost records (fake 14-15 digit numbers)

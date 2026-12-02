@@ -3458,51 +3458,76 @@ $("waAttachFile")?.addEventListener("change", async (e) => {
   }
 });
 
-$("waSendFlyerBtn")?.addEventListener("click", async () => {
+const WA_FLYER_CATALOG = {
+  formation: {
+    label: "Formation Anglais Pratique (12 Déc. 2026)",
+    url: "/static/flyers/formation-anglais-pratique-dec2026.jpg",
+    filename: "formation-anglais-pratique-dec2026.jpg",
+    tplPattern: /formation anglais pratique/i,
+    fallbackCaption:
+      "🎓 Formation Anglais Pratique — Rentrée le 12 Décembre 2026 (MSF'S English Learning Academy)\n" +
+      "📝 Inscription : https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026",
+  },
+  bootcamp: {
+    label: "Bootcamp IA & Anglais (12 & 19 Déc. 2026)",
+    url: "/static/flyers/bootcamp-ia-anglais-dec2026.jpg",
+    filename: "bootcamp-ia-anglais-dec2026.jpg",
+    tplPattern: /bootcamp ia\s*&\s*anglais/i,
+    fallbackCaption:
+      "🚀 Bootcamp IA & Anglais — Samedis 12 & 19 Décembre 2026 • 6h pratiques (MSF GROUP)\n" +
+      "💰 Étudiants : 10 000 FCFA · Pros : 25 000 FCFA\n" +
+      "🎟️ Inscription : https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais",
+  },
+};
+
+$("waQuickFlyerSelect")?.addEventListener("change", async (e) => {
+  const key = e.target.value;
+  e.target.value = "";
+  const cfg = WA_FLYER_CATALOG[key];
+  if (!cfg) return;
   if (!waActiveChat) return toast("Sélectionnez d'abord une discussion WhatsApp.", "error");
+
   const input = $("waComposerInput");
   let caption = (input?.value || "").trim();
   if (!caption) {
     if (!waTemplatesCache.length) {
       await loadWaTemplates();
     }
-    const promoTpl = waTemplatesCache.find((t) => /formation anglais pratique/i.test(t.name || ""));
+    const promoTpl = waTemplatesCache.find((t) => cfg.tplPattern.test(t.name || ""));
     if (promoTpl && input) {
       input.value = renderWaMessage(promoTpl.body, waActiveChat);
       input.focus();
       toast(
-        "Message de la formation pré-rempli ! Relisez-le puis recliquez sur 🖼️ Flyer pour envoyer l'image + le texte.",
+        `Message « ${cfg.label} » pré-rempli ! Relisez-le puis sélectionnez à nouveau ce flyer pour envoyer l'image + le texte.`,
         "info"
       );
       return;
     }
-    caption =
-      "🎓 Formation Anglais Pratique — Rentrée le 12 Décembre 2026 (MSF'S English Learning Academy)\n" +
-      "📝 Inscription : https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026";
+    caption = cfg.fallbackCaption;
   }
-  if (!confirm(`Envoyer le flyer « Formation Anglais Pratique (12 Déc. 2026) » avec votre message à ${waActiveChat.display_name} ?`)) {
+  if (!confirm(`Envoyer le flyer « ${cfg.label} » avec votre message à ${waActiveChat.display_name} ?`)) {
     return;
   }
-  const btn = $("waSendFlyerBtn");
-  if (btn) btn.disabled = true;
+  const sel = $("waQuickFlyerSelect");
+  if (sel) sel.disabled = true;
   try {
-    const resp = await fetch("/static/flyers/formation-anglais-pratique-dec2026.jpg");
+    const resp = await fetch(cfg.url);
     if (!resp.ok) throw new Error("Impossible de charger le flyer officiel.");
     const blob = await resp.blob();
     const fd = new FormData();
-    fd.append("file", blob, "formation-anglais-pratique-dec2026.jpg");
+    fd.append("file", blob, cfg.filename);
     fd.append("phone", waActiveChat.phone || "");
     fd.append("jid", waActiveChat.jid || "");
     fd.append("caption", caption);
     await api("/api/wa/send-media", { method: "POST", body: fd });
     if (input) input.value = "";
-    toast("Flyer Formation Anglais Pratique envoyé sur WhatsApp !", "success");
+    toast(`Flyer « ${cfg.label} » envoyé sur WhatsApp !`, "success");
     loadWaMessages(waActiveChat, true);
     loadWaConversations(true);
   } catch (err) {
     toast(err.message, "error");
   } finally {
-    if (btn) btn.disabled = false;
+    if (sel) sel.disabled = false;
   }
 });
 
@@ -6439,29 +6464,34 @@ async function loadVipEventAdmin() {
     if ($("evtCheckinLinkBtn")) $("evtCheckinLinkBtn").href = `/event/${ev.slug}/checkin`;
     if ($("exportVipEventXlsxBtn")) $("exportVipEventXlsxBtn").href = `/api/events/${ev.id}/export`;
 
-    const sizes = Object.entries(ev.tshirt_counts || {}).map(([k, v]) => `${k}:${v}`).join(" · ") || "aucun";
+    const tc = ev.tier_counts || {};
+    const tierStats = `🎓 Étudiants : ${tc.etudiant || 0} · 💼 Pros : ${tc.pro || 0}`;
     if ($("evtStatsBar")) {
-      $("evtStatsBar").textContent = `Inscrits : ${ev.registered_count}/${ev.capacity} · Payés : ${ev.paid_count} (${Math.round(ev.revenue || 0).toLocaleString("fr-FR")} FCFA) · Présents : ${ev.checked_in_count} · 👕 T-Shirts : ${sizes}`;
+      $("evtStatsBar").textContent = `Inscrits : ${ev.registered_count}/${ev.capacity} · Payés : ${ev.paid_count} (${Math.round(ev.revenue || 0).toLocaleString("fr-FR")} FCFA) · Présents : ${ev.checked_in_count} · ${tierStats}`;
     }
 
     const regs = data.registrations || [];
     if (!regs.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune réservation VIP pour le moment. Partagez votre lien Billetterie !</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune inscription Bootcamp pour le moment. Partagez votre page !</td></tr>';
       return;
     }
     tbody.innerHTML = regs
-      .map((r) => `
+      .map((r) => {
+        const isPro = (r.ticket_tier || "").toLowerCase() === "pro";
+        const tierBadge = isPro ? "💼 Pro (25 000 F)" : "🎓 Étudiant (10 000 F)";
+        return `
         <tr>
           <td><a href="/event/ticket/${esc(r.ticket_code)}" target="_blank"><strong>${esc(r.ticket_code)}</strong></a></td>
           <td><strong>${esc(r.full_name)}</strong><br><span class="subtitle" style="font-size:11.5px;">${esc(r.phone)} ${r.company ? "· " + esc(r.company) : ""}</span></td>
-          <td><span class="badge badge-st-contacted">👕 ${esc(r.tshirt_size)}</span></td>
+          <td><span class="badge badge-st-contacted">${tierBadge}</span></td>
           <td>${r.payment_status === "paid" ? '<span class="badge badge-st-client">PAYÉ ✅</span>' : '<span class="badge badge-st-followup">EN ATTENTE</span>'}</td>
           <td>${r.checked_in ? "✅ Présent" : "—"}</td>
           <td>
-            ${r.payment_status !== "paid" ? `<button class="btn btn-primary btn-sm evt-confirm-pay-btn" data-id="${r.id}">💰 Valider + Clé 7j</button>` : '<span class="subtitle" style="font-size:11.5px;">🔑 Clé 7j envoyée</span>'}
+            ${r.payment_status !== "paid" ? `<button class="btn btn-primary btn-sm evt-confirm-pay-btn" data-id="${r.id}">💰 Valider</button>` : '<span class="subtitle" style="font-size:11.5px;">✅ Confirmé</span>'}
           </td>
         </tr>
-      `)
+      `;
+      })
       .join("");
     tbody.querySelectorAll(".evt-confirm-pay-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -6517,7 +6547,7 @@ $("remindPendingVipBtn")?.addEventListener("click", async () => {
 
 $("remindJ1VipBtn")?.addEventListener("click", async () => {
   if (!_currentVipEventId) return;
-  if (!confirm("Envoyer le Rappel J-1 avec QR Code, lieu et taille de T-shirt à tous les invités payés ?")) return;
+  if (!confirm("Envoyer le Rappel J-1 avec QR Code, lieu et tarif à tous les participants payés ?")) return;
   try {
     const res = await api(`/api/events/${_currentVipEventId}/remind-j1`, { method: "POST" });
     toast(`Rappel J-1 terminé : ${res.sent || 0} envoyé(s), ${res.failed || 0} échec(s).`, "success");
@@ -6530,8 +6560,8 @@ $("remindJ1VipBtn")?.addEventListener("click", async () => {
 
 const DIRECT_EMAIL_TEMPLATES = {
   masterclass: {
-    subject: "Invitation VIP : Masterclass Pratique Anglais & IA ce Samedi 8h30 — MSF GROUP",
-    body: "Bonjour {prenom},\n\nNous avons le plaisir de vous inviter à notre prochaine Masterclass Pratique (Anglais + IA appliquée) ce samedi de 8h30 à 11h00 à Avédji Limousine (100m Carrefour Léo 2000, face Opéra).\n\n🎁 Avantages sur place : Session pratique en direct + accès Wi-Fi Haut Débit offert.\n\nConfirmez simplement par réponse à cet email ou via notre page RDV.\nÀ samedi !",
+    subject: "🚀 Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) — MSF GROUP",
+    body: "Bonjour {prenom},\n\nNous avons le plaisir de vous inviter au Bootcamp IA & Anglais (2 samedis intensifs : 12 & 19 Décembre, 6h pratiques) à Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé.\n\n📋 Programme : ChatGPT/Gemini, présentations pro & Excel avec l'IA, prompts en anglais et Coach Oral IA.\n🎁 Livrables : Assistant IA configuré, CV professionnel en anglais optimisé par l'IA & Attestation MSF GROUP.\n\n💰 Tarif Lancement : Étudiants 10 000 FCFA · Pros 25 000 FCFA\n🎟️ Réservez votre place : https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais",
   },
   ebook: {
     subject: "Nos Livres Électroniques (E-Books PDF) & Manuels Officiels — MSF GROUP",

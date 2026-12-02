@@ -525,37 +525,47 @@ class ContactsHubTestSuite(unittest.TestCase):
         import events_hub
         ev = events_hub.ensure_default_event(1)
         self.assertEqual(ev["price"], 10000.0)
+        self.assertEqual(ev["pro_price"], 25000.0)
         self.assertIn("Adroukpapé", ev["location"])
+        self.assertIn("Bootcamp IA & Anglais", ev["title"])
 
         r_page = self.client.get(f"/event/{ev['slug']}")
         self.assertEqual(r_page.status_code, 200)
-        self.assertIn("Mawougna Yao Ossentini", r_page.get_data(as_text=True))
+        self.assertIn("Bootcamp IA &amp; Anglais", r_page.get_data(as_text=True))
+
+        r_bc = self.client.get("/event/bootcamp-ia-anglais")
+        self.assertEqual(r_bc.status_code, 200)
+        self.assertIn("bootcamp-ia-anglais-dec2026.jpg", r_bc.get_data(as_text=True))
 
         r_reg = self.client.post(
             f"/api/events/{ev['slug']}/register",
             json={
-                "full_name": "Invité Lomé VIP",
+                "full_name": "Invité Lomé Pro",
                 "phone": "+22891122334",
                 "email": "invite.lome@example.com",
                 "company": "Togo Tech SARL",
-                "tshirt_size": "XL",
+                "ticket_tier": "pro",
                 "payment_method": "TMoney",
             },
         )
         self.assertEqual(r_reg.status_code, 201)
         tcode = r_reg.get_json()["ticket_code"]
         reg_id = r_reg.get_json()["id"]
+        self.assertEqual(r_reg.get_json()["ticket_tier"], "pro")
+        self.assertEqual(r_reg.get_json()["ticket_price"], 25000.0)
 
-        # Confirm payment -> generates 7-day trial license key
+        # Confirm payment -> generates 7-day trial license key & records 25 000 FCFA
         conf = events_hub.confirm_registration_payment(reg_id, payment_ref="TM-EVT-01")
         self.assertTrue(conf["ok"])
         self.assertTrue(conf["trial_license_key"].startswith("CHUB-"))
 
-        # Ticket page renders QR + trial key
+        # Ticket page renders QR + trial key + Pro tier
         r_tkt = self.client.get(f"/event/ticket/{tcode}")
         self.assertEqual(r_tkt.status_code, 200)
-        self.assertIn(tcode, r_tkt.get_data(as_text=True))
-        self.assertIn("CHUB-", r_tkt.get_data(as_text=True))
+        tkt_html = r_tkt.get_data(as_text=True)
+        self.assertIn(tcode, tkt_html)
+        self.assertIn("CHUB-", tkt_html)
+        self.assertIn("25 000", tkt_html)
 
         # Check-in first time succeeds, second time flags duplicate
         ci1 = events_hub.checkin_ticket(tcode)
@@ -598,14 +608,14 @@ class ContactsHubTestSuite(unittest.TestCase):
         import executive_brief
         import licensing
 
-        # A1. Event Excel Attendance + T-Shirts export (2 sheets)
+        # A1. Event Excel Attendance + Tier breakdown export (2 sheets)
         ev = events_hub.ensure_default_event(1)
         r_exp = self.client.get(f"/api/events/{ev['id']}/export")
         self.assertEqual(r_exp.status_code, 200)
         self.assertIn("spreadsheetml", r_exp.content_type)
         wb = openpyxl.load_workbook(io.BytesIO(r_exp.data))
         self.assertIn("Liste d'Émargement", wb.sheetnames)
-        self.assertIn("Commande T-Shirts", wb.sheetnames)
+        self.assertIn("Répartition Tarifs", wb.sheetnames)
 
         # B3. Bulk assign commercial (with CSRF token)
         tok = self._get_csrf()

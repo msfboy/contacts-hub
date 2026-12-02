@@ -50,7 +50,7 @@
       </div>
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#cbd5e1;cursor:pointer;">
         <input type="checkbox" id="autoPayChk" />
-        <span>Valider le paiement (10 000 FCFA) + activer la clé 7 jours automatiquement au scan</span>
+        <span>Valider le paiement (Étudiant / Pro) automatiquement au scan</span>
       </label>
     </div>
 
@@ -73,19 +73,21 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          box.innerHTML = `<div class="res-err"><strong>❌ BILLET INVALIDE</strong><div style="margin-top:4px;">${data.error || "Introuvable"}</div></div>`;
+          box.innerHTML = `<div class="res-err"><strong>❌ PASS INVALIDE</strong><div style="margin-top:4px;">${data.error || "Introuvable"}</div></div>`;
           return;
         }
         const r = data.registration;
         const cls = data.already_checked_in ? "res-warn" : "res-ok";
-        const head = data.already_checked_in ? "⚠️ DÉJÀ SCANNÉ (DOUBLON)" : "✅ ACCÈS VIP VALIDÉ !";
+        const head = data.already_checked_in ? "⚠️ DÉJÀ SCANNÉ (DOUBLON)" : "✅ ACCÈS BOOTCAMP VALIDÉ !";
+        const tierLbl = (r.ticket_tier || "").toLowerCase() === "pro" ? "💼 Pro" : "🎓 Étudiant";
+        const tPrice = Number(r.ticket_price || ((r.ticket_tier || "").toLowerCase() === "pro" ? 25000 : 10000)).toLocaleString("fr-FR");
         box.innerHTML = `
           <div class="${cls}">
             <div style="font-size:18px;font-weight:900;">${head}</div>
             <div style="margin-top:8px;font-size:15px;"><strong>${r.full_name}</strong> (${r.ticket_code})</div>
-            <div style="margin-top:4px;font-size:14px;">👕 T-Shirt à remettre : <strong style="color:#f5d77a;">TAILLE ${r.tshirt_size}</strong></div>
-            <div style="margin-top:4px;font-size:14px;">💳 Paiement : <strong>${r.payment_status === "paid" ? "PAYÉ ✅" : "EN ATTENTE ⏳ (10 000 FCFA)"}</strong></div>
-            ${r.trial_license_key ? `<div style="margin-top:6px;font-size:12px;color:#4ade80;">🔑 Clé 7 jours activée & envoyée sur WhatsApp</div>` : ""}
+            <div style="margin-top:4px;font-size:14px;">🎟️ Tarif : <strong style="color:#f5d77a;">${tierLbl} (${tPrice} FCFA)</strong></div>
+            <div style="margin-top:4px;font-size:14px;">💳 Paiement : <strong>${r.payment_status === "paid" ? "PAYÉ ✅" : `EN ATTENTE ⏳ (${tPrice} FCFA)`}</strong></div>
+            ${r.trial_license_key ? `<div style="margin-top:6px;font-size:12px;color:#4ade80;">🔑 Clé bonus activée & envoyée sur WhatsApp</div>` : ""}
           </div>
         `;
       } catch (e) {

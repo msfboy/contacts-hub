@@ -166,6 +166,19 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
     },
     # --- PÔLE 2 : INFORMATIQUE & IA APPLIQUÉE ---
     {
+        "slug": "pole2-bootcamp-ia-anglais-dec2026",
+        "category": "pole_2",
+        "pole_label": "Pôle 2 · Informatique & IA Appliquée",
+        "title": "Bootcamp IA & Anglais — Samedis 12 & 19 Déc. (6h)",
+        "subtitle": "Tarif Lancement : Étudiants 10 000 FCFA · Pros 25 000 FCFA · Avédji Limousine",
+        "description": "2 samedis intensifs (12 & 19 Déc.) : ChatGPT/Gemini, Excel & présentations pro, prompts en anglais, Coach Oral IA + livrables (Assistant IA, CV anglais IA, Attestation MSF GROUP).",
+        "item_format": "service",
+        "price": 10000,
+        "delivery_url": "/event/bootcamp-ia-anglais",
+        "image_url": "/static/flyers/bootcamp-ia-anglais-dec2026.jpg",
+        "featured": 1,
+    },
+    {
         "slug": "pole2-bureautique-numerique",
         "category": "pole_2",
         "pole_label": "Pôle 2 · Informatique & IA Appliquée",
@@ -327,9 +340,12 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
     ws = db.get_workspace(ws_id)
     currency = ws.get("currency") or "FCFA"
     now = _now()
-    promo_slug = "pole1-formation-anglais-pratique-dec2026"
+    promo_slugs = {
+        "pole1-formation-anglais-pratique-dec2026",
+        "pole2-bootcamp-ia-anglais-dec2026",
+    }
     items_to_ensure = DEFAULT_CATALOG_ITEMS if not (existing and int(existing) > 0) else [
-        it for it in DEFAULT_CATALOG_ITEMS if it["slug"] == promo_slug
+        it for it in DEFAULT_CATALOG_ITEMS if it["slug"] in promo_slugs
     ]
     with db.get_conn() as conn:
         for item in items_to_ensure:
@@ -988,8 +1004,8 @@ def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int 
                     f"👑 *BON PRIVILÈGE 15 000 FCFA ACTIVÉ — {raw_code}*\n"
                     f"Bienvenue {name.split(' ')[0]} !\n\n"
                     f"🎁 *Votre Mini-Guide Gratuit :* 10 phrases d'anglais pro + 5 prompts IA prêts à l'emploi.\n"
-                    f"📍 *Débloquez votre Wi-Fi & Pass Data 500F sur place* à Avédji Limousine (100m Léo 2000, face Opéra) "
-                    f"lors de la Masterclass du Samedi (8h30–11h) ou votre bilan gratuit !\n"
+                    f"📍 *Débloquez votre Wi-Fi & Pass Data 500F sur place* à Avédji Limousine (Carrefour Adroukpapé, en face de Monsieur Thé) "
+                    f"lors du Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) ou votre bilan gratuit !\n"
                     f"⏳ Valable jusqu'au *{updated['expires_at']}*."
                 )
                 wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
@@ -1021,13 +1037,13 @@ def checkin_voucher(voucher_id: int, send_bonus_data: bool = True) -> Dict[str, 
 
 SCORPION_SCRIPTS = {
     "j1": (
-        "Bonjour {prenom}, c'est {rep} de MSF GROUP (Avédji Léo 2000). Ravi de notre échange ! "
-        "Votre bon privilège de 15 000 FCFA est réservé. On organise une session pratique Anglais + IA ce samedi à 8h30. "
+        "Bonjour {prenom}, c'est {rep} de MSF GROUP (Avédji Limousine, Carrefour Adroukpapé). Ravi de notre échange ! "
+        "Votre bon privilège de 15 000 FCFA est réservé. Nous lançons le Bootcamp IA & Anglais (Samedis 12 & 19 Déc., 6h pratiques). "
         "Je vous bloque une place ?"
     ),
     "j3": (
-        "Bonjour {prenom}, les participants de notre dernier atelier ont déjà pratiqué l'anglais et créé leur 1er outil IA. "
-        "Il reste 4 places gratuites pour ce samedi à 8h30 (Avédji Léo 2000) + bonus Wi-Fi/Data sur place. Vous passez ?"
+        "Bonjour {prenom}, nos sessions pratiques IA & Anglais aident déjà les participants à automatiser emails, rapports Excel et oral professionnel. "
+        "Le Bootcamp IA & Anglais démarre les samedis 12 & 19 Déc. (Étudiants 10 000 F / Pros 25 000 F). On vous réserve un créneau ?"
     ),
     "j7": (
         "Bonjour {prenom}, petit rappel : votre bon privilège de 15 000 FCFA expire dans 48h. "
@@ -1123,7 +1139,7 @@ def get_scorpion_dashboard(workspace_id: int = 1, public_base_url: str = "") -> 
             age_days = 0
         if "scorpion_j1" not in sent:
             stage = "j1"
-            stage_label = "J+1 · Chaleur & Samedi 8h30"
+            stage_label = "J+1 · Chaleur & Bootcamp 12/19 Déc."
         elif "scorpion_j3" not in sent:
             stage = "j3"
             stage_label = "J+3 · Preuve Sociale Atelier"
@@ -1200,8 +1216,8 @@ def send_scorpion_followup(
         if not email_addr or "@" not in email_addr or email_addr.endswith(".local"):
             return {"ok": False, "error": "Ce contact n'a pas d'email réel valide."}
         subj_map = {
-            "j1": "Votre Bon Privilège 15 000 FCFA + Atelier Samedi 8h30 — MSF GROUP",
-            "j3": "Retour atelier Anglais & IA : 4 places gratuites samedi — MSF GROUP",
+            "j1": "Votre Bon Privilège 15 000 FCFA + Bootcamp IA & Anglais (12 & 19 Déc.) — MSF GROUP",
+            "j3": "Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) : Boostez travail & études — MSF GROUP",
             "j7": "Dernier rappel (48h) : Votre Bon Privilège 15 000 FCFA — MSF GROUP",
         }
         er = campaigns.send_direct_email(

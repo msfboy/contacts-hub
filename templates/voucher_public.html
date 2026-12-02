@@ -54,7 +54,7 @@
     <div class="perks">
       <div>✅ <strong>Réduction immédiate</strong> sur votre inscription (Langues, IA ou Python)</div>
       <div>✅ <strong>1 Accès Bibliothèque + Session Découverte</strong> offerte au centre</div>
-      <div>✅ <strong>BONUS : Wi-Fi Haut Débit + Pass Crédit/Data (500 F)</strong> débloqué à votre visite physique (Masterclass Samedi 8h30–11h ou Bilan gratuit)</div>
+      <div>✅ <strong>BONUS : Wi-Fi Haut Débit + Pass Crédit/Data (500 F)</strong> débloqué à votre visite physique (Bootcamp IA &amp; Anglais des Samedis 12 &amp; 19 Déc. ou Bilan gratuit)</div>
     </div>
 
     {% if voucher %}
@@ -64,7 +64,7 @@
           Merci <strong>{{ voucher.holder_name }}</strong> ! Vous venez de recevoir votre confirmation WhatsApp.
           Présentez le code <strong>{{ voucher.code }}</strong> à l'accueil d'Avédji Limousine avant le <strong>{{ voucher.expires_at }}</strong> pour débloquer votre Wi-Fi &amp; Pass Data sur place.
         </p>
-        <a href="/rdv{% if voucher.rep_username %}?rep={{ voucher.rep_username }}{% endif %}" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#eab308;color:#0f172a;font-weight:800;text-decoration:none;font-size:13px;">📅 Bloquer mon créneau Samedi 8h30</a>
+        <a href="/rdv{% if voucher.rep_username %}?rep={{ voucher.rep_username }}{% endif %}" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#eab308;color:#0f172a;font-weight:800;text-decoration:none;font-size:13px;">📅 Bloquer mon créneau au centre</a>
       </div>
     {% else %}
       {% if error %}<div style="color:#f87171;margin-bottom:10px;font-size:13px;">{{ error }}</div>{% endif %}

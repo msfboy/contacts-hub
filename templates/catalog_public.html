@@ -114,7 +114,7 @@
         <div class="price-row">
           <div class="price">{{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }}</div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            {% if it.item_format == 'service' and it.delivery_url and it.delivery_url.startswith('/f/') %}
+            {% if it.item_format == 'service' and it.delivery_url and (it.delivery_url.startswith('/f/') or it.delivery_url.startswith('/event/')) %}
               <a href="{{ it.delivery_url }}{% if rep_code %}?rep={{ rep_code }}{% endif %}" class="btn btn-gold" style="text-decoration:none;">📝 S'inscrire</a>
             {% endif %}
             <button type="button" class="btn add-cart-btn" style="background:#1e293b;color:#f8fafc;"

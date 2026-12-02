@@ -583,7 +583,11 @@
                 </select>
                 <button class="btn btn-secondary btn-sm" id="waAttachBtn" title="Envoyer une image ou un PDF sur WhatsApp">📎</button>
                 <input type="file" id="waAttachFile" class="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.csv,.txt" />
-                <button class="btn btn-secondary btn-sm" id="waSendFlyerBtn" title="Envoyer le flyer Formation Anglais Pratique (12 Déc. 2026) + message sur WhatsApp">🖼️ Flyer</button>
+                <select id="waQuickFlyerSelect" class="select input-sm" style="max-width:140px;" title="Pré-remplir et envoyer un flyer officiel sur WhatsApp">
+                  <option value="">🖼️ Flyer…</option>
+                  <option value="formation">🎓 Anglais Pratique (12 Déc.)</option>
+                  <option value="bootcamp">🚀 Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>
+                </select>
                 <button class="btn btn-secondary btn-sm" id="waAiSuggestBtn" title="Générer une réponse commerciale intelligente">🤖 IA</button>
                 <textarea id="waComposerInput" class="input" rows="2" placeholder="Écrivez votre message… (tapez / pour un modèle, Entrée pour envoyer)"></textarea>
                 <button class="btn btn-primary" id="waSendMsgBtn">Envoyer ➤</button>
@@ -1308,22 +1312,22 @@
           <div class="card card-accent-gold" style="padding:18px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
               <div>
-                <h3 style="margin:0;">🎟️ Événement VIP &amp; Billetterie QR Code (Lomé — 10 000 FCFA)</h3>
-                <div class="subtitle" style="margin-top:2px;">Gérez votre événement de lancement, les tailles de T-shirts, les validations de paiement et l'envoi automatique des clés 7 jours gratuits.</div>
+                <h3 style="margin:0;">🚀 Bootcamp IA &amp; Anglais (Samedis 12 &amp; 19 Déc. — Étudiants 10 000 F / Pros 25 000 F)</h3>
+                <div class="subtitle" style="margin-top:2px;">Gérez votre Bootcamp (6h pratiques), les tarifs Étudiant / Pro, les validations de paiement et les pass QR Code.</div>
               </div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <a class="btn btn-primary btn-sm" id="evtPublicLinkBtn" href="/event/lome-digital-ai-summit" target="_blank" rel="noopener noreferrer">🌐 Page Billetterie VIP</a>
-                <a class="btn btn-secondary btn-sm" id="evtCheckinLinkBtn" href="/event/lome-digital-ai-summit/checkin" target="_blank" rel="noopener noreferrer">📱 Scanner Check-In Jour J</a>
-                <a class="btn btn-secondary btn-sm" id="exportVipEventXlsxBtn" href="#">📊 Émargement &amp; T-Shirts (Excel)</a>
+                <a class="btn btn-primary btn-sm" id="evtPublicLinkBtn" href="/event/bootcamp-ia-anglais" target="_blank" rel="noopener noreferrer">🌐 Page Bootcamp</a>
+                <a class="btn btn-secondary btn-sm" id="evtCheckinLinkBtn" href="/event/bootcamp-ia-anglais/checkin" target="_blank" rel="noopener noreferrer">📱 Scanner Check-In Jour J</a>
+                <a class="btn btn-secondary btn-sm" id="exportVipEventXlsxBtn" href="#">📊 Émargement &amp; Tarifs (Excel)</a>
                 <button class="btn btn-ghost btn-sm" id="refreshVipEventBtn">↻</button>
               </div>
             </div>
             <div class="form-grid" style="margin-bottom:10px;">
               <label class="field"><span>Titre de l'événement</span><input type="text" id="evtTitleInput" class="input" /></label>
-              <label class="field"><span>Date</span><input type="date" id="evtDateInput" class="input" /></label>
-              <label class="field"><span>Heure</span><input type="text" id="evtTimeInput" class="input" placeholder="08h30 – 11h30" /></label>
+              <label class="field"><span>Date début</span><input type="date" id="evtDateInput" class="input" /></label>
+              <label class="field"><span>Dates &amp; Horaires</span><input type="text" id="evtTimeInput" class="input" placeholder="Samedis 12 &amp; 19 Décembre • 6h pratiques" /></label>
               <label class="field"><span>Lieu</span><input type="text" id="evtLocationInput" class="input" /></label>
-              <label class="field"><span>Prix ticket (FCFA)</span><input type="number" id="evtPriceInput" class="input" value="10000" /></label>
+              <label class="field"><span>Tarif Étudiant (FCFA)</span><input type="number" id="evtPriceInput" class="input" value="10000" /></label>
               <label class="field"><span>Capacité (places)</span><input type="number" id="evtCapInput" class="input" value="100" /></label>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -1336,8 +1340,8 @@
             </div>
             <div class="table-wrap" style="max-height:320px;overflow:auto;">
               <table class="data-table">
-                <thead><tr><th>Billet</th><th>Invité VIP</th><th>T-Shirt</th><th>Paiement</th><th>Check-In</th><th>Action</th></tr></thead>
-                <tbody id="evtRegsTbody"><tr><td colspan="6" class="empty-cell">Chargement des réservations VIP…</td></tr></tbody>
+                <thead><tr><th>Pass</th><th>Participant</th><th>Tarif</th><th>Paiement</th><th>Check-In</th><th>Action</th></tr></thead>
+                <tbody id="evtRegsTbody"><tr><td colspan="6" class="empty-cell">Chargement des inscriptions Bootcamp…</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -1480,8 +1484,8 @@
                   <tr><td><strong>Mardi</strong></td><td>Visite physique 2 Écoles (Club IA/Anglais) + 1 PME/Microfinance (Mini-Audit Pôle 3 gratuit).</td></tr>
                   <tr><td><strong>Mercredi</strong></td><td>Prospection en binôme (devant banques &amp; carrefours 11h30–13h / 15h30–17h) + Suivi Zémidjans (ZED).</td></tr>
                   <tr><td><strong>Jeudi</strong></td><td>Accueil d'1 Association au centre (10 min pitch MSF) + Tournage 2 vidéos démo TikTok/FB/Reels.</td></tr>
-                  <tr><td><strong>Vendredi</strong></td><td>Confirmation par appel des inscrits Masterclass + Accueil actif devant le centre (Léo 2000 face Opéra).</td></tr>
-                  <tr><td><strong>Sam. &amp; Dim.</strong></td><td>Samedi 8h30–11h : <strong>Masterclass Conversion &amp; Closing</strong> · Dimanche 10h–12h : Sorties d'Églises ciblées.</td></tr>
+                  <tr><td><strong>Vendredi</strong></td><td>Confirmation par appel des inscrits Bootcamp IA &amp; Anglais + Accueil actif au centre (Carrefour Adroukpapé).</td></tr>
+                  <tr><td><strong>Sam. &amp; Dim.</strong></td><td>Samedis 12 &amp; 19 Déc. : <strong>Bootcamp IA &amp; Anglais (6h pratiques)</strong> · Dimanche 10h–12h : Sorties d'Églises ciblées.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1582,13 +1586,13 @@
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
               <div>
                 <h3 style="margin:0;">🤖 Pilote Automatique Scorpion &amp; Briefing Hebdomadaire (Lundi 8h)</h3>
-                <div class="subtitle" style="margin-top:2px;">Automatise les relances 1-3-7, le rappel du vendredi pour la Masterclass du samedi et votre synthèse hebdomadaire WhatsApp/Email.</div>
+                <div class="subtitle" style="margin-top:2px;">Automatise les relances 1-3-7, le rappel du vendredi pour le Bootcamp IA &amp; Anglais des samedis 12 &amp; 19 Déc. et votre synthèse hebdomadaire WhatsApp/Email.</div>
               </div>
               <button type="button" class="btn btn-primary btn-sm" id="sendWeeklyBriefNowBtn">🦁 Envoyer Briefing Hebdo maintenant</button>
             </div>
             <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
               <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apAuto137" /> Relance auto 1-3-7 quotidienne (WhatsApp interne)</label>
-              <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apSatRemind" /> Rappel auto Vendredi 16h (Masterclass Samedi 8h30)</label>
+              <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apSatRemind" /> Rappel auto Vendredi 16h (Bootcamp IA &amp; Anglais — Sam. 12 &amp; 19 Déc.)</label>
               <label style="display:flex;gap:6px;align-items:center;font-size:13px;"><input type="checkbox" id="apWeeklyBrief" /> Briefing auto Lundi 8h (Direction)</label>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
@@ -2933,7 +2937,7 @@ Virement</textarea></label>
           <label class="field full"><span>Modèle rapide MSF GROUP (optionnel)</span>
             <select id="deTemplateSelect" class="select">
               <option value="">— Rédaction libre —</option>
-              <option value="masterclass">🎟️ Invitation Masterclass Samedi (8h30)</option>
+              <option value="masterclass">🚀 Invitation Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>
               <option value="ebook">📱 Offre Librairie (E-Books &amp; Livres Physiques)</option>
               <option value="b2b_audit">⚙️ Proposition Mini-Audit Gratuit PME (Pôle 3)</option>
               <option value="followup_j7">⏳ Rappel Expiration Bon 15 000 FCFA (48h)</option>
@@ -3033,6 +3037,6 @@ Virement</textarea></label>
 
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="/static/app.js?v=20261201-flyer-dec2026"></script>
+  <script src="/static/app.js?v=20261202-bootcamp"></script>
 </body>
 </html>

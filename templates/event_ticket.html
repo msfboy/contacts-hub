@@ -73,36 +73,38 @@
   </style>
 </head>
 <body>
+  {% set t_price = registration.ticket_price or (event.pro_price if registration.ticket_tier == 'pro' else event.price) or 10000 %}
+  {% set tier_label = 'Pro' if registration.ticket_tier == 'pro' else 'Étudiant' %}
   <div class="toolbar no-print">
-    <a class="btn btn-ghost" href="/event/{{ event.slug }}">← Page Événement</a>
+    <a class="btn btn-ghost" href="/event/{{ event.slug }}">← Page Bootcamp</a>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       {% if online_pay_url and registration.payment_status != 'paid' %}
-        <a class="btn btn-green" href="{{ online_pay_url }}" target="_blank" rel="noopener noreferrer">💳 Payer 10 000 FCFA en ligne</a>
+        <a class="btn btn-green" href="{{ online_pay_url }}" target="_blank" rel="noopener noreferrer">💳 Payer {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }} en ligne</a>
       {% endif %}
-      <button class="btn btn-gold" onclick="window.print()">⬇️ Télécharger mon Billet PDF</button>
+      <button class="btn btn-gold" onclick="window.print()">⬇️ Télécharger mon Pass PDF</button>
     </div>
   </div>
 
   <div class="ticket">
     <div class="head">
       <div>
-        <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:1px;color:#9ca3af;">PASS VIP OFFICIEL · {{ workspace.name }}</div>
+        <div style="font-size:11.5px;text-transform:uppercase;letter-spacing:1px;color:#9ca3af;">PASS OFFICIEL · {{ workspace.name }}</div>
         <h1>{{ event.title }}</h1>
       </div>
       {% if registration.payment_status == 'paid' %}
         <span class="status-pill st-paid">✅ PAYÉ &amp; CONFIRMÉ</span>
       {% else %}
-        <span class="status-pill st-pending">⏳ RÉSERVÉ (Règlement 10 000 FCFA)</span>
+        <span class="status-pill st-pending">⏳ RÉSERVÉ (Tarif {{ tier_label }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }})</span>
       {% endif %}
     </div>
 
     <div class="body">
       <div>
-        <div class="kv"><span>Invité VIP</span><strong>{{ registration.full_name }}</strong></div>
-        {% if registration.company %}<div class="kv"><span>Organisation</span><strong>{{ registration.company }}</strong></div>{% endif %}
-        <div class="kv"><span>Date &amp; Lieu</span><strong>{{ event.event_date }} à {{ event.event_time }}</strong><br/>{{ event.location }}</div>
-        <div class="kv"><span>T-Shirt Offert Réservé</span><strong style="color:#f5d77a;">👕 Taille {{ registration.tshirt_size }}</strong></div>
-        <div class="kv"><span>Avantages Inclus</span>7 jours SaaS gratuit · T-Shirt VIP · Workshop 3 Experts</div>
+        <div class="kv"><span>Participant</span><strong>{{ registration.full_name }}</strong></div>
+        {% if registration.company %}<div class="kv"><span>Organisation / École</span><strong>{{ registration.company }}</strong></div>{% endif %}
+        <div class="kv"><span>Dates &amp; Lieu</span><strong>{{ event.event_time }}</strong><br/>{{ event.location }}</div>
+        <div class="kv"><span>Tarif Lancement</span><strong style="color:#f5d77a;">{{ '💼 Pro' if registration.ticket_tier == 'pro' else '🎓 Étudiant' }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }}</strong></div>
+        <div class="kv"><span>Livrables Inclus</span>Assistant IA configuré · CV anglais IA · Attestation MSF GROUP</div>
       </div>
       <div class="qr-box">
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={{ registration.ticket_code | urlencode }}" alt="QR Code {{ registration.ticket_code }}" />
@@ -124,11 +126,11 @@
     <div class="viral-box no-print">
       <strong style="color:#f5d77a;">🔥 Partagez « J'y serai ! » &amp; Invitez votre réseau</strong>
       <div style="font-size:13px;color:#cbd5e1;margin:4px 0 10px;">
-        Invitez vos collègues entrepreneurs, DG et amis via votre lien VIP personnel :
+        Invitez vos collègues, étudiants et amis à rejoindre le Bootcamp IA &amp; Anglais (Samedis 12 &amp; 19 Déc.) :
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a class="btn btn-green" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text={{ ('🔥 J\'ai réservé ma place VIP pour ' ~ event.title ~ ' à Lomé (Carrefour Adroukpapé) ! 10 000 FCFA = 7 jours d\'accès IA/CRM gratuit + T-Shirt offert + Workshop par 3 Experts. Réserve vite ici : ' ~ invite_url) | urlencode }}">📲 Poster / Inviter sur WhatsApp</a>
-        <button class="btn btn-ghost" onclick="navigator.clipboard.writeText('{{ invite_url }}');this.textContent='✅ Lien copié !';">📋 Copier mon lien VIP</button>
+        <a class="btn btn-green" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text={{ ('🚀 Je me suis inscrit(e) au ' ~ event.title ~ ' (Samedis 12 & 19 Déc. à Avédji Limousine, Lomé) ! Étudiants 10 000 F / Pros 25 000 F. Assistant IA + CV en anglais + Attestation MSF GROUP inclus. Réserve ta place ici : ' ~ invite_url) | urlencode }}">📲 Poster / Inviter sur WhatsApp</a>
+        <button class="btn btn-ghost" onclick="navigator.clipboard.writeText('{{ invite_url }}');this.textContent='✅ Lien copié !';">📋 Copier mon lien Bootcamp</button>
       </div>
     </div>
   </div>
