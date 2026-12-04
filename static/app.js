@@ -7069,13 +7069,11 @@ $("catPdfFileInput")?.addEventListener("change", async (e) => {
   const fd = new FormData();
   fd.append("file", file);
   try {
-    const res = await fetch(`/api/catalog/items/${_pendingPdfItemId}/upload-pdf`, {
+    const data = await api(`/api/catalog/items/${_pendingPdfItemId}/upload-pdf`, {
       method: "POST",
-      headers: { "X-CSRF-Token": state.csrfToken || "" },
       body: fd,
     });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || "Erreur téléversement PDF.");
+    if (!data.ok) throw new Error(data.error || "Erreur téléversement PDF.");
     toast(`Fichier E-Book attaché (${data.filename}) !`, "success");
     loadCatalogAdmin();
   } catch (err) {
@@ -7136,13 +7134,11 @@ $("editCatImageFileInput")?.addEventListener("change", async (e) => {
   const btn = $("editCatUploadImgBtn");
   if (btn) btn.disabled = true;
   try {
-    const res = await fetch(`/api/catalog/items/${itemId}/upload-image`, {
+    const data = await api(`/api/catalog/items/${itemId}/upload-image`, {
       method: "POST",
-      headers: { "X-CSRF-Token": state.csrfToken || "" },
       body: fd,
     });
-    const data = await res.json();
-    if (!res.ok || !data.ok) throw new Error(data.error || "Erreur d'upload image");
+    if (!data.ok) throw new Error(data.error || "Erreur d'upload image");
     if ($("editCatImageUrl")) $("editCatImageUrl").value = data.image_url || "";
     updateEditCatImgPreview(data.image_url || "");
     toast("Image importée et liée à l'article !", "success");
