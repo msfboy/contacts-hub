@@ -549,7 +549,7 @@ def dispatch_codir_minute(workspace_id: int, mid: int, channel: str = "both") ->
 
         if wa_alive and phone and ch in ("whatsapp", "both"):
             try:
-                res = wa_client.bridge_post("/send", {"to": phone, "message": msg})
+                res = wa_client.bridge_post("/send", {"phone": wa_client.format_plus_phone(phone), "text": msg}, timeout=12.0)
                 if res.get("ok"):
                     sent_wa += 1
                     wa_ok = True

@@ -160,11 +160,11 @@ def get_rep_portal_data(username: str, workspace_id: int = 1, public_base_url: s
 
     ws_id = int(workspace_id or 1)
     lb = executive_brief.compute_sales_leaderboard(ws_id, public_base_url)
-    rep = next((r for r in (lb.get("leaderboard") or []) if r["username"] == username), None)
+    rep = next((r for r in (lb.get("leaderboard") or []) if (r.get("username") or "").lower() == username.lower()), None)
     if not rep:
         return None
     comm = get_commission_summary(ws_id)
-    bal = next((b for b in comm["balances"] if b["payee_type"] == "rep" and b["payee_key"] == username), None)
+    bal = next((b for b in comm["balances"] if b["payee_type"] == "rep" and (b.get("payee_key") or "").lower() == username.lower()), None)
 
     with db.get_conn() as conn:
         leads = [
@@ -191,7 +191,7 @@ def get_rep_portal_data(username: str, workspace_id: int = 1, public_base_url: s
                 (ws_id, username),
             ).fetchall()
         ]
-        payouts = [p for p in comm["payouts"] if p["payee_type"] == "rep" and p["payee_key"] == username]
+        payouts = [p for p in comm["payouts"] if p["payee_type"] == "rep" and (p.get("payee_key") or "").lower() == username.lower()]
 
     return {
         "rep": rep,

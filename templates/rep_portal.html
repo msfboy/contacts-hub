@@ -3,70 +3,198 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mon Espace Commercial — {{ rep.display_name }}</title>
+  <title>Espace Commercial {{ rep.display_name }} — {{ workspace.name or 'MSF GROUP' }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Inter', -apple-system, sans-serif; background: #0b1220; color: #f8fafc; padding: 18px 14px 48px; }
-    .wrap { max-width: 900px; margin: 0 auto; }
-    .hero {
-      background: linear-gradient(135deg, #0f172a, #172554); border: 1px solid rgba(250,204,21,0.4);
-      border-radius: 18px; padding: 22px; margin-bottom: 16px;
+    body {
+      margin: 0;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 60%, #eef9fe 100%);
+      color: #02283d;
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 24px 16px 60px;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
     }
-    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
-    .kpi { background: #111827; border: 1px solid #1e293b; border-radius: 14px; padding: 14px; }
-    .kpi small { color: #94a3b8; font-size: 11.5px; display: block; }
-    .kpi strong { font-size: 20px; color: #fde047; }
-    .card { background: #111827; border: 1px solid #1e293b; border-radius: 16px; padding: 18px; margin-bottom: 16px; }
-    h2 { margin: 0 0 10px; font-size: 16px; }
-    .link-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #1e293b; font-size: 13px; flex-wrap: wrap; }
-    .btn { border: 0; border-radius: 8px; padding: 7px 12px; font-weight: 700; cursor: pointer; background: #eab308; color: #0f172a; font-size: 12px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px; border-bottom: 1px solid #1e293b; }
-    th { color: #94a3b8; font-size: 11.5px; }
-
-    /* Corporate Typography Duo: Plus Jakarta Sans + Inter */
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
+    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name {
+      font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: -0.02em;
+    }
     table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
+    .wrap { max-width: 1060px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      border-radius: 20px;
+      padding: 24px 26px;
+      color: #ffffff;
+      margin-bottom: 18px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 16px;
+      border-bottom: 4px solid #facc15;
+      box-shadow: 0 20px 50px rgba(2, 40, 61, 0.18);
+    }
+    .hero-brand { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .hero-logo {
+      height: 52px; width: auto; min-width: 52px; max-width: 190px;
+      background: #ffffff; border-radius: 12px; padding: 5px 12px;
+      object-fit: contain; display: block;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+    }
+    .hero-monogram {
+      width: 52px; height: 52px; border-radius: 12px;
+      background: linear-gradient(135deg, #facc15, #eab308);
+      color: #02283d; font-weight: 800; font-size: 16px;
+      display: grid; place-items: center; flex-shrink: 0;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.18);
+    }
+    .pill {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(250, 204, 21, 0.18); border: 1px solid rgba(250, 204, 21, 0.55);
+      color: #facc15; font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .hero h1 { margin: 2px 0 4px; font-size: clamp(21px, 3vw, 27px); color: #ffffff; }
+    .hero-meta { font-size: 13px; color: #e0f2fe; }
+    .code-badge {
+      background: #facc15; color: #02283d; font-weight: 800;
+      padding: 7px 14px; border-radius: 10px; font-size: 14.5px; display: inline-block;
+    }
+    .kpis {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr));
+      gap: 12px; margin-bottom: 18px;
+    }
+    .kpi {
+      background: #ffffff; border: 1px solid #cde9f6; border-radius: 14px;
+      padding: 14px 16px; box-shadow: 0 6px 20px rgba(2, 40, 61, 0.06);
+    }
+    .kpi small {
+      display: block; font-size: 11px; text-transform: uppercase;
+      color: #476273; font-weight: 700; margin-bottom: 4px;
+    }
+    .kpi .kpi-val { font-size: 21px; font-weight: 800; color: #02283d; }
+    .kpi .kpi-val.teal { color: #006e89; }
+    .kpi .kpi-val.green { color: #15803d; }
+    .card {
+      background: #ffffff; border: 1px solid #cde9f6; border-radius: 16px;
+      padding: 18px 20px; margin-bottom: 18px;
+      box-shadow: 0 8px 24px rgba(2, 40, 61, 0.06);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 16.5px; color: #02283d; }
+    .link-row {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+      padding: 10px 12px; border: 1px solid #cde9f6; border-radius: 10px;
+      background: #f8fcff; margin-bottom: 8px; flex-wrap: wrap;
+    }
+    .link-url { font-size: 12px; color: #0e89ab; word-break: break-all; margin-top: 2px; }
+    .link-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .btn {
+      border: 0; border-radius: 8px; padding: 8px 12px; font-weight: 700;
+      cursor: pointer; font-size: 12.5px; text-decoration: none;
+      display: inline-flex; align-items: center; gap: 5px;
+    }
+    .btn-gold { background: linear-gradient(135deg, #facc15, #eab308); color: #02283d; }
+    .btn-wa { background: #16a34a; color: #ffffff; }
+    .btn-teal { background: linear-gradient(135deg, #006e89, #0e89ab); color: #ffffff; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid #e2e8f0; }
+    th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; color: #476273; font-weight: 700; }
+    .badge {
+      display: inline-block; padding: 3px 9px; border-radius: 999px;
+      font-size: 11px; font-weight: 700; background: #e0f4fc; color: #006e89;
+    }
+    .badge-paid { background: #dcfce7; color: #15803d; }
+    .empty { color: #64748b; text-align: center; padding: 14px; }
+    .foot {
+      text-align: center; margin-top: 20px; font-size: 12.5px;
+      color: #476273; font-weight: 600;
+    }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hero">
-      <div style="font-size:12px;color:#fde047;font-weight:700;">👑 {{ workspace.name or 'MSF GROUP' }} · PORTAIL COLLABORATEUR PRIVÉ</div>
-      <h1 style="margin:6px 0 4px;font-size:24px;">Bonjour {{ rep.display_name }} !</h1>
-      <div style="color:#cbd5e1;font-size:13px;">Votre code tracking personnel : <code style="color:#fde047;">?rep={{ rep.username }}</code> · Taux commission : <strong>{{ commission_pct }}%</strong></div>
+      <div class="hero-brand">
+        {% if workspace and workspace.logo_url %}
+          {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else (base_url or '') ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
+          <img src="{{ logo_src }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="hero-logo" />
+        {% else %}
+          <div class="hero-monogram">MSF</div>
+        {% endif %}
+        <div>
+          <div class="pill">👑 {{ (workspace.name if workspace and workspace.name else 'MSF GROUP') }} · PORTAIL COLLABORATEUR OFFICIEL</div>
+          <h1>Bonjour {{ rep.display_name }} !</h1>
+          <div class="hero-meta">Rôle : <strong>{{ rep.role or 'commercial' }}</strong> · Taux commission : <strong>{{ commission_pct }}%</strong></div>
+        </div>
+      </div>
+      <div style="text-align:right;">
+        <div class="code-badge">?rep={{ rep.username }}</div>
+      </div>
     </div>
 
     <div class="kpis">
-      <div class="kpi"><small>Leads attribués</small><strong>{{ rep.leads_assigned }}</strong></div>
-      <div class="kpi"><small>Clients closés / Billets</small><strong>{{ rep.clients_closed }} · {{ rep.vip_tickets_paid }}/{{ rep.vip_tickets_total }}</strong></div>
-      <div class="kpi"><small>CA Encaissé</small><strong>{{ "{:,.0f}".format(rep.revenue_collected or 0).replace(",", " ") }} {{ currency }}</strong></div>
-      <div class="kpi"><small>Commission gagnée</small><strong>{{ "{:,.0f}".format(balance.earned or 0).replace(",", " ") }} {{ currency }}</strong></div>
-      <div class="kpi"><small>Déjà versé</small><strong>{{ "{:,.0f}".format(balance.paid or 0).replace(",", " ") }} {{ currency }}</strong></div>
-      <div class="kpi"><small>Reste à percevoir</small><strong style="color:#4ade80;">{{ "{:,.0f}".format(balance.due or 0).replace(",", " ") }} {{ currency }}</strong></div>
+      <div class="kpi"><small>Leads attribués</small><div class="kpi-val">{{ rep.leads_assigned or 0 }}</div></div>
+      <div class="kpi"><small>Clients / Billets VIP</small><div class="kpi-val">{{ rep.clients_closed or 0 }} · {{ rep.vip_tickets_paid or 0 }}/{{ rep.vip_tickets_total or 0 }}</div></div>
+      <div class="kpi"><small>CA Encaissé</small><div class="kpi-val teal">{{ "{:,.0f}".format(rep.revenue_collected or 0).replace(",", " ") }} {{ currency }}</div></div>
+      <div class="kpi"><small>Commission gagnée</small><div class="kpi-val">{{ "{:,.0f}".format(balance.earned or 0).replace(",", " ") }} {{ currency }}</div></div>
+      <div class="kpi"><small>Déjà versé</small><div class="kpi-val">{{ "{:,.0f}".format(balance.paid or 0).replace(",", " ") }} {{ currency }}</div></div>
+      <div class="kpi"><small>Reste à percevoir</small><div class="kpi-val green">{{ "{:,.0f}".format(balance.due or 0).replace(",", " ") }} {{ currency }}</div></div>
     </div>
 
     <div class="card">
       <h2>🔗 Vos Liens Personnels à Partager sur le Terrain (?rep={{ rep.username }})</h2>
-      {% for lbl, url in [
-        ('🛍️ Librairie & 3 Pôles MSF', rep.links.catalog),
-        ('🧠 Test Niveau Anglais & IA (5 min)', rep.links.quiz),
-        ('🎫 Bon Privilège 15 000 FCFA', rep.links.voucher),
-        ('🎟️ Événement VIP', rep.links.event),
-        ('🎓 Formulaire Formation', rep.links.form),
-        ('📅 Prise de RDV', rep.links.booking),
+      {% set links_list = [
+        ('🛍️ Librairie & 3 Pôles MSF', rep.links.catalog if rep.links else ''),
+        ('🧠 Test Niveau Anglais & IA (5 min)', rep.links.quiz if rep.links else ''),
+        ('🎫 Bon Privilège 15 000 FCFA', rep.links.voucher if rep.links else ''),
+        ('🎟️ Événement VIP', rep.links.event if rep.links else ''),
+        ('🎓 Formulaire Formation', rep.links.form if rep.links else ''),
+        ('📅 Prise de RDV', rep.links.booking if rep.links else ''),
       ] %}
+      {% for lbl, url in links_list %}
         {% if url %}
         <div class="link-row">
-          <div><strong>{{ lbl }}</strong><div style="font-size:11.5px;color:#94a3b8;word-break:break-all;">{{ url }}</div></div>
-          <button class="btn" onclick="navigator.clipboard?.writeText('{{ url }}');this.textContent='✅ Copié';">📋 Copier</button>
+          <div style="flex:1;min-width:220px;">
+            <strong>{{ lbl }}</strong>
+            <div class="link-url">{{ url }}</div>
+          </div>
+          <div class="link-actions">
+            <button type="button" class="btn btn-gold copy-link-btn" data-url="{{ url }}">📋 Copier</button>
+            <a href="https://wa.me/?text={{ (lbl ~ ' : ' ~ url)|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-wa">💬 WhatsApp</a>
+          </div>
         </div>
         {% endif %}
       {% endfor %}
+    </div>
+
+    <div class="card">
+      <h2>🛍️ Vos Commandes Catalogue ({{ orders|length }})</h2>
+      <div style="overflow:auto;">
+        <table>
+          <thead><tr><th>Réf.</th><th>Client</th><th>Programme / Livre</th><th>Montant</th><th>Paiement</th><th>Date</th></tr></thead>
+          <tbody>
+            {% for o in orders %}
+            <tr>
+              <td><strong>{{ o.order_ref }}</strong></td>
+              <td>{{ o.customer_name }}</td>
+              <td>{{ o.item_title }}</td>
+              <td><strong>{{ "{:,.0f}".format(o.total_amount or 0).replace(",", " ") }} {{ currency }}</strong></td>
+              <td><span class="badge {% if o.payment_status == 'paid' %}badge-paid{% endif %}">{{ 'Payé ✅' if o.payment_status == 'paid' else (o.payment_status or 'En attente') }}</span></td>
+              <td>{{ (o.created_at or '')[:10] }}</td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="empty">Partagez votre lien Librairie &amp; 3 Pôles pour suivre vos commandes attribuées.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
 
     <div class="card">
@@ -76,9 +204,14 @@
           <thead><tr><th>Nom</th><th>WhatsApp</th><th>Statut</th><th>Score</th></tr></thead>
           <tbody>
             {% for c in leads %}
-            <tr><td><strong>{{ c.full_name or c.email }}</strong></td><td>{{ c.phone or '—' }}</td><td>{{ c.status }}</td><td>{{ c.lead_score }}/100</td></tr>
+            <tr>
+              <td><strong>{{ c.full_name or c.email or 'Contact' }}</strong></td>
+              <td>{{ c.phone or '—' }}</td>
+              <td><span class="badge">{{ c.status or 'new' }}</span></td>
+              <td><strong>{{ c.lead_score or 0 }}/100</strong></td>
+            </tr>
             {% else %}
-            <tr><td colspan="4" style="color:#94a3b8;">Partagez vos liens pour enregistrer vos premiers prospects.</td></tr>
+            <tr><td colspan="4" class="empty">Partagez vos liens pour enregistrer vos premiers prospects.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -87,17 +220,41 @@
 
     <div class="card">
       <h2>💸 Historique de Vos Paiements de Commission</h2>
-      <table>
-        <thead><tr><th>Date</th><th>Mode</th><th>Réf.</th><th>Montant</th></tr></thead>
-        <tbody>
-          {% for p in payouts %}
-          <tr><td>{{ p.paid_at[:10] }}</td><td>{{ p.payment_method }}</td><td>{{ p.payment_ref }}</td><td><strong>{{ "{:,.0f}".format(p.amount).replace(",", " ") }} {{ currency }}</strong></td></tr>
-          {% else %}
-          <tr><td colspan="4" style="color:#94a3b8;">Aucun versement enregistré pour l'instant.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <div style="overflow:auto;">
+        <table>
+          <thead><tr><th>Date</th><th>Mode</th><th>Réf.</th><th>Montant</th></tr></thead>
+          <tbody>
+            {% for p in payouts %}
+            <tr>
+              <td>{{ (p.paid_at or '')[:10] }}</td>
+              <td>{{ p.payment_method or '—' }}</td>
+              <td>{{ p.payment_ref or '—' }}</td>
+              <td><strong style="color:#15803d;">{{ "{:,.0f}".format(p.amount or 0).replace(",", " ") }} {{ currency }}</strong></td>
+            </tr>
+            {% else %}
+            <tr><td colspan="4" class="empty">Aucun versement enregistré pour l'instant.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
     </div>
+
+    <div class="foot">{{ workspace.name if workspace and workspace.name else 'MSF GROUP' }} · Learn. Innovate. Transform.</div>
   </div>
+
+  <script>
+    document.querySelectorAll(".copy-link-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const u = btn.dataset.url || "";
+        if (!u) return;
+        try {
+          await navigator.clipboard.writeText(u);
+          const orig = btn.textContent;
+          btn.textContent = "✅ Copié";
+          setTimeout(() => { btn.textContent = orig; }, 1600);
+        } catch (_) {}
+      });
+    });
+  </script>
 </body>
 </html>

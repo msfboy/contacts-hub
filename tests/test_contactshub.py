@@ -2076,6 +2076,81 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(ov["flyer_path"], "/static/flyers/cba-ambassadors.jpg")
         self.assertIn("1 000", ov["recruitment_pitch"])
 
+    def test_31_go_live_branding_and_bugfixes(self):
+        from unittest.mock import patch
+        import growth_pack
+        import pilotage_hub
+
+        # 1. Workspace logo + branded login page
+        with db.get_conn() as conn:
+            conn.execute("UPDATE workspaces SET logo_url = '/uploads/logo_ws_1.png' WHERE id = 1")
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO users (username, password_hash, display_name, role, workspace_id, phone, email, created_at)
+                VALUES ('alice_msf', 'x$y', 'Alice MSF', 'commercial', 1, '+22890112233', 'alice@msf.test', '2026-12-04T10:00:00')
+                """
+            )
+
+        r_login = self.client.get("/login")
+        self.assertEqual(r_login.status_code, 200)
+        login_html = r_login.get_data(as_text=True)
+        self.assertIn("/uploads/logo_ws_1.png", login_html)
+        self.assertIn("#02283d", login_html)
+        self.assertIn("#006e89", login_html)
+        self.assertIn("#facc15", login_html)
+        self.assertIn('name="csrf_token"', login_html)
+
+        # 2. Team member personal portal (/mon-equipe/<token>) branded MSF GROUP + case-insensitive lookup
+        tok = growth_pack.make_rep_portal_token("alice_msf", 1)
+        r_rep = self.client.get(f"/mon-equipe/{tok}")
+        self.assertEqual(r_rep.status_code, 200)
+        rep_html = r_rep.get_data(as_text=True)
+        self.assertIn("/uploads/logo_ws_1.png", rep_html)
+        self.assertIn("#02283d", rep_html)
+        self.assertIn("#006e89", rep_html)
+        self.assertIn("#facc15", rep_html)
+        self.assertIn("copy-link-btn", rep_html)
+        self.assertIn("wa.me", rep_html)
+        self.assertIn("Alice MSF", rep_html)
+
+        rep_upper = growth_pack.get_rep_portal_data("ALICE_MSF", 1, "https://example.com")
+        self.assertIsNotNone(rep_upper)
+        self.assertEqual(rep_upper["rep"]["username"], "alice_msf")
+
+        # 3. Pilotage CODIR dispatch uses correct /send payload keys ("phone" & "text")
+        with db.get_conn() as conn:
+            cur = conn.execute(
+                """
+                INSERT INTO codir_minutes (workspace_id, meeting_date, title, attendees, decisions, blockers, next_meeting_date, created_at)
+                VALUES (1, '2026-12-04', 'CODIR Lancement', 'DG, Commercial', 'Validation go-live', '', '2026-12-11', '2026-12-04T10:00:00')
+                """
+            )
+            mid = int(cur.lastrowid)
+
+        fake_codir = {
+            "seats": [
+                {
+                    "display_name": "Alice MSF",
+                    "job_title": "Responsable Commerciale",
+                    "assigned_actions": [{"pillar_code": "P1", "title": "Partager lien", "due_date": "2026-12-05", "progress": 50}],
+                    "crm_stats": {"phone": "90112233", "email": ""},
+                }
+            ]
+        }
+        with patch("codir_hub.get_codir_state", return_value=fake_codir), \
+             patch("wa_client.is_bridge_alive", return_value=True), \
+             patch("wa_client.bridge_post", return_value={"ok": True}) as mock_bp:
+            res_disp = pilotage_hub.dispatch_codir_minute(1, mid, channel="whatsapp")
+        self.assertTrue(res_disp["ok"])
+        self.assertEqual(res_disp["sent_wa"], 1)
+        mock_bp.assert_called_once()
+        sent_path, sent_payload = mock_bp.call_args[0][0], mock_bp.call_args[0][1]
+        self.assertEqual(sent_path, "/send")
+        self.assertIn("phone", sent_payload)
+        self.assertIn("text", sent_payload)
+        self.assertNotIn("to", sent_payload)
+        self.assertNotIn("message", sent_payload)
+
 
 if __name__ == "__main__":
     unittest.main()

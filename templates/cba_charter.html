@@ -56,7 +56,7 @@
         <tr><th>Établissement / Activité</th><td>{{ ambassador.school_or_job }}</td></tr>
         <tr><th>Quartier / Zone d'activité</th><td>{{ ambassador.zone }}</td></tr>
         <tr><th>Équipe / Responsable</th><td>{{ ambassador.team_leader_code or 'DIRECTION' }} (Coord. : {{ ambassador.coordinator_code or 'DIRECTION' }})</td></tr>
-        <tr><th>Date d'intégration</th><td>{{ ambassador.created_at[:10] }}</td></tr>
+        <tr><th>Date d'intégration</th><td>{{ (ambassador.created_at or '')[:10] }}</td></tr>
         <tr><th>Statut Formation / Compte</th><td>{{ ambassador.training_status }} ({{ ambassador.eval_total }}/100) · Compte : {{ ambassador.account_status }}</td></tr>
       </table>
 
@@ -73,7 +73,7 @@
         <div class="sign-box">
           <strong>Signature électronique de l'Ambassadeur :</strong><br/><br/>
           <em style="font-size:16px;">{{ ambassador.charter_signature or ambassador.full_name }}</em><br/>
-          <span style="font-size:11.5px;color:#64748b;">Signé numériquement le {{ ambassador.charter_signed_at[:16] }}</span>
+          <span style="font-size:11.5px;color:#64748b;">Signé numériquement le {{ (ambassador.charter_signed_at or '')[:16] }}</span>
         </div>
         <div class="sign-box">
           <strong>Validation Direction Commerciale MSF GROUP :</strong><br/><br/>

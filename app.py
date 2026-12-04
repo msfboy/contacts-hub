@@ -448,9 +448,11 @@ def api_admin_license_activate():
 
 @app.route("/login", methods=["GET", "POST"])
 def login_page():
+    ws = db.get_workspace(1)
+    base = _public_base_url(1)
     if request.method == "POST":
         if not _check_rate_limit("login", max_hits=10, window_sec=300):
-            return render_template("login.html", error="Trop de tentatives de connexion. Réessayez dans 5 minutes."), 429
+            return render_template("login.html", workspace=ws, base_url=base, error="Trop de tentatives de connexion. Réessayez dans 5 minutes."), 429
         username = (request.form.get("username") or "").strip().lower()
         password = request.form.get("password") or ""
         with db.get_conn() as conn:
@@ -462,8 +464,8 @@ def login_page():
             session["role"] = u["role"]
             _log_audit("login", f"Connexion de {u['username']} ({u['role']})")
             return redirect("/")
-        return render_template("login.html", error="Identifiant ou mot de passe incorrect.")
-    return render_template("login.html", error=None)
+        return render_template("login.html", workspace=ws, base_url=base, error="Identifiant ou mot de passe incorrect.")
+    return render_template("login.html", workspace=ws, base_url=base, error=None)
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -4984,12 +4986,14 @@ def public_rep_portal(token: str):
         return "Lien Portail Collaborateur invalide.", 403
     ws_id = parsed["workspace_id"]
     ws = db.get_workspace(ws_id)
-    data = growth_pack.get_rep_portal_data(parsed["username"], ws_id, _public_base_url(ws_id))
+    base = _public_base_url(ws_id)
+    data = growth_pack.get_rep_portal_data(parsed["username"], ws_id, base)
     if not data:
         return "Collaborateur introuvable.", 404
     return render_template(
         "rep_portal.html",
         workspace=ws,
+        base_url=base,
         rep=data["rep"],
         currency=data["currency"],
         commission_pct=data["commission_pct"],

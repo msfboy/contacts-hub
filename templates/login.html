@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Connexion — ContactsHub</title>
+  <title>Connexion — {{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -12,71 +12,151 @@
     body {
       margin: 0;
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-      background: linear-gradient(135deg, #0f172a, #1e293b);
+      background:
+        radial-gradient(circle at 18% 20%, rgba(56, 189, 248, 0.22) 0%, transparent 45%),
+        radial-gradient(circle at 85% 82%, rgba(250, 204, 21, 0.14) 0%, transparent 40%),
+        linear-gradient(135deg, #02283d 0%, #006e89 55%, #0e89ab 100%);
       min-height: 100vh;
       display: grid;
       place-items: center;
-      padding: 16px;
+      padding: 20px 16px;
+      color: #02283d;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+      text-rendering: optimizeLegibility;
+    }
+    h1, h2, h3, .brand-name {
+      font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      letter-spacing: -0.02em;
     }
     .card {
-      background: #fff;
-      border-radius: 16px;
-      padding: 32px;
+      background: #ffffff;
+      border-radius: 20px;
+      border-top: 4px solid #facc15;
+      padding: 32px 30px 26px;
       width: 100%;
-      max-width: 400px;
-      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.35);
+      max-width: 420px;
+      box-shadow: 0 28px 70px rgba(2, 40, 61, 0.45);
     }
-    .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 22px; }
-    .icon {
-      width: 42px; height: 42px; border-radius: 10px;
-      background: linear-gradient(135deg, #6366f1, #4f46e5);
-      color: #fff; font-weight: 700; font-size: 22px;
-      display: grid; place-items: center;
+    .logo-header {
+      text-align: center;
+      margin-bottom: 22px;
     }
-    h1 { margin: 0; font-size: 20px; color: #0f172a; }
-    p { margin: 2px 0 0; font-size: 13px; color: #64748b; }
-    label { display: block; font-size: 12.5px; font-weight: 600; color: #475569; margin: 12px 0 5px; }
+    .login-logo {
+      max-height: 76px;
+      width: auto;
+      max-width: 230px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto 12px;
+    }
+    .logo-fallback {
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 12px;
+      border-radius: 16px;
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      border: 2px solid #facc15;
+      color: #facc15;
+      font-weight: 800;
+      font-size: 20px;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 10px 24px rgba(2, 40, 61, 0.22);
+    }
+    .msf-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: #e0f4fc;
+      color: #006e89;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      margin-bottom: 6px;
+    }
+    h1 { margin: 0; font-size: 20px; color: #02283d; }
+    .sub { margin: 4px 0 0; font-size: 12.5px; color: #476273; font-weight: 500; }
+    label { display: block; font-size: 12.5px; font-weight: 600; color: #02283d; margin: 13px 0 5px; }
+    .pwd-wrap { position: relative; }
     input {
-      width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1;
-      border-radius: 8px; font-size: 14px; outline: none;
+      width: 100%; padding: 11px 13px; border: 1px solid #b8dfee;
+      background: #f8fcff; border-radius: 10px; font-size: 14px;
+      color: #02283d; outline: none; font-family: inherit;
     }
-    input:focus { border-color: #4f46e5; box-shadow: 0 0 0 3px #eef2ff; }
-    button {
-      width: 100%; margin-top: 20px; padding: 11px; border: 0; border-radius: 9px;
-      background: #4f46e5; color: #fff; font-size: 14.5px; font-weight: 600; cursor: pointer;
+    input:focus {
+      border-color: #0e89ab;
+      background: #ffffff;
+      box-shadow: 0 0 0 3px rgba(14, 137, 171, 0.16);
     }
-    button:hover { background: #4338ca; }
+    .pwd-toggle {
+      position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+      background: transparent; border: 0; width: auto; margin: 0; padding: 4px 7px;
+      color: #476273; font-size: 14px; cursor: pointer;
+    }
+    .btn-submit {
+      width: 100%; margin-top: 22px; padding: 12px; border: 0; border-radius: 10px;
+      background: linear-gradient(135deg, #006e89 0%, #0e89ab 100%);
+      color: #ffffff; font-size: 14.5px; font-weight: 700; cursor: pointer;
+      box-shadow: 0 10px 24px rgba(0, 110, 137, 0.28);
+      transition: background .15s, transform .1s;
+    }
+    .btn-submit:hover { background: linear-gradient(135deg, #02283d 0%, #006e89 100%); }
     .err {
       background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca;
-      padding: 10px 12px; border-radius: 8px; font-size: 13px; margin-bottom: 12px;
+      padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 12px;
     }
-
-    /* Corporate Typography Duo: Plus Jakarta Sans + Inter */
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
-    table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
+    .login-foot {
+      margin-top: 18px;
+      text-align: center;
+      font-size: 11.5px;
+      color: #64748b;
+      border-top: 1px solid #e2e8f0;
+      padding-top: 12px;
+    }
   </style>
 </head>
 <body>
   <div class="card">
-    <div class="brand">
-      <div class="icon">@</div>
-      <div>
-        <h1>ContactsHub</h1>
-        <p>Connexion à votre espace sécurisé</p>
-      </div>
+    <div class="logo-header">
+      {% if workspace and workspace.logo_url %}
+        {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else (base_url or '') ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
+        <img src="{{ logo_src }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="login-logo" onerror="this.style.display='none';document.getElementById('loginLogoFallback').style.display='grid';" />
+        <div id="loginLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="loginLogoFallback" class="logo-fallback">MSF</div>
+      {% endif %}
+      <div class="msf-pill">MSF GROUP · Learn. Innovate. Transform.</div>
+      <h1>{{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}</h1>
+      <p class="sub">Connexion à votre espace de pilotage sécurisé</p>
     </div>
+
     {% if error %}
       <div class="err">{{ error }}</div>
     {% endif %}
+
     <form method="POST" action="/login">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      <label>Identifiant</label>
-      <input type="text" name="username" required autofocus placeholder="admin" />
-      <label>Mot de passe</label>
-      <input type="password" name="password" required placeholder="••••••••" />
-      <button type="submit">Se connecter</button>
+      <label for="loginUsername">Identifiant</label>
+      <input id="loginUsername" type="text" name="username" required autofocus placeholder="admin" />
+      <label for="loginPwd">Mot de passe</label>
+      <div class="pwd-wrap">
+        <input id="loginPwd" type="password" name="password" required placeholder="••••••••" style="padding-right:38px;" />
+        <button type="button" class="pwd-toggle" id="togglePwdBtn" title="Afficher / masquer">👁️</button>
+      </div>
+      <button type="submit" class="btn-submit">Se connecter</button>
     </form>
+
+    <div class="login-foot">
+      Accès réservé à l'équipe {{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}
+    </div>
   </div>
+  <script>
+    document.getElementById("togglePwdBtn")?.addEventListener("click", () => {
+      const inp = document.getElementById("loginPwd");
+      if (!inp) return;
+      inp.type = inp.type === "password" ? "text" : "password";
+    });
+  </script>
 </body>
 </html>
