@@ -6,6 +6,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>{{ 'Facture Proforma' if quote.doc_type == 'proforma' else 'Devis' }} {{ quote.quote_num }} — {{ workspace.name
     }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     * {
       box-sizing: border-box;
@@ -304,6 +307,11 @@
         max-width: 100%;
       }
     }
+
+    /* Corporate Typography Duo: Plus Jakarta Sans + Inter */
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
+    table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
   </style>
 </head>
 

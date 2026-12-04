@@ -6,7 +6,7 @@
   <title>{{ workspace.name or 'ContactsHub' }} — CRM, WhatsApp, Inscriptions &amp; Paiements Tout-en-Un</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --primary: #006e89;
@@ -110,6 +110,11 @@
       .hero-stats { grid-template-columns: 1fr 1fr; }
       .nav-links a.hide-sm { display: none; }
     }
+
+    /* Corporate Typography Duo: Plus Jakarta Sans + Inter */
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
+    table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>

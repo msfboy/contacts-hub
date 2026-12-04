@@ -136,7 +136,7 @@
 
     ctx.textAlign = "center";
     ctx.fillStyle = isActive ? "#02283d" : "#ffffff";
-    ctx.font = "bold 26px Inter, Segoe UI, sans-serif";
+    ctx.font = "bold 26px 'Plus Jakarta Sans', Inter, Segoe UI, sans-serif";
     ctx.fillText(String(name || "").slice(0, 24), c.width / 2, 52);
 
     ctx.fillStyle = isActive ? "#0f172a" : "#bae6fd";
@@ -182,10 +182,10 @@
     // Header text
     ctx.textAlign = "left";
     ctx.fillStyle = "#facc15";
-    ctx.font = "bold 18px Inter, Segoe UI, sans-serif";
+    ctx.font = "bold 18px 'Plus Jakarta Sans', Inter, Segoe UI, sans-serif";
     ctx.fillText("COMITÉ DE DIRECTION (CODIR) · PLAN D'ACTION STRATÉGIQUE", 34, 34);
     ctx.fillStyle = "#ffffff";
-    ctx.font = "bold 28px Inter, Segoe UI, sans-serif";
+    ctx.font = "bold 28px 'Plus Jakarta Sans', Inter, Segoe UI, sans-serif";
     ctx.fillText((strat.title || "Plan Stratégique MSF GROUP").slice(0, 56), 34, 68);
 
     // Mode pill on right
@@ -254,7 +254,7 @@
         ctx.font = "bold 16px Inter, sans-serif";
         ctx.fillText(c.lbl, cx + 22, cy + 36);
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 30px Inter, sans-serif";
+        ctx.font = "bold 30px 'Plus Jakarta Sans', Inter, sans-serif";
         ctx.fillText(c.val, cx + 22, cy + 84);
         ctx.fillStyle = "#cbd5e1";
         ctx.font = "500 15px Inter, sans-serif";
@@ -318,7 +318,7 @@
         const curTxt = Math.round(k.current_value || 0).toLocaleString("fr-FR");
         const tgtTxt = Math.round(k.target_value || 0).toLocaleString("fr-FR");
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 24px Inter, sans-serif";
+        ctx.font = "bold 24px 'Plus Jakarta Sans', Inter, sans-serif";
         ctx.fillText(`${curTxt} / ${tgtTxt} ${k.unit || ""}`, bx + 18, by + 72);
 
         const ragCol = k.rag === "green" ? "#22c55e" : k.rag === "amber" ? "#facc15" : "#ef4444";
