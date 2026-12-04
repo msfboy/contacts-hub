@@ -122,11 +122,13 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
         "slug": "pole1-msf-kid-programm",
         "category": "pole_1",
         "pole_label": "Pôle 1 · Langues & Communication Internationale",
-        "title": "MSF KID PROGRAMM (Anglais pour enfants)",
-        "subtitle": "Pédagogie ludique, jeux oraux et encadrement scolaire",
-        "description": "Développez l'aisance orale de vos enfants dès le primaire et le collège.",
+        "title": "MSF Kid Program — Vacances Utiles (20 Juil. – 05 Sept.)",
+        "subtitle": "25 Places Limitées · 1 Enfant : 25 000 F · 2 Enfants : 40 000 F · 3 Enfants+ : 55 000 F",
+        "description": "Anglais Parlé Ludique, Initiation Informatique, Éveil IA & Robotique. Méthode 100 % pratique, accès bibliothèque inclus. Clôture avant le 15 Juillet. Lieu : Avédji Limousine, Carrefour Adroukpapé.",
         "item_format": "service",
         "price": 25000,
+        "image_url": "/static/flyers/msf-kid-program.jpg",
+        "featured": 1,
     },
     {
         "slug": "pole1-programm-aspire",
@@ -358,6 +360,7 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
         "pole1-formation-anglais-pratique-dec2026",
         "pole2-bootcamp-ia-anglais-dec2026",
         "livre-zero-blocage-anglais-couramment",
+        "pole1-msf-kid-programm",
     }
     items_to_ensure = DEFAULT_CATALOG_ITEMS if not (existing and int(existing) > 0) else [
         it for it in DEFAULT_CATALOG_ITEMS if it["slug"] in promo_slugs
@@ -390,6 +393,15 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
                     now,
                 ),
             )
+            if item["slug"] == "pole1-msf-kid-programm" and item.get("image_url"):
+                conn.execute(
+                    """
+                    UPDATE catalog_items
+                    SET title = ?, subtitle = ?, description = ?, image_url = ?, featured = 1
+                    WHERE slug = ? AND COALESCE(image_url, '') = ''
+                    """,
+                    (item["title"], item["subtitle"], item["description"], item["image_url"], slug),
+                )
     _CATALOG_SEEDED_WS.add(cache_key)
 
 

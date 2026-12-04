@@ -3513,6 +3513,17 @@ const WA_FLYER_CATALOG = {
       "💰 Étudiants : 10 000 FCFA · Pros : 25 000 FCFA\n" +
       "🎟️ Inscription : https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais",
   },
+  kid: {
+    label: "MSF Kid Program (20 Juil. – 05 Sept.)",
+    url: "/static/flyers/msf-kid-program.jpg",
+    filename: "msf-kid-program.jpg",
+    tplPattern: /msf\s*kid\s*program/i,
+    fallbackCaption:
+      "👧 MSF Kid Program — Vacances Utiles (20 Juillet – 05 Septembre) · 25 Places Limitées !\n" +
+      "📚 Au programme : Anglais Parlé Ludique, Initiation Informatique, Éveil IA & Robotique.\n" +
+      "💰 Tarifs : 1 Enfant 25 000 F · 2 Enfants 40 000 F · 3 Enfants+ 55 000 F\n" +
+      "📍 Avédji Limousine · Carrefour Adroukpapé (+228 78 26 10 96)",
+  },
 };
 
 $("waQuickFlyerSelect")?.addEventListener("change", async (e) => {

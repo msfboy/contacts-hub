@@ -1879,6 +1879,11 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("ZÉRO BLOCAGE", html_pub)
         self.assertIn("/static/books/zero-blocage-3d.png", html_pub)
         self.assertIn('id="book3dModal"', html_pub)
+        self.assertIn("/static/flyers/msf-kid-program.jpg", html_pub)
+
+        r_kid = self.client.get("/static/flyers/msf-kid-program.jpg")
+        self.assertEqual(r_kid.status_code, 200)
+        r_kid.close()
 
 
 if __name__ == "__main__":
