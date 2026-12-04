@@ -57,6 +57,19 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
     },
     # --- LIVRES PHYSIQUES (PAPIER) ---
     {
+        "slug": "livre-zero-blocage-anglais-couramment",
+        "category": "book_physical",
+        "pole_label": "📖 Livres Physiques (Édition Imprimée)",
+        "title": "ZÉRO BLOCAGE : La Méthode Ultime pour Parler Anglais Couramment",
+        "subtitle": "36 Leçons Essentielles — Par MAWOUGNA Yao Ossentini · Édition MSF (ISBN 978-2-81234-567-8)",
+        "description": "Système de déblocage rapide en 36 leçons progressives : penser directement en anglais sans traduire, maîtriser les 16 combinaisons clés de grammaire orale, corriger sa prononciation par shadowing + plan d'action 36 jours et journal de bord inclus.",
+        "item_format": "physical_book",
+        "price": 5000,
+        "image_url": "/static/books/zero-blocage-3d.png",
+        "stock": 100,
+        "featured": 1,
+    },
+    {
         "slug": "livre-manuel-anglais-pratique-tome1",
         "category": "book_physical",
         "pole_label": "📖 Livres Physiques (Édition Imprimée)",
@@ -344,6 +357,7 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
     promo_slugs = {
         "pole1-formation-anglais-pratique-dec2026",
         "pole2-bootcamp-ia-anglais-dec2026",
+        "livre-zero-blocage-anglais-couramment",
     }
     items_to_ensure = DEFAULT_CATALOG_ITEMS if not (existing and int(existing) > 0) else [
         it for it in DEFAULT_CATALOG_ITEMS if it["slug"] in promo_slugs

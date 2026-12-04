@@ -79,6 +79,46 @@
     body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
     h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
     table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
+
+    /* Interactive 3D Book Inspector */
+    .book3d-stage {
+      perspective: 1100px;
+      height: 360px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 45%, #ffffff 0%, #e0f2fe 100%);
+      border-radius: 14px;
+      border: 1px solid #cde9f6;
+      overflow: hidden;
+      cursor: grab;
+      touch-action: none;
+      user-select: none;
+      margin: 10px 0;
+    }
+    .book3d-stage:active { cursor: grabbing; }
+    .book3d-cube {
+      position: relative;
+      width: 210px;
+      height: 300px;
+      transform-style: preserve-3d;
+      transition: transform 0.28s ease-out;
+    }
+    .book3d-cube.dragging { transition: none; }
+    .book3d-face {
+      position: absolute;
+      backface-visibility: hidden;
+      border-radius: 2px;
+      box-shadow: inset 0 0 0 1px rgba(2, 40, 61, 0.14);
+      overflow: hidden;
+    }
+    .book3d-front { width: 210px; height: 300px; transform: translateZ(14px); background: #dbe3e8; }
+    .book3d-back { width: 210px; height: 300px; transform: rotateY(180deg) translateZ(14px); background: #fff; }
+    .book3d-spine { width: 28px; height: 300px; left: 91px; transform: rotateY(-90deg) translateZ(105px); background: #f8fafc; }
+    .book3d-pages { width: 28px; height: 296px; top: 2px; left: 91px; transform: rotateY(90deg) translateZ(103px); background: repeating-linear-gradient(90deg, #faf9f4 0px, #faf9f4 2px, #e7e5dc 3px); }
+    .book3d-top { width: 206px; height: 26px; top: 137px; left: 2px; transform: rotateX(90deg) translateZ(149px); background: #f3f1e8; }
+    .book3d-bottom { width: 206px; height: 26px; top: 137px; left: 2px; transform: rotateX(-90deg) translateZ(149px); background: #e8e5da; }
+    .book3d-face img { width: 100%; height: 100%; object-fit: fill; display: block; pointer-events: none; }
   </style>
 </head>
 <body>
@@ -109,9 +149,24 @@
       <article class="card cat-card" data-cat="{{ it.category }}">
         <div>
           {% if it.image_url %}
-            <a href="{{ it.image_url }}" target="_blank" rel="noopener noreferrer" style="display:block;margin-bottom:10px;">
-              <img src="{{ it.image_url }}" alt="{{ it.title }}" style="width:100%;max-height:220px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #cde9f6;" />
-            </a>
+            {% if it.image_url.endswith('-3d.png') %}
+              <div style="margin-bottom:10px;text-align:center;">
+                <img src="{{ it.image_url }}" alt="{{ it.title }}" class="open-book3d-btn"
+                     data-prefix="{{ it.image_url[:-7] }}" data-id="{{ it.id }}" data-title="{{ it.title }}"
+                     data-format="{{ it.item_format }}" data-price="{{ it.price|int }}" data-currency="{{ it.currency }}"
+                     style="width:100%;height:230px;object-fit:contain;background:linear-gradient(145deg,#f0f9ff,#dff3fd);border-radius:10px;border:1px solid #cde9f6;cursor:pointer;display:block;" />
+                <button type="button" class="open-book3d-btn"
+                        data-prefix="{{ it.image_url[:-7] }}" data-id="{{ it.id }}" data-title="{{ it.title }}"
+                        data-format="{{ it.item_format }}" data-price="{{ it.price|int }}" data-currency="{{ it.currency }}"
+                        style="margin-top:6px;width:100%;padding:6px 10px;border-radius:8px;border:1px solid #0e89ab;background:#f0f9ff;color:#02283d;font-size:12px;font-weight:700;cursor:pointer;">
+                  🔄 Voir le livre en 3D (Recto · Tranche · Verso)
+                </button>
+              </div>
+            {% else %}
+              <a href="{{ it.image_url }}" target="_blank" rel="noopener noreferrer" style="display:block;margin-bottom:10px;">
+                <img src="{{ it.image_url }}" alt="{{ it.title }}" style="width:100%;max-height:220px;object-fit:cover;object-position:top;border-radius:10px;border:1px solid #cde9f6;" />
+              </a>
+            {% endif %}
           {% endif %}
           {% if it.item_format == 'ebook' %}
             <span class="fmt fmt-ebook">📱 E-Book PDF (Électronique)</span>
@@ -192,6 +247,35 @@
         <button type="submit" class="btn btn-gold" style="width:100%;margin-top:16px;" id="oSubmitBtn">✅ Valider ma commande</button>
         <div id="oRes"></div>
       </form>
+    </div>
+  </div>
+
+  <!-- Interactive 3D Book Viewer Modal -->
+  <div class="modal-bg" id="book3dModal">
+    <div class="modal" style="max-width:540px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+        <h3 style="margin:0;font-size:16.5px;" id="b3dTitle">Aperçu 3D du Livre</h3>
+        <button type="button" id="b3dClose" style="background:none;border:0;color:#64748b;font-size:18px;cursor:pointer;">✕</button>
+      </div>
+      <div style="font-size:12px;color:#476273;margin-top:2px;">Faites glisser le livre pour tourner à 360° ou utilisez les vues rapides :</div>
+      <div class="book3d-stage" id="b3dStage">
+        <div class="book3d-cube" id="b3dCube" style="transform: rotateX(-8deg) rotateY(-28deg);">
+          <div class="book3d-face book3d-front"><img id="b3dImgFront" alt="Couverture" /></div>
+          <div class="book3d-face book3d-back"><img id="b3dImgBack" alt="4e de couverture" /></div>
+          <div class="book3d-face book3d-spine"><img id="b3dImgSpine" alt="Tranche" /></div>
+          <div class="book3d-face book3d-pages"></div>
+          <div class="book3d-face book3d-top"></div>
+          <div class="book3d-face book3d-bottom"></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-bottom:12px;">
+        <button type="button" class="f-btn b3d-preset" data-rx="-8" data-ry="-28">📐 Vue 3/4</button>
+        <button type="button" class="f-btn b3d-preset" data-rx="0" data-ry="0">📖 Recto</button>
+        <button type="button" class="f-btn b3d-preset" data-rx="0" data-ry="90">📚 Tranche</button>
+        <button type="button" class="f-btn b3d-preset" data-rx="0" data-ry="180">📄 Verso (4e)</button>
+        <button type="button" class="f-btn" id="b3dAutoBtn">🔄 Tourner</button>
+      </div>
+      <button type="button" class="btn btn-gold" id="b3dOrderBtn" style="width:100%;">🛒 Commander ce livre</button>
     </div>
   </div>
 
@@ -365,6 +449,74 @@
         btn.disabled = false;
       }
     });
+
+    // Interactive 3D Book Modal Logic
+    (function initBook3dViewer() {
+      const bModal = document.getElementById("book3dModal");
+      const cube = document.getElementById("b3dCube");
+      const stage = document.getElementById("b3dStage");
+      if (!bModal || !cube || !stage) return;
+
+      let rx = -8, ry = -28, dragging = false, lx = 0, ly = 0, autoTimer = null, curMeta = null;
+      const applyRot = () => { cube.style.transform = `rotateX(${rx}deg) rotateY(${ry}deg)`; };
+      const stopAuto = () => { if (autoTimer) { clearInterval(autoTimer); autoTimer = null; } };
+
+      document.querySelectorAll(".open-book3d-btn").forEach((el) => {
+        el.addEventListener("click", () => {
+          stopAuto();
+          const pref = el.dataset.prefix || "";
+          curMeta = { id: el.dataset.id, title: el.dataset.title, format: el.dataset.format, price: el.dataset.price, currency: el.dataset.currency };
+          document.getElementById("b3dTitle").textContent = curMeta.title || "Aperçu 3D";
+          document.getElementById("b3dImgFront").src = `${pref}-front.jpg`;
+          document.getElementById("b3dImgSpine").src = `${pref}-spine.jpg`;
+          document.getElementById("b3dImgBack").src = `${pref}-back.jpg`;
+          rx = -8; ry = -28; applyRot();
+          bModal.classList.add("open");
+        });
+      });
+
+      document.getElementById("b3dClose")?.addEventListener("click", () => { stopAuto(); bModal.classList.remove("open"); });
+      bModal.addEventListener("click", (e) => { if (e.target === bModal) { stopAuto(); bModal.classList.remove("open"); } });
+
+      document.querySelectorAll(".b3d-preset").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          stopAuto();
+          rx = Number(btn.dataset.rx || 0);
+          ry = Number(btn.dataset.ry || 0);
+          applyRot();
+        });
+      });
+
+      document.getElementById("b3dAutoBtn")?.addEventListener("click", () => {
+        if (autoTimer) { stopAuto(); return; }
+        autoTimer = setInterval(() => { ry += 2; applyRot(); }, 28);
+      });
+
+      stage.addEventListener("pointerdown", (e) => {
+        stopAuto();
+        dragging = true; lx = e.clientX; ly = e.clientY;
+        cube.classList.add("dragging");
+      });
+      window.addEventListener("pointermove", (e) => {
+        if (!dragging) return;
+        ry += (e.clientX - lx) * 0.55;
+        rx = Math.max(-35, Math.min(35, rx - (e.clientY - ly) * 0.35));
+        lx = e.clientX; ly = e.clientY;
+        applyRot();
+      });
+      window.addEventListener("pointerup", () => {
+        dragging = false;
+        cube.classList.remove("dragging");
+      });
+
+      document.getElementById("b3dOrderBtn")?.addEventListener("click", () => {
+        stopAuto();
+        bModal.classList.remove("open");
+        if (!curMeta) return;
+        const targetBtn = document.querySelector(`.order-open-btn[data-id="${curMeta.id}"]`);
+        if (targetBtn) targetBtn.click();
+      });
+    })();
   </script>
 </body>
 </html>

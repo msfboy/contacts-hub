@@ -1853,6 +1853,33 @@ class ContactsHubTestSuite(unittest.TestCase):
             with db.get_conn() as conn:
                 conn.execute("UPDATE workspaces SET logo_url = ? WHERE id = 1", (old_logo,))
 
+    # --- 28. Livre Zéro Blocage 3D Cover & Library Integration ---
+    def test_28_book_3d_cover_in_library(self):
+        for fname in (
+            "zero-blocage-3d.png",
+            "zero-blocage-front.jpg",
+            "zero-blocage-spine.jpg",
+            "zero-blocage-back.jpg",
+        ):
+            r_img = self.client.get(f"/static/books/{fname}")
+            self.assertEqual(r_img.status_code, 200, f"Missing /static/books/{fname}")
+            r_img.close()
+
+        r_cat_api = self.client.get("/api/catalog/items")
+        self.assertEqual(r_cat_api.status_code, 200)
+        items = r_cat_api.get_json()["items"]
+        zb = next((it for it in items if it["slug"] == "livre-zero-blocage-anglais-couramment"), None)
+        self.assertIsNotNone(zb)
+        self.assertEqual(zb["price"], 5000.0)
+        self.assertEqual(zb["image_url"], "/static/books/zero-blocage-3d.png")
+
+        r_pub = self.client.get("/catalogue")
+        self.assertEqual(r_pub.status_code, 200)
+        html_pub = r_pub.get_data(as_text=True)
+        self.assertIn("ZÉRO BLOCAGE", html_pub)
+        self.assertIn("/static/books/zero-blocage-3d.png", html_pub)
+        self.assertIn('id="book3dModal"', html_pub)
+
 
 if __name__ == "__main__":
     unittest.main()
