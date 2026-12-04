@@ -4,6 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Rejoindre le Réseau CBA 500 — {{ workspace.name }}</title>
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Campus Business Ambassadors (CBA 500) — Job Étudiant · {{ workspace.name }}" />
+  <meta property="og:description" content="Formation commerciale offerte (2 jours) · Commissions 1 000 à 5 000 FCFA / vente · Candidature 100 % gratuite à Lomé. Recevez votre Code CBA instantanément !" />
+  <meta property="og:image" content="{{ base_url }}/static/flyers/cba-ambassadors.jpg" />
+  <meta property="og:url" content="{{ base_url }}/cba/rejoindre" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="{{ base_url }}/static/flyers/cba-ambassadors.jpg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -67,18 +74,23 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="hero">
-      <div class="brand-row">
-        {% if workspace.logo_url %}
-          {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else base_url ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
-          <img src="{{ logo_src }}" alt="" class="hero-logo" />
-        {% endif %}
-        <div>
-          <div class="pill">🌐 Programme Campus Business Ambassadors (CBA 500) · Lomé</div>
-          <h1>Devenez Ambassadeur Officiel MSF GROUP</h1>
+    <div class="hero" style="display:flex;justify-content:space-between;align-items:center;gap:18px;flex-wrap:wrap;">
+      <div style="flex:1;min-width:260px;">
+        <div class="brand-row">
+          {% if workspace.logo_url %}
+            {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else base_url ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
+            <img src="{{ logo_src }}" alt="" class="hero-logo" />
+          {% endif %}
+          <div>
+            <div class="pill">🌐 Programme Campus Business Ambassadors (CBA 500) · Lomé</div>
+            <h1>Devenez Ambassadeur Officiel MSF GROUP</h1>
+          </div>
         </div>
+        <p>Learn. Innovate. Transform. — Rejoignez le plus grand réseau commercial étudiant &amp; pro à Lomé. Inscription gratuite, code personnel instantané, formation offerte et commissions sur ventes validées.</p>
       </div>
-      <p>Learn. Innovate. Transform. — Rejoignez le plus grand réseau commercial étudiant &amp; pro à Lomé. Inscription gratuite, code personnel instantané, formation offerte et commissions sur ventes validées.</p>
+      <a href="{{ base_url }}/static/flyers/cba-ambassadors.jpg" target="_blank" rel="noopener" title="Voir l'affiche officielle CBA 500" style="display:block;flex-shrink:0;">
+        <img src="{{ base_url }}/static/flyers/cba-ambassadors.jpg" alt="Affiche officielle Programme CBA 500 MSF GROUP" style="width:136px;height:auto;border-radius:12px;border:2px solid rgba(250,204,21,0.75);box-shadow:0 12px 28px rgba(0,0,0,0.3);display:block;" />
+      </a>
     </div>
 
     <div class="perks">

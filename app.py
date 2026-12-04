@@ -2863,6 +2863,7 @@ def api_wa_broadcasts_create():
         filters=filters,
         delay_min=int(data.get("delay_min_sec") or 18),
         delay_max=int(data.get("delay_max_sec") or 40),
+        media_url=(data.get("media_url") or filters.get("media_url") or "").strip(),
     )
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400

@@ -398,7 +398,7 @@ def apply_ambassador(data: Dict[str, Any], workspace_id: int = 1, public_base_ur
     wa_sent = False
     if wa_client.is_bridge_alive():
         try:
-            r_wa = wa_client.bridge_post("/send", {"to": phone, "message": welcome_msg})
+            r_wa = wa_client.bridge_post("/send", {"phone": wa_client.format_plus_phone(phone), "text": welcome_msg})
             wa_sent = bool(r_wa.get("ok"))
         except Exception:
             pass
@@ -761,8 +761,8 @@ def validate_prospect_payment(workspace_id: int, pid: int, data: Dict[str, Any])
             wa_client.bridge_post(
                 "/send",
                 {
-                    "to": amb_row["phone"],
-                    "message": (
+                    "phone": wa_client.format_plus_phone(amb_row["phone"]),
+                    "text": (
                         f"🏆 Bravo {amb_row['full_name']} ({pr['ambassador_code']}) !\n"
                         f"L'inscription de votre prospect *{pr['full_name']}* ({pr['prospect_code']}) vient d'être confirmée ({int(sale_amt)} FCFA).\n"
                         f"💰 Commission validée : *{int(comm_amt)} FCFA* !"
@@ -901,13 +901,20 @@ def get_cba_admin_overview(workspace_id: int = 1, public_base_url: str = "") -> 
         m["pct"] = min(100.0, round((recruited_n / max(1, m["target"])) * 100.0, 1))
 
     join_url = f"{base}/cba/rejoindre"
+    flyer_path = "/static/flyers/cba-ambassadors.jpg"
+    flyer_url = f"{base}{flyer_path}"
     recruitment_pitch = (
-        f"🚀 *APPEL À CANDIDATURES — 500 CAMPUS BUSINESS AMBASSADORS (MSF GROUP)*\n"
-        f"Tu es étudiant(e), jeune diplômé(e) ou jeune pro à Lomé et tu veux développer tes compétences "
-        f"en communication, vente, marketing & IA tout en gagnant des commissions sur chaque vente validée ?\n"
-        f"✅ Participation 100 % gratuite · Formation commerciale de 2 jours offerte · Aucun achat obligatoire.\n"
-        f"📝 *Inscris-toi en 1 minute et reçois immédiatement ton Code CBA officiel :*\n{join_url}\n"
-        f"📞 Infos : {cfg.get('official_whatsapp')} · 📍 {cfg.get('official_address')}"
+        f"🚀 *JOB ÉTUDIANT — 500 CAMPUS BUSINESS AMBASSADORS (MSF GROUP)*\n"
+        f"Développez vos compétences business et générez des revenus avec *MSF GROUP* à Lomé !\n\n"
+        f"🎯 *Mission :* Faire connaître les formations MSF GROUP (Anglais, Informatique, IA & Automatisation), identifier les besoins et orienter les prospects vers le centre.\n"
+        f"👤 *Profil :* Étudiants, jeunes diplômés ou jeunes pros motivés et à l'aise à l'oral.\n\n"
+        f"🎁 *Vos Avantages :*\n"
+        f"• ✅ Formation commerciale offerte (2 jours)\n"
+        f"• 💰 Commissions : *1 000 à 5 000 FCFA / vente validée*\n"
+        f"• 🏆 Coaching, code ambassadeur unique (CBA), réseau & primes mensuelles\n"
+        f"• 🆓 Candidature *100 % gratuite*, sans frais d'entrée ni obligation d'achat (compatible études)\n\n"
+        f"📝 *Postulez en 1 minute et recevez immédiatement votre Code CBA :*\n{join_url}\n"
+        f"📞 *Infos / WhatsApp :* {cfg.get('official_whatsapp')} · 📍 *Lieu :* {cfg.get('official_address')}"
     )
 
     return {
@@ -926,6 +933,8 @@ def get_cba_admin_overview(workspace_id: int = 1, public_base_url: str = "") -> 
             "conflicts_count": sum(1 for p in prospects if int(p.get("conflict_flag") or 0) > 0),
         },
         "join_url": join_url,
+        "flyer_path": flyer_path,
+        "flyer_url": flyer_url,
         "prospect_url": f"{base}/cba/prospect",
         "recruitment_pitch": recruitment_pitch,
         "milestones": milestones,

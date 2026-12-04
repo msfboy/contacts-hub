@@ -2038,6 +2038,44 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("Prospects & Commissions", wb.sheetnames)
         r_xlsx.close()
 
+    def test_30_cba_whatsapp_kit_and_broadcast_media(self):
+        import wa_broadcast
+
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        flyer_file = os.path.join(root_dir, "static", "flyers", "cba-ambassadors.jpg")
+        self.assertTrue(os.path.isfile(flyer_file))
+        self.assertGreater(os.path.getsize(flyer_file), 1000)
+
+        with db.get_conn() as conn:
+            wa_tpl = conn.execute(
+                "SELECT id, body FROM whatsapp_templates WHERE name LIKE '%Recrutement CBA 500%'"
+            ).fetchone()
+            em_tpl = conn.execute(
+                "SELECT id, body FROM email_templates WHERE name LIKE '%Recrutement CBA 500%'"
+            ).fetchone()
+        self.assertIsNotNone(wa_tpl)
+        self.assertIsNotNone(em_tpl)
+        self.assertIn("/cba/rejoindre", wa_tpl["body"])
+
+        r_join = self.client.get("/cba/rejoindre")
+        self.assertEqual(r_join.status_code, 200)
+        html = r_join.get_data(as_text=True)
+        self.assertIn("og:image", html)
+        self.assertIn("/static/flyers/cba-ambassadors.jpg", html)
+
+        media = wa_broadcast._resolve_broadcast_media("/static/flyers/cba-ambassadors.jpg")
+        self.assertIsNotNone(media)
+        self.assertEqual(media["filename"], "cba-ambassadors.jpg")
+        self.assertEqual(media["mimetype"], "image/jpeg")
+        self.assertTrue(len(media["base64"]) > 100)
+        self.assertIsNone(wa_broadcast._resolve_broadcast_media("/static/flyers/../../app.py"))
+
+        r_ov = self.client.get("/api/cba/admin/overview")
+        self.assertEqual(r_ov.status_code, 200)
+        ov = r_ov.get_json()
+        self.assertEqual(ov["flyer_path"], "/static/flyers/cba-ambassadors.jpg")
+        self.assertIn("1 000", ov["recruitment_pitch"])
+
 
 if __name__ == "__main__":
     unittest.main()

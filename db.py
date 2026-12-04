@@ -1199,6 +1199,55 @@ def init_db() -> None:
                 "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (bc_tpl_name, bc_email_subject, bc_email_body, now_seed, now_seed),
             )
+
+        # Seed official WhatsApp & Email template for Recrutement CBA 500 — Job Étudiant (MSF GROUP)
+        cba_tpl_name = "🌐 Recrutement CBA 500 — Job Étudiant (MSF GROUP)"
+        cba_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "🚀 *JOB ÉTUDIANT & RÉSEAU COMMERCIAL — CAMPUS BUSINESS AMBASSADORS (CBA 500)*\n"
+            "🎓 *MSF GROUP — Learn. Innovate. Transform.*\n\n"
+            "Développez vos compétences business et générez des revenus avec *MSF GROUP* à Lomé !\n\n"
+            "🎯 *Votre Mission :*\n"
+            "Faire connaître les formations MSF GROUP (Anglais, Informatique, IA & Automatisation), identifier les besoins et orienter les prospects vers le centre.\n\n"
+            "👤 *Profil Recherché :*\n"
+            "Étudiants, jeunes diplômés ou jeunes pros à Lomé, motivés, à l'aise à l'oral, sérieux et passionnés par le numérique et l'entrepreneuriat.\n\n"
+            "🎁 *Vos Avantages :*\n"
+            "• ✅ Formation commerciale offerte (2 jours)\n"
+            "• 💰 Commissions : *1 000 à 5 000 FCFA / vente validée*\n"
+            "• 🏆 Coaching, code ambassadeur unique (CBA), réseau & primes mensuelles\n"
+            "• 🆓 Candidature *100 % gratuite*, sans frais d'entrée ni obligation d'achat (compatible avec vos études)\n\n"
+            "📝 *Postulez en 1 minute et recevez automatiquement votre Code CBA + Espace Personnel :*\n"
+            "https://web-production-fd47a0da.up.railway.app/cba/rejoindre\n\n"
+            "📞 *Infos / WhatsApp :* +228 78 26 10 96 / +228 71 80 12 64\n"
+            "📍 *Prérequis :* Smartphone & Motivation · Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé)"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (cba_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (cba_tpl_name, cba_wa_body, now_seed),
+            )
+        cba_email_subject = "🚀 Job Étudiant — Rejoignez les 500 Campus Business Ambassadors (CBA) · MSF GROUP"
+        cba_email_body = (
+            "Bonjour {prenom},\n\n"
+            "MSF GROUP lance le recrutement de son réseau commercial : 500 Campus Business Ambassadors (CBA) à Lomé !\n\n"
+            "Votre mission :\n"
+            "Faire connaître les formations MSF GROUP (Anglais, Informatique, IA & Automatisation), identifier les besoins et orienter les prospects vers le centre.\n\n"
+            "Vos avantages :\n"
+            "- Formation commerciale pratique offerte (2 jours)\n"
+            "- Commissions : 1 000 à 5 000 FCFA par vente validée\n"
+            "- Coaching, réseau & primes mensuelles\n"
+            "- Candidature 100 % gratuite, sans frais d'entrée ni obligation d'achat (compatible avec vos études)\n\n"
+            "Postulez en ligne dès maintenant et recevez automatiquement votre Code CBA officiel :\n"
+            "https://web-production-fd47a0da.up.railway.app/cba/rejoindre\n\n"
+            "Infos / WhatsApp : +228 78 26 10 96 / +228 71 80 12 64\n"
+            "Lieu : Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé), Lomé\n\n"
+            "L'équipe MSF GROUP"
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (cba_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (cba_tpl_name, cba_email_subject, cba_email_body, now_seed, now_seed),
+            )
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:
             now_s = datetime.now().isoformat(timespec="seconds")

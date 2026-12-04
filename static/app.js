@@ -3495,6 +3495,19 @@ $("waAttachFile")?.addEventListener("change", async (e) => {
 });
 
 const WA_FLYER_CATALOG = {
+  cba: {
+    label: "Recrutement CBA 500 — Job Étudiant (MSF GROUP)",
+    url: "/static/flyers/cba-ambassadors.jpg",
+    filename: "cba-ambassadors.jpg",
+    tplPattern: /recrutement\s*cba\s*500/i,
+    fallbackCaption:
+      "🚀 *JOB ÉTUDIANT — CAMPUS BUSINESS AMBASSADORS (CBA 500 · MSF GROUP)*\n" +
+      "Développez vos compétences business et générez des revenus à Lomé !\n" +
+      "✅ Formation commerciale offerte (2 jours) · 💰 Commissions : 1 000 à 5 000 FCFA / vente · 🆓 100 % gratuit.\n" +
+      "📝 *Postulez en 1 min et recevez votre Code CBA :*\n" +
+      "https://web-production-fd47a0da.up.railway.app/cba/rejoindre\n" +
+      "📞 +228 78 26 10 96 / +228 71 80 12 64",
+  },
   formation: {
     label: "Formation Anglais Pratique (12 Déc. 2026)",
     url: "/static/flyers/formation-anglais-pratique-dec2026.jpg",
@@ -5066,11 +5079,32 @@ function getBcFilters() {
   };
 }
 
+function updateBcMediaPreview() {
+  const sel = $("bcMediaUrl");
+  const img = $("bcMediaPreview");
+  if (!sel || !img) return;
+  const val = (sel.value || "").trim();
+  if (val) {
+    img.src = val;
+    img.style.display = "inline-block";
+  } else {
+    img.removeAttribute("src");
+    img.style.display = "none";
+  }
+}
+
+$("bcMediaUrl")?.addEventListener("change", updateBcMediaPreview);
+
 $("bcQuickTplSelect")?.addEventListener("change", (e) => {
   const t = waTemplatesCache.find((x) => String(x.id) === String(e.target.value));
   if (t && $("bcMessageTpl")) {
     $("bcMessageTpl").value = t.body || "";
     $("bcMessageTpl").focus();
+    const matchedFlyer = Object.values(WA_FLYER_CATALOG).find((cfg) => cfg.tplPattern && cfg.tplPattern.test(t.name || ""));
+    if (matchedFlyer && $("bcMediaUrl")) {
+      $("bcMediaUrl").value = matchedFlyer.url;
+      updateBcMediaPreview();
+    }
   }
 });
 $("bcAudSearch")?.addEventListener("input", renderBcAudienceTable);
@@ -5196,9 +5230,11 @@ $("bcStartBtn")?.addEventListener("click", async () => {
     .map((c) => c.full_name || c.phone)
     .concat(manualPhones.slice(0, 2));
   const previewStr = sampleNames.join(", ") + (totalTargeted > sampleNames.length ? ` (+${totalTargeted - sampleNames.length})` : "");
+  const mediaUrl = ($("bcMediaUrl")?.value || "").trim();
+  const mediaNote = mediaUrl ? "\n🖼️ Flyer / Affiche officielle jointe : OUI" : "";
   if (
     !confirm(
-      `Lancer cette campagne WhatsApp vers exactement ${totalTargeted} destinataire(s) ?\nCible : ${previewStr}\n\nLes messages seront envoyés progressivement avec délai de sécurité.`
+      `Lancer cette campagne WhatsApp vers exactement ${totalTargeted} destinataire(s) ?${mediaNote}\nCible : ${previewStr}\n\nLes messages seront envoyés progressivement avec délai de sécurité.`
     )
   ) {
     return;
@@ -5208,6 +5244,7 @@ $("bcStartBtn")?.addEventListener("click", async () => {
       ...getBcFilters(),
       selected_contact_ids: selectedIds,
       manual_phones: manualPhones,
+      ...(mediaUrl ? { media_url: mediaUrl } : {}),
     };
     const res = await api("/api/wa/broadcasts", {
       method: "POST",
@@ -5215,6 +5252,7 @@ $("bcStartBtn")?.addEventListener("click", async () => {
       body: JSON.stringify({
         name: ($("bcName")?.value || "").trim(),
         message_tpl: msg,
+        media_url: mediaUrl,
         filters,
         delay_min_sec: Number($("bcDelayMin")?.value || 18),
         delay_max_sec: Number($("bcDelayMax")?.value || 40),
@@ -9556,6 +9594,28 @@ $("cbaCopyPitchBtn")?.addEventListener("click", async () => {
   if (!txt) return toast("Actualisez d'abord le réseau CBA.", "error");
   await navigator.clipboard.writeText(txt);
   toast("Annonce de recrutement CBA + lien copiée !", "success");
+});
+
+$("cbaShareWaBtn")?.addEventListener("click", () => {
+  const txt = (cbaOverviewCache && cbaOverviewCache.recruitment_pitch) || "";
+  if (!txt) return toast("Actualisez d'abord le réseau CBA.", "error");
+  window.open(`https://wa.me/?text=${encodeURIComponent(txt)}`, "_blank", "noopener,noreferrer");
+});
+
+$("cbaLaunchBroadcastBtn")?.addEventListener("click", () => {
+  const pitch = (cbaOverviewCache && cbaOverviewCache.recruitment_pitch) || "";
+  if (!pitch) return toast("Actualisez d'abord le réseau CBA.", "error");
+  switchTab("conversion");
+  document.querySelector('#tab-conversion .subtab[data-subtab="conv-broadcast"]')?.click();
+  if ($("bcName")) $("bcName").value = "Recrutement CBA 500 — Job Étudiant";
+  if ($("bcMessageTpl")) {
+    $("bcMessageTpl").value = pitch.includes("{prenom}") ? pitch : `Bonjour {prenom} 👋\n\n${pitch}`;
+  }
+  if ($("bcMediaUrl")) {
+    $("bcMediaUrl").value = (cbaOverviewCache && cbaOverviewCache.flyer_path) || "/static/flyers/cba-ambassadors.jpg";
+    updateBcMediaPreview();
+  }
+  toast("Campagne Broadcast CBA (Message + Lien + Affiche) pré-remplie ! Choisissez vos contacts puis cliquez sur Lancer.", "success");
 });
 
 $("cbaAmbSearch")?.addEventListener("input", renderCbaAmbassadors);

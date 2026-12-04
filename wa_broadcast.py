@@ -1,4 +1,6 @@
+import base64
 import json
+import os
 import random
 import threading
 import time
@@ -222,16 +224,58 @@ def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
     return unique
 
 
+def _resolve_broadcast_media(media_url: str) -> Optional[Dict[str, str]]:
+    """Resolve an official flyer path under static/flyers safely for WhatsApp media broadcasts."""
+    raw = (media_url or "").strip().split("?", 1)[0]
+    if not raw.startswith("/static/flyers/"):
+        return None
+    fname = os.path.basename(raw)
+    if not fname:
+        return None
+    ext = os.path.splitext(fname)[1].lower()
+    mime_map = {
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".png": "image/png",
+        ".webp": "image/webp",
+    }
+    mime = mime_map.get(ext)
+    if not mime:
+        return None
+    flyers_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "static", "flyers"))
+    full_path = os.path.abspath(os.path.join(flyers_dir, fname))
+    if os.path.commonpath([flyers_dir, full_path]) != flyers_dir or not os.path.isfile(full_path):
+        return None
+    try:
+        with open(full_path, "rb") as f:
+            data = f.read()
+        if not data:
+            return None
+        return {
+            "filename": fname,
+            "mimetype": mime,
+            "base64": base64.b64encode(data).decode("ascii"),
+        }
+    except Exception:
+        return None
+
+
 def create_and_start_broadcast(
     name: str,
     message_tpl: str,
     filters: Dict[str, Any],
     delay_min: int = 18,
     delay_max: int = 40,
+    media_url: str = "",
 ) -> Dict[str, Any]:
     st = wa_client.bridge_get("/status", timeout=3.0)
     if st.get("state") != "connected":
         return {"ok": False, "error": "WhatsApp n'est pas connecté. Scannez d'abord le QR Code dans l'onglet WhatsApp Interne."}
+
+    filters = dict(filters or {})
+    media_url = (media_url or filters.get("media_url") or "").strip()
+    if media_url:
+        filters["media_url"] = media_url
 
     audience = query_audience(filters)
     if not audience:
@@ -262,7 +306,7 @@ def create_and_start_broadcast(
 
     stop_ev = threading.Event()
     _stop_flags[bid] = stop_ev
-    threading.Thread(target=_run_broadcast_worker, args=(bid, message_tpl, audience, d_min, d_max, stop_ev), daemon=True).start()
+    threading.Thread(target=_run_broadcast_worker, args=(bid, message_tpl, audience, d_min, d_max, stop_ev, media_url), daemon=True).start()
     return {"ok": True, "broadcast_id": bid, "total_count": len(audience)}
 
 
@@ -273,9 +317,11 @@ def _run_broadcast_worker(
     d_min: int,
     d_max: int,
     stop_ev: threading.Event,
+    media_url: str = "",
 ) -> None:
     sent = 0
     failed = 0
+    media_payload = _resolve_broadcast_media(media_url)
     for idx, c in enumerate(audience):
         if stop_ev.is_set():
             with db.get_conn() as conn:
@@ -284,7 +330,20 @@ def _run_broadcast_worker(
 
         phone = wa_client.format_plus_phone(c["phone"])
         text = render_wa_template(message_tpl, c)
-        res = wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=15.0)
+        if media_payload:
+            res = wa_client.bridge_post(
+                "/send-media",
+                {
+                    "phone": phone,
+                    "caption": text,
+                    "filename": media_payload["filename"],
+                    "mimetype": media_payload["mimetype"],
+                    "base64": media_payload["base64"],
+                },
+                timeout=30.0,
+            )
+        else:
+            res = wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=15.0)
         now = _now()
         rec_id = c.get("_rec_id")
         with db.get_conn() as conn:

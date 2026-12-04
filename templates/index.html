@@ -602,6 +602,7 @@
                 <input type="file" id="waAttachFile" class="hidden" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.csv,.txt" />
                 <select id="waQuickFlyerSelect" class="select input-sm" style="max-width:140px;" title="Pré-remplir et envoyer un flyer officiel sur WhatsApp">
                   <option value="">🖼️ Flyer…</option>
+                  <option value="cba">🌐 Recrutement CBA 500 (Job Étudiant)</option>
                   <option value="formation">🎓 Anglais Pratique (12 Déc.)</option>
                   <option value="bootcamp">🚀 Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>
                   <option value="kid">👧 MSF Kid Program (Vacances)</option>
@@ -878,6 +879,20 @@
                   <select id="bcQuickTplSelect" class="select">
                     <option value="">— Rédaction libre ou choisir un modèle —</option>
                   </select>
+                </label>
+                <label class="field full">
+                  <span>🖼️ Joindre un Flyer / Affiche officielle (optionnel — envoyé avec le texte)</span>
+                  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                    <select id="bcMediaUrl" class="select" style="flex:1;min-width:220px;">
+                      <option value="">— Texte seul (sans image) —</option>
+                      <option value="/static/flyers/cba-ambassadors.jpg">🌐 Recrutement CBA 500 (Job Étudiant)</option>
+                      <option value="/static/flyers/formation-anglais-pratique-dec2026.jpg">🎓 Formation Anglais Pratique (12 Déc.)</option>
+                      <option value="/static/flyers/bootcamp-ia-anglais-dec2026.jpg">🚀 Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>
+                      <option value="/static/flyers/msf-kid-program.jpg">👧 MSF Kid Program (Vacances)</option>
+                      <option value="/static/flyers/program-aspire.jpg">🔥 Program Aspire (36 Jours)</option>
+                    </select>
+                    <img id="bcMediaPreview" alt="Aperçu flyer" style="display:none;height:44px;width:auto;border-radius:6px;border:1px solid var(--border);object-fit:cover;" />
+                  </div>
                 </label>
                 <label class="field full">
                   <span>Message (variables : <code>{prenom}</code> <code>{nom}</code> <code>{entreprise}</code>)</span>
@@ -3436,13 +3451,19 @@ Virement</textarea></label>
 
         <!-- RECRUITMENT PUBLIC LINK BANNER -->
         <div class="card" style="background:linear-gradient(135deg,#02283d 0%,#006e89 100%);color:#fff;margin-bottom:14px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:14px;">
+            <a href="/static/flyers/cba-ambassadors.jpg" target="_blank" rel="noopener" title="Ouvrir l'affiche officielle CBA 500" style="display:block;flex-shrink:0;">
+              <img src="/static/flyers/cba-ambassadors.jpg" alt="Affiche CBA 500" style="width:78px;height:98px;object-fit:cover;border-radius:10px;border:2px solid #facc15;display:block;box-shadow:0 6px 16px rgba(0,0,0,0.28);" />
+            </a>
             <div style="flex:1;min-width:260px;">
-              <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">🔗 Lien d'Inscription Automatique (à partager sur WhatsApp / Campus)</div>
+              <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">🔗 Lien d'Inscription Automatique &amp; Kit Partage WhatsApp (Message + Lien + Affiche)</div>
               <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
                 <input type="text" id="cbaJoinUrlInput" class="input" readonly style="flex:1;min-width:220px;background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.3);font-weight:600;" />
                 <button type="button" class="btn btn-sm" id="cbaCopyJoinUrlBtn" style="background:#facc15;color:#02283d;font-weight:700;">📋 Copier Lien</button>
-                <button type="button" class="btn btn-sm" id="cbaCopyPitchBtn" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.3);">📣 Copier Annonce Recrutement WA</button>
+                <button type="button" class="btn btn-sm" id="cbaCopyPitchBtn" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.3);">📣 Copier Message + Lien</button>
+                <button type="button" class="btn btn-sm" id="cbaShareWaBtn" style="background:#22c55e;color:#fff;font-weight:700;">💬 Partager WhatsApp</button>
+                <a href="/static/flyers/cba-ambassadors.jpg" download="MSF_CBA_500_Affiche.jpg" class="btn btn-sm" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.3);text-decoration:none;">📥 Télécharger Affiche</a>
+                <button type="button" class="btn btn-sm" id="cbaLaunchBroadcastBtn" style="background:#0ea5e9;color:#fff;font-weight:700;">🚀 Diffuser (Broadcast WA + Affiche)</button>
               </div>
             </div>
           </div>
@@ -4124,6 +4145,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261204-cat-csrf"></script>
+  <script src="/static/app.js?v=20261204-cba-wa-kit"></script>
 </body>
 </html>
