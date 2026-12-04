@@ -3524,6 +3524,16 @@ const WA_FLYER_CATALOG = {
       "💰 Tarifs : 1 Enfant 25 000 F · 2 Enfants 40 000 F · 3 Enfants+ 55 000 F\n" +
       "📍 Avédji Limousine · Carrefour Adroukpapé (+228 78 26 10 96)",
   },
+  aspire: {
+    label: "Program Aspire (36 Soirs · Spécial Étudiants)",
+    url: "/static/flyers/program-aspire.jpg",
+    filename: "program-aspire.jpg",
+    tplPattern: /program\s*aspire/i,
+    fallbackCaption:
+      "🔥 Program Aspire — Parcours Combattant · Spécial Étudiants (MSF GROUP)\n" +
+      "📅 36 Soirs Consécutifs · Rentrée : 10 Janv. 2027 (4 Phases Intensives : Déblocage Oral, Fluidité & IA, CV & Entretiens, Sprint & Pitch)\n" +
+      "💰 Tarif Étudiant : 30 000 FCFA (Attestation incluse) · 📍 Avédji Limousine (+228 78 26 10 96)",
+  },
 };
 
 $("waQuickFlyerSelect")?.addEventListener("change", async (e) => {

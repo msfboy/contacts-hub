@@ -134,11 +134,13 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
         "slug": "pole1-programm-aspire",
         "category": "pole_1",
         "pole_label": "Pôle 1 · Langues & Communication Internationale",
-        "title": "PROGRAMM ASPIRE (Anglais pour étudiants)",
-        "subtitle": "Préparation carrière, bourses & stages internationaux",
-        "description": "Programme dédié aux étudiants souhaitant parler anglais avec fluidité et confiance.",
+        "title": "Program Aspire — Parcours Combattant · Spécial Étudiants",
+        "subtitle": "36 Soirs Consécutifs · Rentrée : 10 Janv. 2027 · 100 % Pratique & Coach IA · Attestation incluse",
+        "description": "4 Phases Intensives : J1–J9 Déblocage Oral (100 phrases réflexes), J10–J18 Fluidité & IA (exposés 3× plus vite), J19–J27 CV & Entretiens (LinkedIn, stages & bourses), J28–J36 Sprint & Pitch (soutenance 100 % en anglais). Lieu : Avédji Limousine, Carrefour Adroukpapé.",
         "item_format": "service",
         "price": 30000,
+        "image_url": "/static/flyers/program-aspire.jpg",
+        "featured": 1,
     },
     {
         "slug": "pole1-traduction-interpretariat",
@@ -361,6 +363,7 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
         "pole2-bootcamp-ia-anglais-dec2026",
         "livre-zero-blocage-anglais-couramment",
         "pole1-msf-kid-programm",
+        "pole1-programm-aspire",
     }
     items_to_ensure = DEFAULT_CATALOG_ITEMS if not (existing and int(existing) > 0) else [
         it for it in DEFAULT_CATALOG_ITEMS if it["slug"] in promo_slugs
@@ -393,7 +396,7 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
                     now,
                 ),
             )
-            if item["slug"] == "pole1-msf-kid-programm" and item.get("image_url"):
+            if item["slug"] in ("pole1-msf-kid-programm", "pole1-programm-aspire") and item.get("image_url"):
                 conn.execute(
                     """
                     UPDATE catalog_items
