@@ -1956,6 +1956,83 @@ def init_db() -> None:
                 ),
             )
 
+        # Réseau Commercial 500 Campus Business Ambassadors (CBA)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS cba_ambassadors (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                cba_code TEXT UNIQUE NOT NULL,
+                full_name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                phone_norm TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                zone TEXT DEFAULT 'Avédji / Adidogomé',
+                school_or_job TEXT DEFAULT '',
+                education_level TEXT DEFAULT '',
+                sales_experience TEXT DEFAULT '',
+                skills TEXT DEFAULT '',
+                availability TEXT DEFAULT '',
+                motivation TEXT DEFAULT '',
+                is_adult INTEGER DEFAULT 1,
+                parental_consent INTEGER DEFAULT 0,
+                charter_accepted INTEGER DEFAULT 0,
+                charter_signature TEXT DEFAULT '',
+                charter_signed_at TEXT DEFAULT '',
+                role TEXT DEFAULT 'ambassadeur',
+                team_leader_code TEXT DEFAULT '',
+                coordinator_code TEXT DEFAULT '',
+                application_score INTEGER DEFAULT 0,
+                eval_knowledge INTEGER DEFAULT 0,
+                eval_communication INTEGER DEFAULT 0,
+                eval_simulation INTEGER DEFAULT 0,
+                eval_ethics INTEGER DEFAULT 0,
+                eval_total INTEGER DEFAULT 0,
+                training_status TEXT DEFAULT 'a_former',
+                account_status TEXT DEFAULT 'actif',
+                contact_id INTEGER,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cba_amb_ws ON cba_ambassadors(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cba_amb_phone ON cba_ambassadors(phone_norm)")
+
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS cba_prospects (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                prospect_code TEXT UNIQUE NOT NULL,
+                ambassador_code TEXT NOT NULL,
+                full_name TEXT NOT NULL,
+                phone TEXT NOT NULL,
+                phone_norm TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                desired_program TEXT DEFAULT 'MSF English Academy',
+                program_tier TEXT DEFAULT 'standard',
+                consent_given INTEGER DEFAULT 1,
+                status TEXT DEFAULT 'nouveau',
+                sale_amount REAL DEFAULT 0,
+                payment_status TEXT DEFAULT 'en_attente',
+                commission_amount REAL DEFAULT 0,
+                commission_status TEXT DEFAULT 'en_attente',
+                next_action TEXT DEFAULT '',
+                conflict_flag INTEGER DEFAULT 0,
+                conflict_note TEXT DEFAULT '',
+                contact_id INTEGER,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cba_prosp_ws ON cba_prospects(workspace_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cba_prosp_amb ON cba_prospects(ambassador_code)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_cba_prosp_phone ON cba_prospects(phone_norm)")
+
         # Seed a default welcome template if none exists
         cnt = conn.execute("SELECT COUNT(*) FROM email_templates").fetchone()[0]
         if cnt == 0:

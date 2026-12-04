@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rejoindre le Réseau CBA 500 — {{ workspace.name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 60%, #eef9fe 100%);
+      color: #02283d; line-height: 1.5; min-height: 100vh;
+      -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+    }
+    h1, h2, h3, .kpi-val { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 860px; margin: 0 auto; padding: 26px 16px 56px; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      border-radius: 20px; padding: 28px 24px; color: #fff; margin-bottom: 20px;
+      box-shadow: 0 20px 50px rgba(2, 40, 61, 0.2); border-bottom: 4px solid #facc15;
+    }
+    .brand-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 10px; }
+    .hero-logo { height: 50px; width: auto; min-width: 50px; max-width: 185px; background: #fff; border-radius: 10px; padding: 5px 10px; object-fit: contain; display: block; }
+    .pill { display: inline-block; padding: 4px 12px; border-radius: 999px; background: rgba(250,204,21,0.18); border: 1px solid #facc15; color: #facc15; font-size: 11.5px; font-weight: 700; text-transform: uppercase; }
+    .hero h1 { margin: 4px 0 8px; font-size: clamp(22px, 3.6vw, 30px); color: #fff; }
+    .hero p { margin: 0; color: #e0f2fe; font-size: 14px; }
+    .perks { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 18px; }
+    .perk { background: #fff; border: 1px solid #cde9f6; border-radius: 12px; padding: 12px 14px; font-size: 13px; box-shadow: 0 6px 18px rgba(2,40,61,0.05); }
+    .perk strong { display: block; color: #006e89; margin-bottom: 2px; }
+    .card { background: #fff; border: 1px solid #cde9f6; border-radius: 18px; padding: 24px; box-shadow: 0 12px 32px rgba(2,40,61,0.08); }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .full { grid-column: 1 / -1; }
+    label.f { display: block; font-size: 12.5px; font-weight: 600; color: #02283d; margin-bottom: 4px; }
+    input, select, textarea {
+      width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #b8dfee;
+      background: #f8fcff; color: #02283d; font-size: 14px; font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: #0e89ab; box-shadow: 0 0 0 3px rgba(14,137,171,0.15); }
+    .charter-box {
+      background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px;
+      padding: 14px 16px; margin: 14px 0; font-size: 12.5px; color: #0c4a6e;
+    }
+    .charter-box ul { margin: 6px 0 0 18px; padding: 0; }
+    .charter-box li { margin-bottom: 3px; }
+    .check-row { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; margin: 8px 0; cursor: pointer; }
+    .check-row input { width: auto; margin-top: 3px; }
+    .btn {
+      border: 0; border-radius: 10px; padding: 12px 18px; font-weight: 700; cursor: pointer;
+      font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; text-decoration: none;
+    }
+    .btn-gold { background: linear-gradient(135deg, #facc15, #eab308); color: #02283d; }
+    .btn-teal { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; }
+    .hidden { display: none !important; }
+    .success-card {
+      background: linear-gradient(135deg, #ecfdf5 0%, #f0f9ff 100%);
+      border: 2px solid #10b981; border-radius: 16px; padding: 22px; margin-top: 16px;
+    }
+    .code-badge {
+      display: inline-block; background: #02283d; color: #facc15; font-size: 20px; font-weight: 800;
+      padding: 6px 16px; border-radius: 10px; letter-spacing: 0.8px; margin: 8px 0;
+    }
+    @media (max-width: 680px) { .grid-2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="brand-row">
+        {% if workspace.logo_url %}
+          {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else base_url ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
+          <img src="{{ logo_src }}" alt="" class="hero-logo" />
+        {% endif %}
+        <div>
+          <div class="pill">🌐 Programme Campus Business Ambassadors (CBA 500) · Lomé</div>
+          <h1>Devenez Ambassadeur Officiel MSF GROUP</h1>
+        </div>
+      </div>
+      <p>Learn. Innovate. Transform. — Rejoignez le plus grand réseau commercial étudiant &amp; pro à Lomé. Inscription gratuite, code personnel instantané, formation offerte et commissions sur ventes validées.</p>
+    </div>
+
+    <div class="perks">
+      <div class="perk"><strong>🎁 100 % Gratuit</strong>Aucun frais d'adhésion ni d'achat obligatoire.</div>
+      <div class="perk"><strong>🎓 Formation Offerte</strong>2 jours de formation commerciale, IA &amp; scripts pro.</div>
+      <div class="perk"><strong>💰 Commissions Claires</strong>{{ settings.commission_courte|int }} F à {{ settings.commission_entreprise|int }} F par inscrit payé.</div>
+      <div class="perk"><strong>⚡ Code Instantané</strong>Accès immédiat à votre Espace Ambassadeur.</div>
+    </div>
+
+    <div class="card" id="formCard">
+      <h2 style="margin:0 0 6px;font-size:19px;">📝 Candidature &amp; Engagement CBA</h2>
+      <p style="margin:0 0 16px;font-size:13px;color:#476273;">Remplissez ce formulaire en 1 minute pour recevoir automatiquement votre Code CBA, votre Espace Personnel et vos liens de parrainage.</p>
+
+      <form id="cbaApplyForm">
+        <div class="grid-2">
+          <div>
+            <label class="f">Nom et Prénom *</label>
+            <input id="cName" required placeholder="Ex: Koffi Mensah" />
+          </div>
+          <div>
+            <label class="f">Téléphone WhatsApp *</label>
+            <input id="cPhone" required placeholder="Ex: +228 90 12 34 56" />
+          </div>
+          <div>
+            <label class="f">Adresse E-mail</label>
+            <input id="cEmail" type="email" placeholder="Ex: koffi@exemple.com" />
+          </div>
+          <div>
+            <label class="f">Quartier / Zone d'activité *</label>
+            <select id="cZone" required>
+              {% for z in zones %}
+                <option value="{{ z }}">{{ z }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div>
+            <label class="f">Établissement / Université ou Activité *</label>
+            <input id="cSchool" required placeholder="Ex: Université de Lomé · Informatique / Commercial" />
+          </div>
+          <div>
+            <label class="f">Niveau d'études</label>
+            <select id="cEdu">
+              <option value="Lycée / Bac">Lycée / Bac</option>
+              <option value="Licence (L1–L3)" selected>Licence (L1–L3)</option>
+              <option value="Master / Ingénieur">Master / Ingénieur</option>
+              <option value="Jeune Diplômé / Actif">Jeune Diplômé / Actif</option>
+            </select>
+          </div>
+          <div>
+            <label class="f">Expérience commerciale éventuelle</label>
+            <select id="cExp">
+              <option value="Débutant motivé">Débutant motivé (aucune requise)</option>
+              <option value="1 an ou moins">Moins d'1 an en vente / terrain</option>
+              <option value="1 à 3 ans">1 à 3 ans en prospection / digital</option>
+              <option value="Confirmé (+3 ans)">Confirmé (+3 ans)</option>
+            </select>
+          </div>
+          <div>
+            <label class="f">Disponibilités</label>
+            <input id="cAvail" placeholder="Ex: Soirs après 17h &amp; Week-ends" />
+          </div>
+          <div class="full">
+            <label class="f">Compétences principales (Communication, WhatsApp, Réseaux sociaux, B2B…)</label>
+            <input id="cSkills" placeholder="Ex: Aisance orale, réseaux étudiants, création de contenu" />
+          </div>
+          <div class="full">
+            <label class="f">Votre motivation pour rejoindre MSF GROUP *</label>
+            <textarea id="cMotiv" rows="2" required placeholder="Expliquez en 2 phrases pourquoi vous souhaitez représenter MSF GROUP…"></textarea>
+          </div>
+        </div>
+
+        <div class="charter-box">
+          <strong>📜 Charte d'Engagement CBA (Extrait — Section 5 du Manuel)</strong>
+          <ul>
+            <li>Représenter MSF GROUP avec professionnalisme et communiquer uniquement les tarifs officiels.</li>
+            <li>Ne jamais promettre de diplôme ou emploi non confirmé, ni harceler un prospect après refus.</li>
+            <li><strong>Ne jamais encaisser les frais sur un compte personnel</strong> : tout paiement passe par les liens ou la caisse MSF GROUP.</li>
+            <li>Ne jamais exiger d'argent pour recruter d'autres membres (rémunération uniquement sur ventes validées).</li>
+          </ul>
+        </div>
+
+        <label class="check-row">
+          <input type="checkbox" id="cAdult" checked />
+          <span>Je certifie être majeur(e) (18 ans ou plus). <em>(Si mineur, décochez et cochez l'autorisation parentale ci-dessous)</em></span>
+        </label>
+        <label class="check-row hidden" id="parentalWrap">
+          <input type="checkbox" id="cParental" />
+          <span>Je dispose de l'autorisation écrite de mon parent / tuteur légal.</span>
+        </label>
+        <label class="check-row">
+          <input type="checkbox" id="cCharter" required />
+          <span><strong>J'accepte intégralement la Charte d'Engagement CBA</strong> et l'enregistrement de mes données pour mon suivi ambassadeur. *</span>
+        </label>
+
+        <div style="margin-top:12px;">
+          <label class="f">Signature électronique (tapez votre Nom &amp; Prénom)</label>
+          <input id="cSign" placeholder="Votre nom complet faisant foi de signature" />
+        </div>
+
+        <div id="errBox" style="color:#dc2626;font-size:13px;margin-top:10px;font-weight:600;"></div>
+
+        <button type="submit" id="submitBtn" class="btn btn-gold" style="width:100%;margin-top:14px;">
+          🚀 Valider mon inscription CBA &amp; Obtenir mon Code
+        </button>
+      </form>
+    </div>
+
+    <div id="successBox" class="success-card hidden"></div>
+  </div>
+
+  <script>
+    const adultCb = document.getElementById("cAdult");
+    const parWrap = document.getElementById("parentalWrap");
+    adultCb.addEventListener("change", () => {
+      parWrap.classList.toggle("hidden", adultCb.checked);
+    });
+
+    document.getElementById("cbaApplyForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("errBox");
+      const btn = document.getElementById("submitBtn");
+      err.textContent = "";
+      btn.disabled = true;
+      btn.textContent = "Traitement automatique en cours…";
+
+      try {
+        const res = await fetch("/api/cba/apply", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            full_name: document.getElementById("cName").value.trim(),
+            phone: document.getElementById("cPhone").value.trim(),
+            email: document.getElementById("cEmail").value.trim(),
+            zone: document.getElementById("cZone").value,
+            school_or_job: document.getElementById("cSchool").value.trim(),
+            education_level: document.getElementById("cEdu").value,
+            sales_experience: document.getElementById("cExp").value,
+            availability: document.getElementById("cAvail").value.trim(),
+            skills: document.getElementById("cSkills").value.trim(),
+            motivation: document.getElementById("cMotiv").value.trim(),
+            is_adult: adultCb.checked,
+            parental_consent: document.getElementById("cParental").checked,
+            charter_accepted: document.getElementById("cCharter").checked,
+            charter_signature: document.getElementById("cSign").value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur d'inscription.");
+
+        const amb = data.ambassador;
+        const links = data.links;
+        document.getElementById("formCard").classList.add("hidden");
+        const box = document.getElementById("successBox");
+        box.classList.remove("hidden");
+        box.innerHTML = `
+          <h2 style="margin:0 0 6px;color:#065f46;">🎉 ${data.already_registered ? "Votre compte Ambassadeur est déjà actif !" : "Bienvenue dans le Réseau CBA 500 !"}</h2>
+          <p style="margin:0 0 8px;font-size:13.5px;">Votre dossier a été traité automatiquement et rattaché à l'équipe <strong>${amb.team_leader_code || "DIRECTION"}</strong> (${amb.zone}).</p>
+          <div class="code-badge">${amb.cba_code}</div>
+          <div style="font-size:13px;color:#334155;margin-bottom:14px;">
+            Statut formation : <strong>À former (2 jours gratuits)</strong> · Statut compte : <strong>${amb.account_status}</strong>
+          </div>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;">
+            <a class="btn btn-teal" href="${links.portal}">🏛️ Ouvrir mon Espace Personnel CBA</a>
+            <a class="btn btn-gold" href="${links.charter}" target="_blank" rel="noopener">📜 Imprimer ma Charte Signée (PDF)</a>
+          </div>
+        `;
+      } catch (ex) {
+        err.textContent = ex.message;
+        btn.disabled = false;
+        btn.textContent = "🚀 Valider mon inscription CBA & Obtenir mon Code";
+      }
+    });
+  </script>
+</body>
+</html>

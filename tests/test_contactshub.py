@@ -1890,6 +1890,154 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_asp.status_code, 200)
         r_asp.close()
 
+    # --- 29. Réseau Commercial CBA 500 : Inscription Publique & Traitement Automatique ---
+    def test_29_cba_500_network_registration_and_automation(self):
+        import io
+        import openpyxl
+        from unittest.mock import patch
+
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # 1. Public registration page renders
+        r_reg = self.client.get("/cba/rejoindre")
+        self.assertEqual(r_reg.status_code, 200)
+        self.assertIn("CBA", r_reg.get_data(as_text=True))
+
+        # 2. Automatic application processing (no CSRF needed on public endpoint)
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("campaigns.send_direct_email", return_value={"ok": False}):
+            r_ap1 = self.client.post(
+                "/api/cba/apply",
+                json={
+                    "full_name": "Koffi CBA Un",
+                    "phone": "+22890112201",
+                    "email": "koffi.cba1@example.com",
+                    "zone": "Campus UL / Tokoin",
+                    "school_or_job": "Université de Lomé",
+                    "motivation": "Je souhaite développer mes compétences commerciales et promouvoir MSF GROUP sur le campus.",
+                    "is_adult": True,
+                    "charter_accepted": True,
+                    "charter_signature": "Koffi CBA Un",
+                },
+            )
+        self.assertEqual(r_ap1.status_code, 201)
+        d1 = r_ap1.get_json()
+        self.assertTrue(d1["ok"])
+        code1 = d1["ambassador"]["cba_code"]
+        self.assertEqual(code1, "CBA-0001")
+        tok1 = d1["token"]
+        aid1 = d1["ambassador"]["id"]
+
+        # Duplicate phone returns existing ambassador cleanly
+        r_dup = self.client.post(
+            "/api/cba/apply",
+            json={
+                "full_name": "Koffi Bis",
+                "phone": "90112201",
+                "zone": "Campus UL / Tokoin",
+                "school_or_job": "UL",
+                "charter_accepted": True,
+            },
+        )
+        self.assertEqual(r_dup.status_code, 200)
+        self.assertTrue(r_dup.get_json()["already_registered"])
+        self.assertEqual(r_dup.get_json()["ambassador"]["cba_code"], code1)
+
+        # Minor without parental consent -> attente_autorisation
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_ap2 = self.client.post(
+                "/api/cba/apply",
+                json={
+                    "full_name": "Yawa Mineure CBA",
+                    "phone": "+22890112202",
+                    "zone": "Avédji / Adidogomé",
+                    "school_or_job": "Lycée Tokoin",
+                    "is_adult": False,
+                    "parental_consent": False,
+                    "charter_accepted": True,
+                },
+            )
+        self.assertEqual(r_ap2.status_code, 201)
+        d2 = r_ap2.get_json()
+        self.assertEqual(d2["ambassador"]["account_status"], "attente_autorisation")
+        code2 = d2["ambassador"]["cba_code"]
+        aid2 = d2["ambassador"]["id"]
+
+        # 3. Ambassador Portal & Signed Charter PDF
+        r_port = self.client.get(f"/cba/espace/{tok1}")
+        self.assertEqual(r_port.status_code, 200)
+        self.assertIn(code1, r_port.get_data(as_text=True))
+
+        r_ch = self.client.get(f"/cba/charte/{tok1}")
+        self.assertEqual(r_ch.status_code, 200)
+        self.assertIn("Koffi CBA Un", r_ch.get_data(as_text=True))
+
+        # 4. Training Evaluation 4x25 pts -> auto 'valide' at >= 70
+        r_ev = self.client.post(
+            f"/api/cba/admin/ambassadors/{aid1}/evaluate",
+            headers=hdrs,
+            json={"eval_knowledge": 20, "eval_communication": 20, "eval_simulation": 18, "eval_ethics": 22},
+        )
+        self.assertEqual(r_ev.status_code, 200)
+        self.assertEqual(r_ev.get_json()["item"]["eval_total"], 80)
+        self.assertEqual(r_ev.get_json()["item"]["training_status"], "valide")
+
+        # 5. Public prospect registration & Rule 9.2 conflict protection
+        r_pf = self.client.get(f"/cba/prospect?code={code1}")
+        self.assertEqual(r_pf.status_code, 200)
+
+        r_pr = self.client.post(
+            "/api/cba/prospect",
+            json={
+                "ambassador_code": code1,
+                "full_name": "Kodjo Prospect CBA",
+                "phone": "+22890334401",
+                "desired_program": "Bootcamp IA & Anglais",
+                "program_tier": "ia",
+                "consent_given": True,
+            },
+        )
+        self.assertEqual(r_pr.status_code, 201)
+        pid = r_pr.get_json()["item"]["id"]
+
+        # Activate amb2 then test duplicate prospect conflict (409)
+        self.client.put(f"/api/cba/admin/ambassadors/{aid2}", headers=hdrs, json={"account_status": "actif"})
+        r_conf = self.client.post(
+            "/api/cba/prospect",
+            json={"ambassador_code": code2, "full_name": "Kodjo Bis", "phone": "90334401", "consent_given": True},
+        )
+        self.assertEqual(r_conf.status_code, 409)
+        self.assertTrue(r_conf.get_json()["conflict"])
+
+        # 6. Payment validation unlocks 3000 FCFA commission & marks paid
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_pay = self.client.post(
+                f"/api/cba/admin/prospects/{pid}/validate-payment",
+                headers=hdrs,
+                json={"sale_amount": 25000, "payment_method": "TMoney"},
+            )
+        self.assertEqual(r_pay.status_code, 200)
+        self.assertEqual(r_pay.get_json()["item"]["commission_amount"], 3000.0)
+        self.assertEqual(r_pay.get_json()["item"]["commission_status"], "due")
+
+        r_cp = self.client.post(f"/api/cba/admin/prospects/{pid}/pay-commission", headers=hdrs, json={})
+        self.assertEqual(r_cp.status_code, 200)
+        self.assertEqual(r_cp.get_json()["item"]["commission_status"], "payee")
+
+        # 7. Admin overview & Excel export
+        r_ov = self.client.get("/api/cba/admin/overview")
+        self.assertEqual(r_ov.status_code, 200)
+        self.assertEqual(r_ov.get_json()["kpis"]["paid_sales"], 1)
+        self.assertEqual(r_ov.get_json()["kpis"]["commissions_paid"], 3000.0)
+
+        r_xlsx = self.client.get("/api/cba/admin/export-xlsx")
+        self.assertEqual(r_xlsx.status_code, 200)
+        wb = openpyxl.load_workbook(io.BytesIO(r_xlsx.data))
+        self.assertIn("Ambassadeurs CBA", wb.sheetnames)
+        self.assertIn("Prospects & Commissions", wb.sheetnames)
+        r_xlsx.close()
+
 
 if __name__ == "__main__":
     unittest.main()

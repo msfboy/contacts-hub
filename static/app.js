@@ -153,6 +153,7 @@ function switchTab(tab) {
   if (tab === "connectors") loadWebhookInfo();
   if (tab === "emailing") { loadTemplates(); loadSmtp(); }
   if (tab === "growth") loadGrowthHub();
+  if (tab === "cba-network") loadCbaNetworkHub();
   if (tab === "history") loadHistory();
   if (tab === "admin") loadAdmin();
 }
@@ -9489,4 +9490,288 @@ document.querySelectorAll(".pe-cop-preset").forEach((btn) => {
     if ($("peCopilotInput")) $("peCopilotInput").value = btn.dataset.q || "";
     askPilotageCopilot(btn.dataset.q || "");
   });
+});
+
+// =========================================================================
+// RÉSEAU COMMERCIAL 500 AMBASSADEURS (CBA)
+// =========================================================================
+
+let cbaOverviewCache = null;
+
+async function loadCbaNetworkHub() {
+  try {
+    const data = await api("/api/cba/admin/overview");
+    cbaOverviewCache = data;
+    const k = data.kpis || {};
+    if ($("cbaJoinUrlInput")) $("cbaJoinUrlInput").value = data.join_url || `${location.origin}/cba/rejoindre`;
+    if ($("cbaKpiRecruited")) $("cbaKpiRecruited").textContent = `${k.recruited || 0} / ${k.target || 500}`;
+    if ($("cbaKpiValidated")) $("cbaKpiValidated").textContent = String(k.trained_validated || 0);
+    if ($("cbaKpiProspects")) $("cbaKpiProspects").textContent = String(k.prospects_total || 0);
+    if ($("cbaKpiPaid")) $("cbaKpiPaid").textContent = String(k.paid_sales || 0);
+    if ($("cbaKpiRev")) $("cbaKpiRev").textContent = fmtFcfa(k.revenue_attributed || 0);
+    if ($("cbaKpiComm")) $("cbaKpiComm").textContent = `${fmtFcfa(k.commissions_due || 0)} / ${fmtFcfa(k.commissions_paid || 0)}`;
+
+    const msEl = $("cbaMilestonesRow");
+    if (msEl) {
+      msEl.innerHTML = (data.milestones || [])
+        .map(
+          (m) => `
+          <div style="border:1px solid ${m.reached ? "#16a34a" : "var(--border)"};background:${m.reached ? "#f0fdf4" : "#f8fafc"};border-radius:10px;padding:8px 10px;">
+            <div style="font-size:11px;color:#64748b;font-weight:700;">${esc(m.period)}</div>
+            <div style="font-weight:700;font-size:13px;">${m.target} amb. ${m.reached ? "✅" : ""}</div>
+            <div style="height:5px;background:#e2e8f0;border-radius:999px;overflow:hidden;margin-top:4px;">
+              <div style="width:${m.pct}%;height:100%;background:#0e89ab;"></div>
+            </div>
+          </div>
+        `
+        )
+        .join("");
+    }
+
+    const cfg = data.settings || {};
+    if ($("cbaSetCourte")) $("cbaSetCourte").value = cfg.commission_courte ?? 1000;
+    if ($("cbaSetStandard")) $("cbaSetStandard").value = cfg.commission_standard ?? 2000;
+    if ($("cbaSetIa")) $("cbaSetIa").value = cfg.commission_ia ?? 3000;
+    if ($("cbaSetEnt")) $("cbaSetEnt").value = cfg.commission_entreprise ?? 5000;
+    if ($("cbaSetThresh")) $("cbaSetThresh").value = cfg.eval_pass_threshold ?? 70;
+    if ($("cbaSetTarget")) $("cbaSetTarget").value = cfg.target_ambassadors ?? 500;
+    if ($("cbaSetWa")) $("cbaSetWa").value = cfg.official_whatsapp || "";
+    if ($("cbaSetAddr")) $("cbaSetAddr").value = cfg.official_address || "";
+
+    renderCbaAmbassadors();
+    renderCbaProspects();
+    renderCbaZones();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("refreshCbaBtn")?.addEventListener("click", loadCbaNetworkHub);
+
+$("cbaCopyJoinUrlBtn")?.addEventListener("click", async () => {
+  const url = ($("cbaJoinUrlInput")?.value || "").trim();
+  if (!url) return;
+  await navigator.clipboard.writeText(url);
+  toast("Lien d'inscription CBA copié !", "success");
+});
+
+$("cbaCopyPitchBtn")?.addEventListener("click", async () => {
+  const txt = (cbaOverviewCache && cbaOverviewCache.recruitment_pitch) || "";
+  if (!txt) return toast("Actualisez d'abord le réseau CBA.", "error");
+  await navigator.clipboard.writeText(txt);
+  toast("Annonce de recrutement CBA + lien copiée !", "success");
+});
+
+$("cbaAmbSearch")?.addEventListener("input", renderCbaAmbassadors);
+
+function renderCbaAmbassadors() {
+  const tb = $("cbaAmbTbody");
+  if (!tb || !cbaOverviewCache) return;
+  const q = ($("cbaAmbSearch")?.value || "").trim().toLowerCase();
+  const list = (cbaOverviewCache.ambassadors || []).filter(
+    (a) =>
+      !q ||
+      (a.full_name || "").toLowerCase().includes(q) ||
+      (a.cba_code || "").toLowerCase().includes(q) ||
+      (a.zone || "").toLowerCase().includes(q) ||
+      (a.phone || "").toLowerCase().includes(q)
+  );
+  if (!list.length) {
+    tb.innerHTML = '<tr><td colspan="8" class="empty-cell">Aucun ambassadeur CBA inscrit pour le moment. Partagez le lien ci-dessus !</td></tr>';
+    return;
+  }
+  tb.innerHTML = list
+    .map(
+      (a) => `
+      <tr>
+        <td><span class="badge badge-tag">${esc(a.cba_code)}</span></td>
+        <td><strong>${esc(a.full_name)}</strong><br/><span class="subtitle">${esc(a.phone)}${a.school_or_job ? " · " + esc(a.school_or_job) : ""}</span></td>
+        <td>${esc(a.zone)}<br/><span class="subtitle">Équipe : ${esc(a.team_leader_code || "DIRECTION")}</span></td>
+        <td>
+          <select class="select input-sm cba-role-sel" data-id="${a.id}" style="font-size:12px;">
+            <option value="ambassadeur" ${a.role === "ambassadeur" ? "selected" : ""}>Ambassadeur</option>
+            <option value="chef_equipe" ${a.role === "chef_equipe" ? "selected" : ""}>Chef d'équipe</option>
+            <option value="coordinateur" ${a.role === "coordinateur" ? "selected" : ""}>Coordinateur</option>
+          </select>
+        </td>
+        <td>
+          <span class="badge ${a.training_status === "valide" ? "badge-st-client" : "badge-st-followup"}">${esc(a.training_status)} (${a.eval_total}/100)</span>
+          <button type="button" class="icon-btn cba-eval-btn" data-id="${a.id}" title="Noter l'évaluation 4x25 pts">📝</button>
+        </td>
+        <td>${a.paid_sales} / ${a.prospects_count}<br/><span class="subtitle">${fmtFcfa(a.revenue_attributed)}</span></td>
+        <td style="font-weight:700;color:#b45309;">${fmtFcfa(a.commissions_due)}</td>
+        <td class="col-actions" style="white-space:nowrap;">
+          <a class="icon-btn" href="${esc(a.links?.portal || "#")}" target="_blank" rel="noopener" title="Ouvrir Espace Ambassadeur">🏛️</a>
+          <a class="icon-btn" href="${esc(a.links?.charter || "#")}" target="_blank" rel="noopener" title="Charte PDF">📜</a>
+          <button type="button" class="icon-btn danger cba-amb-del" data-id="${a.id}" title="Supprimer">🗑</button>
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+
+  tb.querySelectorAll(".cba-role-sel").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      try {
+        await api(`/api/cba/admin/ambassadors/${sel.dataset.id}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: sel.value }),
+        });
+        toast("Rôle CBA mis à jour !", "success");
+        loadCbaNetworkHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+
+  tb.querySelectorAll(".cba-eval-btn").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const k = Number(window.prompt("Note Connaissance des formations (0 à 25) :", "20"));
+      if (Number.isNaN(k)) return;
+      const c = Number(window.prompt("Note Communication (0 à 25) :", "20"));
+      if (Number.isNaN(c)) return;
+      const s = Number(window.prompt("Note Simulation commerciale (0 à 25) :", "18"));
+      if (Number.isNaN(s)) return;
+      const eth = Number(window.prompt("Note Éthique & Procédures (0 à 25) :", "22"));
+      if (Number.isNaN(eth)) return;
+      try {
+        const res = await api(`/api/cba/admin/ambassadors/${btn.dataset.id}/evaluate`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eval_knowledge: k, eval_communication: c, eval_simulation: s, eval_ethics: eth }),
+        });
+        toast(`Évaluation : ${res.item.eval_total}/100 → ${res.item.training_status}`, "success");
+        loadCbaNetworkHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+
+  tb.querySelectorAll(".cba-amb-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!window.confirm("Retirer cet ambassadeur du registre CBA ?")) return;
+      try {
+        await api(`/api/cba/admin/ambassadors/${btn.dataset.id}`, { method: "DELETE" });
+        toast("Ambassadeur retiré.", "success");
+        loadCbaNetworkHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+}
+
+function renderCbaProspects() {
+  const tb = $("cbaProspTbody");
+  if (!tb || !cbaOverviewCache) return;
+  const list = cbaOverviewCache.prospects || [];
+  if (!list.length) {
+    tb.innerHTML = '<tr><td colspan="8" class="empty-cell">Aucun prospect CBA transmis pour le moment.</td></tr>';
+    return;
+  }
+  tb.innerHTML = list
+    .map(
+      (p) => `
+      <tr>
+        <td><strong>${esc(p.prospect_code)}</strong>${p.conflict_flag ? ' <span class="badge badge-st-unsubscribed" title="Doublon signalé">⚠️ Conflit</span>' : ""}</td>
+        <td><span class="badge badge-tag">${esc(p.ambassador_code)}</span></td>
+        <td><strong>${esc(p.full_name)}</strong><br/><span class="subtitle">${esc(p.phone)}</span></td>
+        <td>${esc(p.desired_program)} <span class="subtitle">(${esc(p.program_tier)})</span></td>
+        <td>${esc(p.status)}</td>
+        <td>${p.payment_status === "confirme" ? `<strong style="color:#15803d;">✅ ${fmtFcfa(p.sale_amount)}</strong>` : '<span class="subtitle">En attente</span>'}</td>
+        <td>${fmtFcfa(p.commission_amount)} <span class="subtitle">(${esc(p.commission_status)})</span></td>
+        <td class="col-actions" style="white-space:nowrap;">
+          ${p.payment_status !== "confirme" ? `<button type="button" class="btn btn-primary btn-sm cba-val-pay" data-id="${p.id}">💰 Valider paiement</button>` : ""}
+          ${p.commission_status === "due" ? `<button type="button" class="btn btn-secondary btn-sm cba-pay-comm" data-id="${p.id}">🎁 Payer comm.</button>` : ""}
+        </td>
+      </tr>
+    `
+    )
+    .join("");
+
+  tb.querySelectorAll(".cba-val-pay").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const amt = window.prompt("Montant réellement encaissé (FCFA) :", "30000");
+      if (amt === null) return;
+      try {
+        const res = await api(`/api/cba/admin/prospects/${btn.dataset.id}/validate-payment`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sale_amount: Number(amt) || 0 }),
+        });
+        toast(`Paiement confirmé ! Commission débloquée : ${fmtFcfa(res.item.commission_amount)}`, "success");
+        loadCbaNetworkHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+
+  tb.querySelectorAll(".cba-pay-comm").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api(`/api/cba/admin/prospects/${btn.dataset.id}/pay-commission`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+        toast("Commission marquée payée ✅", "success");
+        loadCbaNetworkHub();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+}
+
+function renderCbaZones() {
+  const tb = $("cbaZonesTbody");
+  if (!tb || !cbaOverviewCache) return;
+  const zones = cbaOverviewCache.zones || [];
+  if (!zones.length) {
+    tb.innerHTML = '<tr><td colspan="7" class="empty-cell">Aucune zone active.</td></tr>';
+    return;
+  }
+  tb.innerHTML = zones
+    .map(
+      (z) => `
+      <tr>
+        <td><strong>${esc(z.zone)}</strong></td>
+        <td>${z.ambassadors}</td>
+        <td>${z.validated}</td>
+        <td>${z.prospects}</td>
+        <td><strong>${z.paid_sales}</strong></td>
+        <td style="font-weight:700;color:#15803d;">${fmtFcfa(z.revenue)}</td>
+        <td style="font-weight:700;color:#b45309;">${fmtFcfa(z.commissions)}</td>
+      </tr>
+    `
+    )
+    .join("");
+}
+
+$("cbaSettingsForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    await api("/api/cba/admin/settings", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        commission_courte: Number($("cbaSetCourte")?.value || 1000),
+        commission_standard: Number($("cbaSetStandard")?.value || 2000),
+        commission_ia: Number($("cbaSetIa")?.value || 3000),
+        commission_entreprise: Number($("cbaSetEnt")?.value || 5000),
+        eval_pass_threshold: Number($("cbaSetThresh")?.value || 70),
+        target_ambassadors: Number($("cbaSetTarget")?.value || 500),
+        official_whatsapp: ($("cbaSetWa")?.value || "").trim(),
+        official_address: ($("cbaSetAddr")?.value || "").trim(),
+      }),
+    });
+    toast("Barème CBA enregistré !", "success");
+    loadCbaNetworkHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });

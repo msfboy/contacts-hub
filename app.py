@@ -25,6 +25,7 @@ import ai_assistant
 import booking_hub
 import campaigns
 import catalog_hub
+import cba_hub
 import codir_hub
 import connectors
 import db
@@ -191,6 +192,9 @@ PUBLIC_PREFIXES = (
     "/api/placement-test",
     "/certificat/",
     "/verifier/",
+    "/cba/",
+    "/api/cba/apply",
+    "/api/cba/prospect",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -212,6 +216,8 @@ CSRF_EXEMPT_PREFIXES = (
     "/api/scorpion/claim",
     "/test-niveau",
     "/api/placement-test",
+    "/api/cba/apply",
+    "/api/cba/prospect",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -5573,6 +5579,154 @@ def api_pilotage_simulate():
 def api_pilotage_copilot():
     data = request.get_json(force=True, silent=True) or {}
     return jsonify(pilotage_hub.ask_executive_copilot(_active_ws_id(), data.get("question") or ""))
+
+
+# ---------------- RÉSEAU COMMERCIAL 500 AMBASSADEURS (CBA) ----------------
+
+
+@app.route("/cba/rejoindre", methods=["GET"])
+def public_cba_register():
+    ws_id = _active_ws_id()
+    base = _public_base_url(ws_id)
+    return render_template(
+        "cba_register.html",
+        workspace=db.get_workspace(ws_id),
+        base_url=base,
+        zones=cba_hub.CBA_ZONES,
+        settings=cba_hub.get_cba_settings(ws_id),
+    )
+
+
+@app.route("/api/cba/apply", methods=["POST"])
+def api_cba_apply():
+    if not _check_rate_limit(f"cba_apply:{request.remote_addr}", 15, 300):
+        return jsonify({"ok": False, "error": "Trop de candidatures envoyées. Réessayez dans quelques minutes."}), 429
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = cba_hub.apply_ambassador(data, workspace_id=ws_id, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("cba_apply", f"{res['ambassador']['cba_code']} ({res['ambassador']['full_name']})")
+    return jsonify(res), 201 if not res.get("already_registered") else 200
+
+
+@app.route("/cba/espace/<token>", methods=["GET"])
+def public_cba_portal(token: str):
+    data = cba_hub.get_portal_data(token, request.host_url.rstrip("/"))
+    if not data:
+        return "Lien Espace Ambassadeur CBA invalide ou expiré.", 403
+    ws_id = int(data["workspace"].get("id") or 1)
+    return render_template("cba_portal.html", base_url=_public_base_url(ws_id), **data)
+
+
+@app.route("/cba/charte/<token>", methods=["GET"])
+def public_cba_charter(token: str):
+    data = cba_hub.get_portal_data(token, request.host_url.rstrip("/"))
+    if not data:
+        return "Lien Fiche d'Engagement CBA invalide.", 403
+    ws_id = int(data["workspace"].get("id") or 1)
+    return render_template("cba_charter.html", base_url=_public_base_url(ws_id), **data)
+
+
+@app.route("/cba/prospect", methods=["GET"])
+def public_cba_prospect_form():
+    ws_id = _active_ws_id()
+    code = (request.args.get("code") or request.args.get("rep") or "").strip().upper()
+    return render_template(
+        "cba_prospect_form.html",
+        workspace=db.get_workspace(ws_id),
+        prefill_code=code,
+    )
+
+
+@app.route("/api/cba/prospect", methods=["POST"])
+def api_cba_prospect():
+    if not _check_rate_limit(f"cba_prosp:{request.remote_addr}", 30, 300):
+        return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez plus tard."}), 429
+    data = request.get_json(force=True, silent=True) or {}
+    res = cba_hub.register_cba_prospect(data, workspace_id=_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 409 if res.get("conflict") else 400
+    _log_audit("cba_prospect", f"{res['item']['prospect_code']} -> {res['item']['ambassador_code']}")
+    return jsonify(res), 201
+
+
+@app.route("/api/cba/admin/overview", methods=["GET"])
+def api_cba_admin_overview():
+    ws_id = _active_ws_id()
+    return jsonify(cba_hub.get_cba_admin_overview(ws_id, _public_base_url(ws_id)))
+
+
+@app.route("/api/cba/admin/ambassadors/<int:aid>", methods=["PUT", "DELETE"])
+def api_cba_admin_ambassador_item(aid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        res = cba_hub.delete_ambassador(ws_id, aid)
+        if not res.get("ok"):
+            return jsonify({"ok": False, "error": "Ambassadeur introuvable"}), 404
+        return jsonify(res)
+    data = request.get_json(force=True, silent=True) or {}
+    res = cba_hub.update_ambassador(ws_id, aid, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/cba/admin/ambassadors/<int:aid>/evaluate", methods=["POST"])
+def api_cba_admin_evaluate(aid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = cba_hub.evaluate_ambassador(_active_ws_id(), aid, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/cba/admin/prospects/<int:pid>", methods=["PUT"])
+def api_cba_admin_prospect_update(pid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = cba_hub.update_prospect(_active_ws_id(), pid, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/cba/admin/prospects/<int:pid>/validate-payment", methods=["POST"])
+def api_cba_admin_validate_payment(pid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = cba_hub.validate_prospect_payment(_active_ws_id(), pid, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("cba_validate_payment", f"pid={pid} comm={res['item']['commission_amount']}")
+    return jsonify(res)
+
+
+@app.route("/api/cba/admin/prospects/<int:pid>/pay-commission", methods=["POST"])
+def api_cba_admin_pay_commission(pid: int):
+    res = cba_hub.mark_commission_paid(_active_ws_id(), pid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/cba/admin/settings", methods=["GET", "PUT"])
+def api_cba_admin_settings():
+    ws_id = _active_ws_id()
+    if request.method == "PUT":
+        data = request.get_json(force=True, silent=True) or {}
+        return jsonify({"ok": True, "settings": cba_hub.save_cba_settings(ws_id, data)})
+    return jsonify({"settings": cba_hub.get_cba_settings(ws_id)})
+
+
+@app.route("/api/cba/admin/export-xlsx", methods=["GET"])
+def api_cba_admin_export_xlsx():
+    ws_id = _active_ws_id()
+    buf = cba_hub.export_cba_xlsx(ws_id, _public_base_url(ws_id))
+    return send_file(
+        buf,
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        as_attachment=True,
+        download_name="Reseau_CBA_500_MSF.xlsx",
+    )
 
 
 if __name__ == "__main__":

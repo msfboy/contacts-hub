@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Inscription Prospect CBA — {{ workspace.name }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 60%, #eef9fe 100%);
+      color: #02283d; min-height: 100vh; padding: 26px 16px;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .card { background: #fff; border: 1px solid #cde9f6; border-radius: 18px; padding: 24px; box-shadow: 0 14px 36px rgba(2,40,61,0.1); }
+    .hero { background: linear-gradient(135deg, #02283d 0%, #006e89 70%, #0e89ab 100%); border-radius: 16px; padding: 20px; color: #fff; margin-bottom: 16px; border-bottom: 3px solid #facc15; }
+    label.f { display: block; font-size: 12.5px; font-weight: 600; margin: 10px 0 4px; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #b8dfee; background: #f8fcff; font-size: 14px; font-family: inherit; }
+    .btn-gold { width: 100%; margin-top: 16px; border: 0; border-radius: 10px; padding: 12px; background: linear-gradient(135deg, #facc15, #eab308); color: #02283d; font-weight: 700; font-size: 14.5px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">🌐 Réseau Commercial CBA · MSF GROUP</div>
+      <h1 style="margin:4px 0;font-size:21px;">Enregistrement Prospect Qualifié</h1>
+      <p style="margin:0;font-size:13px;color:#e0f2fe;">Transmettez un prospect au service officiel des inscriptions avec attribution automatique à l'ambassadeur référent.</p>
+    </div>
+    <div class="card">
+      <form id="cbaProspForm">
+        <label class="f">Code Ambassadeur Référent *</label>
+        <input id="pAmb" required value="{{ prefill_code }}" placeholder="Ex: CBA-0001" style="text-transform:uppercase;font-weight:700;" />
+
+        <label class="f">Nom &amp; Prénom du prospect *</label>
+        <input id="pName" required placeholder="Ex: Komlan Mensah" />
+
+        <label class="f">Téléphone WhatsApp du prospect *</label>
+        <input id="pPhone" required placeholder="Ex: +228 90 12 34 56" />
+
+        <label class="f">E-mail du prospect (optionnel)</label>
+        <input id="pEmail" type="email" />
+
+        <label class="f">Formation souhaitée *</label>
+        <select id="pProg">
+          <option value="Formation Anglais Pratique" data-tier="standard">Formation Anglais Pratique (30 000 F)</option>
+          <option value="Bootcamp IA & Anglais" data-tier="ia">Bootcamp IA &amp; Anglais (10 000 F / 25 000 F)</option>
+          <option value="Program Aspire (36 Jours)" data-tier="standard">Program Aspire — Spécial Étudiants (30 000 F)</option>
+          <option value="MSF Kid Program (Vacances)" data-tier="standard">MSF Kid Program (25 000 F)</option>
+          <option value="MSF Digital Skills / Bureautique" data-tier="courte">Informatique &amp; Bureautique (Formation courte)</option>
+          <option value="MSF Business / Entreprise B2B" data-tier="entreprise">Formation Entreprise / PME (B2B)</option>
+        </select>
+
+        <label class="f">Prochaine action / Notes</label>
+        <input id="pNext" placeholder="Ex: Appeler ce soir pour test de niveau gratuit" />
+
+        <div style="margin-top:12px;font-size:12.5px;">
+          <label><input type="checkbox" id="pConsent" required /> Je confirme que le prospect a accepté de recevoir des informations officielles de MSF GROUP. *</label>
+        </div>
+        <div id="pRes" style="margin-top:10px;font-size:13px;"></div>
+        <button type="submit" class="btn-gold">🚀 Transmettre au Service Inscriptions</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById("cbaProspForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const sel = document.getElementById("pProg");
+      const tier = sel.options[sel.selectedIndex]?.dataset?.tier || "standard";
+      const resBox = document.getElementById("pRes");
+      resBox.textContent = "Enregistrement…";
+      try {
+        const res = await fetch("/api/cba/prospect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ambassador_code: document.getElementById("pAmb").value.trim().toUpperCase(),
+            full_name: document.getElementById("pName").value.trim(),
+            phone: document.getElementById("pPhone").value.trim(),
+            email: document.getElementById("pEmail").value.trim(),
+            desired_program: sel.value,
+            program_tier: tier,
+            next_action: document.getElementById("pNext").value.trim(),
+            consent_given: document.getElementById("pConsent").checked,
+          }),
+        });
+        const d = await res.json();
+        if (!res.ok || !d.ok) throw new Error(d.error || "Erreur lors de l'enregistrement.");
+        resBox.style.color = "#15803d";
+        resBox.innerHTML = `✅ Prospect <strong>${d.item.prospect_code}</strong> enregistré et attribué à <strong>${d.item.ambassador_code}</strong> !`;
+        document.getElementById("cbaProspForm").reset();
+        document.getElementById("pAmb").value = d.item.ambassador_code;
+      } catch (ex) {
+        resBox.style.color = "#dc2626";
+        resBox.textContent = ex.message;
+      }
+    });
+  </script>
+</body>
+</html>

@@ -83,6 +83,10 @@
           <span class="nav-icon">🚀</span>
           <span>Croissance &amp; Closing</span>
         </button>
+        <button class="nav-item" data-tab="cba-network">
+          <span class="nav-icon">🌐</span>
+          <span>Réseau CBA 500</span>
+        </button>
 
         <div class="nav-section-label">Finances &amp; Événements</div>
         <button class="nav-item" data-tab="payments">
@@ -3415,6 +3419,147 @@ Virement</textarea></label>
         </div>
       </section>
 
+      <!-- TAB: RÉSEAU COMMERCIAL 500 AMBASSADEURS (CBA) -->
+      <section class="tab-panel" id="tab-cba-network">
+        <header class="page-header">
+          <div>
+            <h1>🌐 Réseau Commercial — 500 Campus Business Ambassadors (CBA)</h1>
+            <p class="subtitle">Recrutement automatisé par lien public, attribution équipes/zones, formation 100 pts, suivi prospects &amp; commissions validées.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a class="btn btn-secondary btn-sm" href="/cba/rejoindre" target="_blank" rel="noopener">👁️ Formulaire Candidature</a>
+            <a class="btn btn-secondary btn-sm" href="/cba/prospect" target="_blank" rel="noopener">📝 Formulaire Prospect</a>
+            <a class="btn btn-secondary btn-sm" href="/api/cba/admin/export-xlsx">📥 Export Excel (.xlsx)</a>
+            <button type="button" class="btn btn-primary btn-sm" id="refreshCbaBtn">↻ Actualiser</button>
+          </div>
+        </header>
+
+        <!-- RECRUITMENT PUBLIC LINK BANNER -->
+        <div class="card" style="background:linear-gradient(135deg,#02283d 0%,#006e89 100%);color:#fff;margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+            <div style="flex:1;min-width:260px;">
+              <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">🔗 Lien d'Inscription Automatique (à partager sur WhatsApp / Campus)</div>
+              <div style="display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap;">
+                <input type="text" id="cbaJoinUrlInput" class="input" readonly style="flex:1;min-width:220px;background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.3);font-weight:600;" />
+                <button type="button" class="btn btn-sm" id="cbaCopyJoinUrlBtn" style="background:#facc15;color:#02283d;font-weight:700;">📋 Copier Lien</button>
+                <button type="button" class="btn btn-sm" id="cbaCopyPitchBtn" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.3);">📣 Copier Annonce Recrutement WA</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPIs -->
+        <div class="kpi-grid" style="margin-bottom:14px;">
+          <div class="kpi-card"><span>Ambassadeurs (/ 500)</span><strong id="cbaKpiRecruited">0 / 500</strong></div>
+          <div class="kpi-card"><span>Validés Formation</span><strong id="cbaKpiValidated">0</strong></div>
+          <div class="kpi-card"><span>Prospects Transmis</span><strong id="cbaKpiProspects">0</strong></div>
+          <div class="kpi-card"><span>Ventes Payées</span><strong id="cbaKpiPaid" style="color:#15803d;">0</strong></div>
+          <div class="kpi-card"><span>CA Attribué</span><strong id="cbaKpiRev">0 FCFA</strong></div>
+          <div class="kpi-card"><span>Commissions Dues / Payées</span><strong id="cbaKpiComm" style="color:#b45309;">0 FCFA</strong></div>
+        </div>
+
+        <!-- 90-DAY PLAN -->
+        <div class="card" style="margin-bottom:14px;">
+          <strong style="font-size:13.5px;">📅 Plan de Déploiement 90 Jours (Section 12 du Manuel)</strong>
+          <div id="cbaMilestonesRow" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px;margin-top:10px;"></div>
+        </div>
+
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="cba-ambassadors">👥 Ambassadeurs &amp; Évaluations</button>
+          <button class="subtab" data-subtab="cba-prospects">📋 Prospects &amp; Commissions</button>
+          <button class="subtab" data-subtab="cba-zones">🗺️ Zones &amp; Rapport Hebdo</button>
+          <button class="subtab" data-subtab="cba-settings">⚙️ Barèmes &amp; Règles</button>
+        </div>
+
+        <!-- 1. AMBASSADEURS -->
+        <div class="subtab-panel active" id="subtab-cba-ambassadors">
+          <div class="card table-card">
+            <div class="browser-header">
+              <strong>Annuaire des Ambassadeurs (Auto-inscrits &amp; Équipe)</strong>
+              <input type="text" id="cbaAmbSearch" class="input" style="max-width:260px;" placeholder="Filtrer par nom, code CBA, zone…" />
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Code</th>
+                    <th>Ambassadeur</th>
+                    <th>Zone &amp; Équipe</th>
+                    <th>Rôle</th>
+                    <th>Formation (100 pts)</th>
+                    <th>Ventes / CA</th>
+                    <th>Comm. Dues</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cbaAmbTbody"><tr><td colspan="8" class="empty-cell">Chargement…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. PROSPECTS & COMMISSIONS -->
+        <div class="subtab-panel" id="subtab-cba-prospects">
+          <div class="card table-card">
+            <div class="browser-header">
+              <strong>Registre Commercial Prospects &amp; Validation Commissions (Section 8 &amp; 9)</strong>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>ID</th>
+                    <th>Code CBA</th>
+                    <th>Prospect</th>
+                    <th>Programme</th>
+                    <th>Statut</th>
+                    <th>Paiement Client</th>
+                    <th>Commission</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="cbaProspTbody"><tr><td colspan="8" class="empty-cell">Chargement…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. ZONES & RAPPORT HEBDO -->
+        <div class="subtab-panel" id="subtab-cba-zones">
+          <div class="card table-card">
+            <div class="browser-header"><strong>Synthèse par Zone (Annexe B du Manuel)</strong></div>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Zone</th><th>Ambassadeurs</th><th>Validés</th><th>Prospects</th><th>Ventes Payées</th><th>CA Attribué</th><th>Commissions</th></tr>
+                </thead>
+                <tbody id="cbaZonesTbody"><tr><td colspan="7" class="empty-cell">Aucune zone active.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- 4. BARÈMES & RÈGLES -->
+        <div class="subtab-panel" id="subtab-cba-settings">
+          <div class="card">
+            <h3 style="margin-bottom:10px;">⚙️ Barème des Commissions &amp; Paramètres Officiels</h3>
+            <form id="cbaSettingsForm">
+              <div class="form-grid">
+                <label class="field"><span>Commission Formation Courte (FCFA)</span><input type="number" id="cbaSetCourte" class="input" min="0" /></label>
+                <label class="field"><span>Commission Formation Standard (FCFA)</span><input type="number" id="cbaSetStandard" class="input" min="0" /></label>
+                <label class="field"><span>Commission Formation IA (FCFA)</span><input type="number" id="cbaSetIa" class="input" min="0" /></label>
+                <label class="field"><span>Commission Formation Entreprise B2B (FCFA)</span><input type="number" id="cbaSetEnt" class="input" min="0" /></label>
+                <label class="field"><span>Seuil validation formation (/100)</span><input type="number" id="cbaSetThresh" class="input" min="1" max="100" /></label>
+                <label class="field"><span>Objectif réseau (Ambassadeurs)</span><input type="number" id="cbaSetTarget" class="input" min="10" /></label>
+                <label class="field"><span>WhatsApp officiel inscriptions</span><input type="text" id="cbaSetWa" class="input" /></label>
+                <label class="field"><span>Adresse officielle MSF GROUP</span><input type="text" id="cbaSetAddr" class="input" /></label>
+              </div>
+              <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px;">💾 Enregistrer le barème CBA</button>
+            </form>
+          </div>
+        </div>
+      </section>
+
       <!-- TAB 7: HISTORY -->
       <section class="tab-panel" id="tab-history">
         <header class="page-header">
@@ -3979,6 +4124,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261204-aspire-flyer"></script>
+  <script src="/static/app.js?v=20261204-cba500"></script>
 </body>
 </html>
