@@ -331,6 +331,19 @@ def _resolve_broadcast_media(media_url: str) -> Optional[Dict[str, str]]:
         return None
 
 
+def recover_interrupted_broadcasts() -> int:
+    """Mark orphaned 'running' broadcasts (after server restart) as 'interrupted' so they can be resumed."""
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT id FROM wa_broadcasts WHERE status = 'running'").fetchall()
+        recovered = 0
+        for r in rows:
+            bid = int(r["id"])
+            if bid not in _stop_flags:
+                conn.execute("UPDATE wa_broadcasts SET status = 'interrupted' WHERE id = ?", (bid,))
+                recovered += 1
+        return recovered
+
+
 def create_and_start_broadcast(
     name: str,
     message_tpl: str,
@@ -338,12 +351,15 @@ def create_and_start_broadcast(
     delay_min: int = 18,
     delay_max: int = 40,
     media_url: str = "",
+    workspace_id: int = 1,
 ) -> Dict[str, Any]:
     st = wa_client.bridge_get("/status", timeout=3.0)
     if st.get("state") != "connected":
         return {"ok": False, "error": "WhatsApp n'est pas connecté. Scannez d'abord le QR Code dans l'onglet WhatsApp Interne."}
 
     filters = dict(filters or {})
+    ws_id = int(workspace_id or filters.get("workspace_id") or 1)
+    filters["workspace_id"] = ws_id
     media_url = (media_url or filters.get("media_url") or "").strip()
     if media_url:
         filters["media_url"] = media_url
@@ -359,10 +375,10 @@ def create_and_start_broadcast(
     with db.get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO wa_broadcasts (name, message_tpl, filter_json, delay_min_sec, delay_max_sec, status, total_count, created_at)
-            VALUES (?, ?, ?, ?, ?, 'running', ?, ?)
+            INSERT INTO wa_broadcasts (name, message_tpl, filter_json, delay_min_sec, delay_max_sec, status, total_count, workspace_id, created_at)
+            VALUES (?, ?, ?, ?, ?, 'running', ?, ?, ?)
             """,
-            (name.strip() or f"Campagne WA {now[:10]}", message_tpl.strip(), json.dumps(filters), d_min, d_max, len(audience), now),
+            (name.strip() or f"Campagne WA {now[:10]}", message_tpl.strip(), json.dumps(filters), d_min, d_max, len(audience), ws_id, now),
         )
         bid = cur.lastrowid
         for c in audience:
@@ -377,7 +393,11 @@ def create_and_start_broadcast(
 
     stop_ev = threading.Event()
     _stop_flags[bid] = stop_ev
-    threading.Thread(target=_run_broadcast_worker, args=(bid, message_tpl, audience, d_min, d_max, stop_ev, media_url), daemon=True).start()
+    threading.Thread(
+        target=_run_broadcast_worker,
+        args=(bid, message_tpl, audience, d_min, d_max, stop_ev, media_url, 0, 0),
+        daemon=True,
+    ).start()
     return {"ok": True, "broadcast_id": bid, "total_count": len(audience)}
 
 
@@ -389,9 +409,11 @@ def _run_broadcast_worker(
     d_max: int,
     stop_ev: threading.Event,
     media_url: str = "",
+    initial_sent: int = 0,
+    initial_failed: int = 0,
 ) -> None:
-    sent = 0
-    failed = 0
+    sent = int(initial_sent or 0)
+    failed = int(initial_failed or 0)
     media_payload = _resolve_broadcast_media(media_url)
     for idx, c in enumerate(audience):
         if stop_ev.is_set():
@@ -460,6 +482,66 @@ def _run_broadcast_worker(
     _stop_flags.pop(bid, None)
 
 
+def resume_broadcast(bid: int, workspace_id: Optional[int] = None) -> Dict[str, Any]:
+    """Resume a stopped or interrupted broadcast for remaining 'pending' recipients."""
+    st = wa_client.bridge_get("/status", timeout=3.0)
+    if st.get("state") != "connected":
+        return {"ok": False, "error": "WhatsApp n'est pas connecté. Scannez d'abord le QR Code."}
+
+    with db.get_conn() as conn:
+        b = conn.execute("SELECT * FROM wa_broadcasts WHERE id = ?", (int(bid),)).fetchone()
+        if not b:
+            return {"ok": False, "error": "Campagne introuvable."}
+        if workspace_id is not None and int(b["workspace_id"] or 1) != int(workspace_id):
+            return {"ok": False, "error": "Campagne introuvable."}
+        if b["status"] not in ("stopped", "interrupted"):
+            return {"ok": False, "error": "Seule une campagne arrêtée ou interrompue peut être reprise."}
+
+        rows = conn.execute(
+            """
+            SELECT r.id AS _rec_id, r.contact_id, r.phone, r.full_name,
+                   COALESCE(c.first_name, '') AS first_name,
+                   COALESCE(c.last_name, '') AS last_name,
+                   COALESCE(c.company, '') AS company
+            FROM wa_broadcast_recipients r
+            LEFT JOIN contacts c ON c.id = r.contact_id
+            WHERE r.broadcast_id = ? AND r.status = 'pending'
+            ORDER BY r.id ASC
+            """,
+            (int(bid),),
+        ).fetchall()
+        pending_aud = [dict(r) for r in rows]
+        if not pending_aud:
+            conn.execute("UPDATE wa_broadcasts SET status = 'completed', completed_at = ? WHERE id = ?", (_now(), int(bid)))
+            return {"ok": False, "error": "Tous les destinataires ont déjà été traités."}
+        conn.execute("UPDATE wa_broadcasts SET status = 'running', completed_at = '' WHERE id = ?", (int(bid),))
+
+    try:
+        filt = json.loads(b["filter_json"] or "{}")
+    except Exception:
+        filt = {}
+    media_url = (filt.get("media_url") or "").strip()
+
+    stop_ev = threading.Event()
+    _stop_flags[int(bid)] = stop_ev
+    threading.Thread(
+        target=_run_broadcast_worker,
+        args=(
+            int(bid),
+            b["message_tpl"],
+            pending_aud,
+            int(b["delay_min_sec"] or 18),
+            int(b["delay_max_sec"] or 40),
+            stop_ev,
+            media_url,
+            int(b["sent_count"] or 0),
+            int(b["failed_count"] or 0),
+        ),
+        daemon=True,
+    ).start()
+    return {"ok": True, "broadcast_id": int(bid), "remaining_count": len(pending_aud)}
+
+
 def stop_broadcast(bid: int) -> Dict[str, Any]:
     ev = _stop_flags.get(bid)
     if ev:
@@ -469,9 +551,16 @@ def stop_broadcast(bid: int) -> Dict[str, Any]:
     return {"ok": True}
 
 
-def list_broadcasts() -> List[Dict[str, Any]]:
+def list_broadcasts(workspace_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    recover_interrupted_broadcasts()
     with db.get_conn() as conn:
-        rows = conn.execute("SELECT * FROM wa_broadcasts ORDER BY id DESC LIMIT 30").fetchall()
+        if workspace_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM wa_broadcasts WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT 30",
+                (int(workspace_id),),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM wa_broadcasts ORDER BY id DESC LIMIT 30").fetchall()
         return [dict(r) for r in rows]
 
 

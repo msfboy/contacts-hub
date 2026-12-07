@@ -15,6 +15,7 @@ const state = {
   uploadFiles: [],
   templates: [],
   charts: {},
+  isAdmin: true,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -34,7 +35,7 @@ function safeUrl(raw) {
   try {
     const u = new URL(s, window.location.origin);
     if (u.protocol === "http:" || u.protocol === "https:") return u.href;
-  } catch {}
+  } catch { }
   return "#";
 }
 
@@ -100,7 +101,7 @@ async function refreshCsrfToken() {
       meta.setAttribute("content", d.csrf_token);
       return d.csrf_token;
     }
-  } catch (_) {}
+  } catch (_) { }
   return "";
 }
 
@@ -419,8 +420,8 @@ async function loadDashboard() {
     if (hotBox) {
       hotBox.innerHTML = hotItems.length
         ? hotItems
-            .map(
-              (c) => `
+          .map(
+            (c) => `
               <div class="dash-action-row">
                 <div style="min-width:0;">
                   <div style="font-weight:600;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(c.full_name || c.email)} ${scoreBadge(c.lead_score)}</div>
@@ -433,8 +434,8 @@ async function loadDashboard() {
                 </div>
               </div>
             `
-            )
-            .join("")
+          )
+          .join("")
         : '<div class="empty-cell">Aucun prospect chaud en attente.</div>';
 
       hotBox.querySelectorAll(".dash-hot-call").forEach((b) => {
@@ -485,9 +486,9 @@ async function loadDashboard() {
 
     $("topDomainsList").innerHTML = (s.top_domains || []).length
       ? s.top_domains
-          .slice(0, 5)
-          .map((d) => `<div class="domain-row"><span>@${esc(d.domain)}</span><strong>${d.count}</strong></div>`)
-          .join("")
+        .slice(0, 5)
+        .map((d) => `<div class="domain-row"><span>@${esc(d.domain)}</span><strong>${d.count}</strong></div>`)
+        .join("")
       : '<div class="empty-cell">Aucun domaine pour le moment.</div>';
 
     if (typeof Chart === "undefined") return;
@@ -626,7 +627,7 @@ async function loadExecutiveBrief() {
     if (ul) {
       ul.innerHTML = (b.recommendations || []).map((r) => `<li>${esc(r)}</li>`).join("");
     }
-  } catch {}
+  } catch { }
 }
 
 function _stripEmojisForSpeech(txt) {
@@ -723,7 +724,7 @@ async function loadWaAutopilot() {
     const cfg = await api("/api/wa/autopilot");
     if ($("waAutopilotToggle")) $("waAutopilotToggle").checked = Boolean(cfg.enabled);
     if ($("waAutopilotEscInput")) $("waAutopilotEscInput").value = cfg.escalation_keywords || "";
-  } catch {}
+  } catch { }
 }
 $("saveWaAutopilotBtn")?.addEventListener("click", async () => {
   try {
@@ -796,9 +797,9 @@ $("wfCreateBtn")?.addEventListener("click", async () => {
   if (!name || !val) return toast("Nom de la règle et valeur d'action requis.", "error");
   const action_config =
     action_type === "add_tag" ? { tag: val }
-    : action_type === "create_task" ? { title: val, due_days: 0 }
-    : action_type === "update_status" ? { status: val }
-    : { message: val };
+      : action_type === "create_task" ? { title: val, due_days: 0 }
+        : action_type === "update_status" ? { status: val }
+          : { message: val };
   try {
     await api("/api/workflows", {
       method: "POST",
@@ -916,12 +917,12 @@ async function loadContacts() {
           const initials = (c.full_name || c.email || "?").slice(0, 2).toUpperCase();
           const tagsHtml = c.tags
             ? c.tags
-                .split(",")
-                .map((t) => {
-                  const clean = t.trim();
-                  return `<span class="badge badge-tag clickable-tag" data-tag="${esc(clean)}" style="cursor:pointer;" title="Cliquer pour filtrer par ce tag">${esc(clean)}</span>`;
-                })
-                .join("")
+              .split(",")
+              .map((t) => {
+                const clean = t.trim();
+                return `<span class="badge badge-tag clickable-tag" data-tag="${esc(clean)}" style="cursor:pointer;" title="Cliquer pour filtrer par ce tag">${esc(clean)}</span>`;
+              })
+              .join("")
             : '<span style="color:#cbd5e1">—</span>';
           const webLink = c.website
             ? `<a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer" style="font-size:11.5px;color:#4f46e5;text-decoration:none;">🌐</a>`
@@ -1357,7 +1358,7 @@ async function loadQualityHealth() {
     if ($("qualPhoneDups")) $("qualPhoneDups").textContent = String(h.phone_duplicates || 0);
     if ($("qualOtherDups")) $("qualOtherDups").textContent = String((h.name_duplicates || 0) + (h.email_duplicates || 0));
     if ($("qualInvalidMx")) $("qualInvalidMx").textContent = `${h.invalid_mx || 0} / ${h.generic_emails || 0}`;
-  } catch {}
+  } catch { }
 }
 
 function renderDuplicateGroups() {
@@ -1378,8 +1379,8 @@ function renderDuplicateGroups() {
         </div>
         <div class="dup-list">
           ${g.contacts
-            .map(
-              (c, ci) => `
+          .map(
+            (c, ci) => `
             <label class="dup-item">
               <input type="radio" name="primary-${idx}" value="${c.id}" ${ci === 0 ? "checked" : ""} />
               <strong>${esc(c.email)}</strong>
@@ -1388,8 +1389,8 @@ function renderDuplicateGroups() {
               <span class="subtitle">${esc(c.phone || "")} ${esc(c.company || "")}</span>
             </label>
           `
-            )
-            .join("")}
+          )
+          .join("")}
         </div>
       </div>
     `
@@ -1554,8 +1555,8 @@ function showPreviewModal(data) {
   $("previewSummary").innerHTML = `<strong>${data.total}</strong> contact(s) détecté(s) dans ce fichier (affichage des ${data.sample.length} premiers).`;
   $("previewTbody").innerHTML = data.sample.length
     ? data.sample
-        .map(
-          (r) => `
+      .map(
+        (r) => `
         <tr>
           <td>${esc(r.email)}</td>
           <td>${esc(r.full_name || `${r.first_name || ""} ${r.last_name || ""}`.trim() || "—")}</td>
@@ -1563,8 +1564,8 @@ function showPreviewModal(data) {
           <td>${esc(r.company || "—")}</td>
         </tr>
       `
-        )
-        .join("")
+      )
+      .join("")
     : '<tr><td colspan="4" class="empty-cell">Aucune adresse email détectée dans ce fichier.</td></tr>';
   $("previewModal").classList.remove("hidden");
 }
@@ -1692,11 +1693,10 @@ async function loadDriveFiles() {
           <tr>
             <td class="col-check">${f.isFolder ? "" : `<input type="checkbox" class="drive-check" data-id="${esc(f.id)}" />`}</td>
             <td>
-              ${
-                f.isFolder
-                  ? `<button class="folder-link" data-folder-id="${esc(f.id)}" data-folder-name="${esc(f.name)}">${icon} ${esc(f.name)}</button>`
-                  : `<span>${icon} ${esc(f.name)}</span>`
-              }
+              ${f.isFolder
+            ? `<button class="folder-link" data-folder-id="${esc(f.id)}" data-folder-name="${esc(f.name)}">${icon} ${esc(f.name)}</button>`
+            : `<span>${icon} ${esc(f.name)}</span>`
+          }
             </td>
             <td><span class="badge badge-manual">${esc(f.mimeType.replace("application/vnd.google-apps.", "Google "))}</span></td>
             <td>${fmtSize(f.size)}</td>
@@ -2245,7 +2245,7 @@ async function loadWebhookInfo() {
       `  -H "Content-Type: application/json" \\\n` +
       `  -H "X-API-Key: ${data.token}" \\\n` +
       `  -d '{"email":"client@entreprise.com","full_name":"Amadou Diallo","company":"Tech Afrique","phone":"+22507000000","tag":"n8n"}'`;
-  } catch {}
+  } catch { }
 }
 
 $("regenWebhookBtn").addEventListener("click", async () => {
@@ -2287,7 +2287,7 @@ async function loadSmtp() {
     $("smtpPort").value = cfg.port || 587;
     $("smtpUser").value = cfg.username || "";
     $("smtpFromName").value = cfg.from_name || "";
-  } catch {}
+  } catch { }
 }
 
 $("saveSmtpBtn").addEventListener("click", async () => {
@@ -2774,8 +2774,8 @@ async function loadTasks() {
         const dateBadge = overdue
           ? `<span class="badge badge-st-unsubscribed">En retard (${esc(t.due_date)})</span>`
           : isToday
-          ? `<span class="badge badge-st-followup">Aujourd'hui</span>`
-          : `<span class="badge badge-manual">${esc(t.due_date)}</span>`;
+            ? `<span class="badge badge-st-followup">Aujourd'hui</span>`
+            : `<span class="badge badge-manual">${esc(t.due_date)}</span>`;
         return `
           <tr style="${t.done ? "opacity:0.55;text-decoration:line-through;" : ""}">
             <td class="col-check"><input type="checkbox" class="task-toggle" data-id="${t.id}" ${t.done ? "checked" : ""} /></td>
@@ -3117,12 +3117,13 @@ async function callContact(contact, opts = {}) {
     toast(`Appel lancé & enregistré pour ${contact.full_name || contact.email} (${tel})`, "success");
     refreshAll();
     if (opts.refreshProfile) openProfileModal(contact.id);
-  } catch {}
+  } catch { }
 }
 
 // ---------------- INTERNAL WHATSAPP INBOX (QR BRIDGE) ----------------
 let waActiveChat = null;
 let waPollTimer = null;
+let waStatusRetryTimer = null;
 let waPollingActive = false;
 let waLastState = "offline";
 let waConversationsCache = [];
@@ -3132,6 +3133,10 @@ function stopWaPolling() {
   if (waPollTimer) {
     clearTimeout(waPollTimer);
     waPollTimer = null;
+  }
+  if (waStatusRetryTimer) {
+    clearTimeout(waStatusRetryTimer);
+    waStatusRetryTimer = null;
   }
 }
 
@@ -3155,6 +3160,10 @@ function initWaInbox() {
 }
 
 async function refreshWaStatus(silent = false) {
+  if (waStatusRetryTimer) {
+    clearTimeout(waStatusRetryTimer);
+    waStatusRetryTimer = null;
+  }
   try {
     const st = await api("/api/wa/status");
     waLastState = st.state || "offline";
@@ -3165,8 +3174,10 @@ async function refreshWaStatus(silent = false) {
     const connectBtn = $("waConnectBtn");
     const syncBtn = $("waSyncBtn");
     const logoutBtn = $("waLogoutBtn");
+    const resetQrBtn = $("waResetQrBtn");
     if (!pill) return;
 
+    const canManageSession = Boolean(state.isAdmin);
     const dbCounts = st.db_counts || { contacts: 0, messages: 0 };
     if (st.state === "connected") {
       pill.className = "wa-status-pill connected";
@@ -3175,7 +3186,8 @@ async function refreshWaStatus(silent = false) {
       qrCard.classList.add("hidden");
       connectBtn.classList.add("hidden");
       syncBtn.classList.remove("hidden");
-      logoutBtn.classList.remove("hidden");
+      logoutBtn?.classList.toggle("hidden", !canManageSession);
+      resetQrBtn?.classList.toggle("hidden", !canManageSession);
     } else if (st.state === "qr" && st.qr) {
       pill.className = "wa-status-pill qr";
       pill.textContent = "🟡 Scannez le QR Code";
@@ -3184,7 +3196,8 @@ async function refreshWaStatus(silent = false) {
       qrCard.classList.remove("hidden");
       connectBtn.classList.add("hidden");
       syncBtn.classList.add("hidden");
-      logoutBtn.classList.add("hidden");
+      logoutBtn?.classList.add("hidden");
+      resetQrBtn?.classList.add("hidden");
     } else if (st.state === "connecting" || (st.hasSavedSession && !st.manualLogout)) {
       pill.className = "wa-status-pill qr";
       pill.textContent = "🔄 Reconnexion automatique…";
@@ -3192,8 +3205,11 @@ async function refreshWaStatus(silent = false) {
       qrCard.classList.add("hidden");
       connectBtn.classList.add("hidden");
       syncBtn.classList.add("hidden");
-      logoutBtn.classList.add("hidden");
-      setTimeout(() => refreshWaStatus(true), 3500);
+      logoutBtn?.classList.add("hidden");
+      resetQrBtn?.classList.toggle("hidden", !canManageSession);
+      if (!waPollingActive) {
+        waStatusRetryTimer = setTimeout(() => refreshWaStatus(true), 3500);
+      }
     } else {
       pill.className = "wa-status-pill offline";
       pill.textContent = "⚪ Non connecté";
@@ -3201,7 +3217,8 @@ async function refreshWaStatus(silent = false) {
       qrCard.classList.add("hidden");
       connectBtn.classList.remove("hidden");
       syncBtn.classList.add("hidden");
-      logoutBtn.classList.add("hidden");
+      logoutBtn?.classList.add("hidden");
+      resetQrBtn?.classList.add("hidden");
     }
   } catch (e) {
     if (!silent) toast(e.message, "error");
@@ -3213,6 +3230,14 @@ async function loadWaConversations(silent = false) {
     const q = ($("waConvSearch")?.value || "").trim();
     const data = await api(`/api/wa/conversations?q=${encodeURIComponent(q)}`);
     waConversationsCache = data.items || [];
+    if (!q) {
+      const unreadCnt = waConversationsCache.filter((c) => !c.last_from_me).length;
+      [$("waUnreadBadge"), $("waUnreadNavBadge")].forEach((b) => {
+        if (!b) return;
+        b.textContent = unreadCnt > 99 ? "99+" : String(unreadCnt);
+        b.classList.toggle("hidden", unreadCnt <= 0);
+      });
+    }
     const box = $("waConvList");
     if (!box) return;
     const unreadOnly = Boolean($("waUnreadOnlyToggle")?.checked);
@@ -3274,8 +3299,20 @@ async function loadWaMessages(chat, silent = false) {
     box.innerHTML = msgs
       .map((m) => {
         const dt = (m.sent_at || "").replace("T", " ").slice(0, 16);
+        let mediaHtml = "";
+        const mUrl = String(m.media_url || "").trim();
+        if (mUrl.startsWith("/uploads/")) {
+          if (m.media_type === "image") {
+            mediaHtml = `<a href="${esc(mUrl)}" target="_blank" rel="noopener"><img src="${esc(mUrl)}" alt="Image WhatsApp" style="max-width:220px;max-height:190px;border-radius:8px;display:block;margin-bottom:6px;object-fit:cover;" /></a>`;
+          } else if (m.media_type === "audio") {
+            mediaHtml = `<audio controls src="${esc(mUrl)}" style="max-width:230px;height:36px;display:block;margin-bottom:6px;"></audio>`;
+          } else {
+            mediaHtml = `<div style="margin-bottom:5px;"><a href="${esc(mUrl)}" target="_blank" rel="noopener" style="font-weight:700;text-decoration:underline;color:inherit;">📎 Ouvrir la pièce jointe</a></div>`;
+          }
+        }
         return `
           <div class="wa-bubble ${m.from_me ? "out" : "in"}">
+            ${mediaHtml}
             <div>${esc(m.body)}</div>
             <div class="wa-bubble-meta">${esc(dt)} ${m.from_me ? "✓" : ""}</div>
           </div>
@@ -3285,7 +3322,7 @@ async function loadWaMessages(chat, silent = false) {
     if (!silent || wasAtBottom) {
       box.scrollTop = box.scrollHeight;
     }
-  } catch {}
+  } catch { }
 }
 
 function openInternalWaChat(chat, prefillText = "") {
@@ -3462,9 +3499,29 @@ $("waConnectBtn")?.addEventListener("click", async () => {
 });
 $("waLogoutBtn")?.addEventListener("click", async () => {
   if (!confirm("Déconnecter votre session WhatsApp de ContactsHub ?")) return;
-  await api("/api/wa/logout", { method: "POST" });
-  toast("Session WhatsApp déconnectée.", "info");
-  refreshWaStatus();
+  try {
+    await api("/api/wa/logout", { method: "POST" });
+    toast("Session WhatsApp déconnectée.", "info");
+    refreshWaStatus();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+$("waResetQrBtn")?.addEventListener("click", async () => {
+  if (!confirm("Réinitialiser la session WhatsApp et générer un nouveau QR Code ?")) return;
+  try {
+    $("waStatusPill").className = "wa-status-pill qr";
+    $("waStatusPill").textContent = "🟡 Génération d'un nouveau QR…";
+    await api("/api/wa/connect", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reset: true }),
+    });
+    setTimeout(() => refreshWaStatus(true), 1200);
+    setTimeout(() => refreshWaStatus(true), 3000);
+  } catch (e) {
+    toast(e.message, "error");
+  }
 });
 $("waAttachBtn")?.addEventListener("click", () => {
   if (!waActiveChat) return toast("Sélectionnez d'abord une discussion WhatsApp.", "error");
@@ -3675,15 +3732,15 @@ function renderWaGroupsTable() {
       if (mtbody) {
         mtbody.innerHTML = (g.participants || []).length
           ? g.participants
-              .map(
-                (p) => `
+            .map(
+              (p) => `
                 <tr>
                   <td>${esc(p.name || "—")}</td>
                   <td><strong>${esc(p.phone)}</strong></td>
                   <td>${p.isAdmin ? '<span class="badge badge-st-followup">Admin</span>' : '<span class="badge badge-manual">Membre</span>'}</td>
                 </tr>`
-              )
-              .join("")
+            )
+            .join("")
           : '<tr><td colspan="3" class="empty-cell">Aucun numéro non masqué disponible dans ce groupe. WhatsApp masque par confidentialité les numéros (@lid) des membres non enregistrés dans certains groupes ou Communautés tant qu’il n’y a pas eu d’échange direct.</td></tr>';
       }
       $("waGroupMembersCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -3800,7 +3857,7 @@ async function loadWaTemplates() {
       $("waTplName").value = chosen.name;
       $("waTplBody").value = chosen.body;
     }
-  } catch {}
+  } catch { }
 }
 
 $("waTemplateSelect").addEventListener("change", (e) => {
@@ -3839,8 +3896,8 @@ async function loadHotSignals() {
     const wTbody = $("waReadyTbody");
     wTbody.innerHTML = ready.length
       ? ready
-          .map(
-            (c) => `
+        .map(
+          (c) => `
           <tr>
             <td><strong>${esc(c.full_name || c.email)}</strong><div class="contact-role">${esc(c.company || c.country || "")}</div></td>
             <td>${esc(c.phone)}</td>
@@ -3848,8 +3905,8 @@ async function loadHotSignals() {
             <td class="col-actions"><button class="btn btn-primary btn-sm wa-send-one" data-id="${c.id}">💬 WhatsApp</button></td>
           </tr>
         `
-          )
-          .join("")
+        )
+        .join("")
       : '<tr><td colspan="4" class="empty-cell">Aucun contact avec numéro de téléphone.</td></tr>';
 
     wTbody.querySelectorAll(".wa-send-one").forEach((btn) => {
@@ -3862,8 +3919,8 @@ async function loadHotSignals() {
     const sigs = data.signals || [];
     $("hotSignalsList").innerHTML = sigs.length
       ? sigs
-          .map(
-            (s) => `
+        .map(
+          (s) => `
           <div class="timeline-item">
             <div>
               <strong>${esc(s.full_name || s.email)}</strong> ${scoreBadge(s.lead_score)}
@@ -3874,14 +3931,14 @@ async function loadHotSignals() {
             </div>
           </div>
         `
-          )
-          .join("")
+        )
+        .join("")
       : '<div class="empty-cell">Partagez une page de capture ou un lien tracké pour voir vos prospects chauds apparaître ici !</div>';
 
     $("hotSignalsList").querySelectorAll(".sig-prof-btn").forEach((btn) => {
       btn.addEventListener("click", () => openProfileModal(Number(btn.dataset.id)));
     });
-  } catch {}
+  } catch { }
 }
 
 async function loadTrackedLinks() {
@@ -3920,7 +3977,7 @@ $("createLinkBtn").addEventListener("click", async () => {
     });
     $("linkTitleInput").value = "";
     $("linkUrlInput").value = "";
-    navigator.clipboard.writeText(res.short_url).catch(() => {});
+    navigator.clipboard.writeText(res.short_url).catch(() => { });
     toast(`Lien tracké créé et copié : ${res.short_url}`, "success");
     loadTrackedLinks();
   } catch (e) {
@@ -4019,8 +4076,8 @@ $("runB2bCrawlBtn").addEventListener("click", async () => {
 
     $("b2bResultsTbody").innerHTML = lastB2bProspects.length
       ? lastB2bProspects
-          .map(
-            (p) => `
+        .map(
+          (p) => `
           <tr>
             <td><strong>${esc(p.email)}</strong></td>
             <td>${esc(p.company || "—")}</td>
@@ -4028,8 +4085,8 @@ $("runB2bCrawlBtn").addEventListener("click", async () => {
             <td>${p.industry ? `<span class="badge badge-tag">${esc(p.industry)}</span>` : "—"}</td>
           </tr>
         `
-          )
-          .join("")
+        )
+        .join("")
       : `<tr><td colspan="4" class="empty-cell">${res.sites_scanned} site(s) scanné(s), aucun email public détecté.</td></tr>`;
     toast(`${lastB2bProspects.length} prospect(s) extrait(s) sur ${res.sites_scanned} site(s) !`, "success");
   } catch (e) {
@@ -4065,7 +4122,7 @@ async function loadClosingSettings() {
     $("closeBookingUrl").value = data.booking_url || "";
     $("closePaymentUrl").value = data.payment_url || "";
     $("paymentWebhookDisplay").textContent = `POST ${data.payment_webhook_url}  (Header X-API-Key: ${data.webhook_token})`;
-  } catch {}
+  } catch { }
 }
 
 $("saveClosingBtn").addEventListener("click", async () => {
@@ -4303,8 +4360,8 @@ async function loadFormSubmissions(fid) {
   $("tfSubCount").textContent = `${items.length} inscrit(s)`;
   $("tfSubsTbody").innerHTML = items.length
     ? items
-        .map(
-          (s) => `
+      .map(
+        (s) => `
         <tr>
           <td><code>${esc(s.dossier_num || "—")}</code></td>
           <td><strong>${esc(s.full_name || "—")}</strong></td>
@@ -4314,8 +4371,8 @@ async function loadFormSubmissions(fid) {
           <td>${esc((s.submitted_at || "").replace("T", " "))}</td>
         </tr>
       `
-        )
-        .join("")
+      )
+      .join("")
     : '<tr><td colspan="6" class="empty-cell">Aucune inscription enregistrée pour ce formulaire.</td></tr>';
   $("tfSubmissionsCard").scrollIntoView({ behavior: "smooth" });
 }
@@ -4350,7 +4407,7 @@ async function loadIssuedLicenses() {
     tbody.querySelectorAll(".lic-copy-row").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const l = items[Number(btn.dataset.idx)];
-        try { await navigator.clipboard.writeText(l.license_key); toast("Clé copiée !", "success"); } catch {}
+        try { await navigator.clipboard.writeText(l.license_key); toast("Clé copiée !", "success"); } catch { }
       });
     });
     tbody.querySelectorAll(".lic-renew-row").forEach((btn) => {
@@ -4377,7 +4434,7 @@ async function loadIssuedLicenses() {
         }
       });
     });
-  } catch {}
+  } catch { }
 }
 
 async function loadAdminLicense() {
@@ -4392,7 +4449,7 @@ async function loadAdminLicense() {
     } else {
       el.innerHTML = `<span class="badge badge-st-unsubscribed">⚠️ Expirée / Inactive</span> ${esc(lic.error || "")}`;
     }
-  } catch {}
+  } catch { }
 }
 
 $("genLicenseBtn")?.addEventListener("click", async () => {
@@ -4456,7 +4513,7 @@ async function loadIntegrationsHealth() {
     grid.querySelectorAll(".health-goto-btn").forEach((b) => {
       b.addEventListener("click", () => switchTab(b.dataset.tab));
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 $("refreshHealthGridBtn")?.addEventListener("click", loadIntegrationsHealth);
 
@@ -4465,6 +4522,7 @@ async function loadAdmin() {
   loadAdminLicense();
   try {
     const data = await api("/api/admin/status");
+    state.isAdmin = !data.auth_enabled || (data.current_user?.role === "admin");
     $("authEnabledToggle").checked = Boolean(data.auth_enabled);
     $("logoutBtn").classList.toggle("hidden", !data.auth_enabled);
 
@@ -4905,6 +4963,9 @@ loadWorkspaces();
 checkDriveStatus();
 refreshAll();
 loadSalesLeaderboard();
+api("/api/admin/status").then((d) => {
+  state.isAdmin = !d.auth_enabled || (d.current_user?.role === "admin");
+}).catch(() => {});
 switchTab("dashboard");
 
 
@@ -4980,7 +5041,7 @@ async function loadBcWaTags() {
         .join("");
     }
     renderBcTagChips();
-  } catch {}
+  } catch { }
 }
 
 async function loadBroadcastHub() {
@@ -4988,7 +5049,7 @@ async function loadBroadcastHub() {
     const cfg = await api("/api/wa/auto-welcome");
     if ($("waAutoWelcomeEnabled")) $("waAutoWelcomeEnabled").checked = Boolean(cfg.enabled);
     if ($("waAutoWelcomeTpl")) $("waAutoWelcomeTpl").value = cfg.template || "";
-  } catch {}
+  } catch { }
   if (!waTemplatesCache.length) {
     loadWaTemplates();
   }
@@ -5044,11 +5105,11 @@ function renderBcAudienceTable() {
 
   tbody.innerHTML = filtered.length
     ? filtered
-        .map((c) => {
-          const cid = Number(c.id);
-          const checked = _bcSelectedIds.has(cid) ? "checked" : "";
-          const srcLabel = c.source_type === "whatsapp_group" ? "👥 Groupe WA" : esc(c.source_type || "CRM");
-          return `
+      .map((c) => {
+        const cid = Number(c.id);
+        const checked = _bcSelectedIds.has(cid) ? "checked" : "";
+        const srcLabel = c.source_type === "whatsapp_group" ? "👥 Groupe WA" : esc(c.source_type || "CRM");
+        return `
             <tr class="bc-aud-row" data-id="${cid}" style="cursor:pointer;">
               <td><input type="checkbox" class="bc-aud-chk" data-id="${cid}" ${checked} /></td>
               <td>
@@ -5063,8 +5124,8 @@ function renderBcAudienceTable() {
               <td>${scoreBadge(c.lead_score || 0)}</td>
             </tr>
           `;
-        })
-        .join("")
+      })
+      .join("")
     : '<tr><td colspan="5" class="empty-cell">Aucun contact ne correspond aux filtres. Ajustez les tags, le plafond ou ajoutez un numéro manuel.</td></tr>';
 
   tbody.querySelectorAll(".bc-aud-chk").forEach((chk) => {
@@ -5131,16 +5192,16 @@ async function openBcDetailsModal(bid, name) {
     if (tbody) {
       tbody.innerHTML = rows.length
         ? rows
-            .map(
-              (r) => `
+          .map(
+            (r) => `
             <tr>
               <td><strong>${esc(r.full_name || r.phone)}</strong></td>
               <td><code>${esc(r.phone || "")}</code></td>
               <td>${stMap[r.status] || esc(r.status)}</td>
               <td style="font-size:12px;">${esc(r.error || (r.sent_at || "").replace("T", " ").slice(0, 16) || "—")}</td>
             </tr>`
-            )
-            .join("")
+          )
+          .join("")
         : '<tr><td colspan="4" class="empty-cell">Aucun destinataire enregistré.</td></tr>';
     }
   } catch (e) {
@@ -5165,6 +5226,7 @@ async function loadBroadcastList() {
       running: '<span class="badge badge-pro">🔄 En cours</span>',
       completed: '<span class="badge badge-st-client">✅ Terminée</span>',
       stopped: '<span class="badge badge-manual">⏹ Arrêtée</span>',
+      interrupted: '<span class="badge badge-manual">⚠️ Interrompue</span>',
       pending: '<span class="badge badge-tag">⏳ En attente</span>',
     };
     tbody.innerHTML = items
@@ -5181,6 +5243,7 @@ async function loadBroadcastList() {
             <div style="display:flex;gap:4px;">
               <button class="btn btn-secondary btn-xs bc-details-btn" data-id="${b.id}" data-name="${esc(b.name || "")}" title="Voir les destinataires">👁️</button>
               ${b.status === "running" ? `<button class="btn btn-danger btn-xs bc-stop-btn" data-id="${b.id}">⏹ Stop</button>` : ""}
+              ${(b.status === "stopped" || b.status === "interrupted") ? `<button class="btn btn-primary btn-xs bc-resume-btn" data-id="${b.id}">▶ Reprendre</button>` : ""}
             </div>
           </td>
         </tr>
@@ -5197,7 +5260,18 @@ async function loadBroadcastList() {
         loadBroadcastList();
       });
     });
-  } catch {}
+    tbody.querySelectorAll(".bc-resume-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const r = await api(`/api/wa/broadcasts/${btn.dataset.id}/resume`, { method: "POST" });
+          toast(`Campagne reprise (${r.remaining_count || 0} destinataire(s) restant(s)) !`, "success");
+          loadBroadcastList();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
+    });
+  } catch { }
 }
 
 function getBcFilters() {
@@ -5213,6 +5287,32 @@ function getBcFilters() {
   };
 }
 
+function updateBcLivePreview() {
+  const box = $("bcLivePreviewBox");
+  const txtEl = $("bcLivePreviewText");
+  const imgEl = $("bcLivePreviewImg");
+  if (!box || !txtEl) return;
+  const raw = ($("bcMessageTpl")?.value || "").trim();
+  const mediaVal = ($("bcMediaUrl")?.value || "").trim();
+  if (!raw && !mediaVal) {
+    box.classList.add("hidden");
+    return;
+  }
+  box.classList.remove("hidden");
+  if (imgEl) {
+    if (mediaVal) {
+      imgEl.src = mediaVal;
+      imgEl.style.display = "block";
+    } else {
+      imgEl.removeAttribute("src");
+      imgEl.style.display = "none";
+    }
+  }
+  txtEl.textContent = raw
+    ? renderWaMessage(raw, { first_name: "Koffi", last_name: "Mensah", full_name: "Koffi Mensah", company: "MSF GROUP" })
+    : "(Image seule sans texte)";
+}
+
 function updateBcMediaPreview() {
   const sel = $("bcMediaUrl");
   const img = $("bcMediaPreview");
@@ -5225,9 +5325,11 @@ function updateBcMediaPreview() {
     img.removeAttribute("src");
     img.style.display = "none";
   }
+  updateBcLivePreview();
 }
 
 $("bcMediaUrl")?.addEventListener("change", updateBcMediaPreview);
+$("bcMessageTpl")?.addEventListener("input", updateBcLivePreview);
 
 $("bcQuickTplSelect")?.addEventListener("change", (e) => {
   const t = waTemplatesCache.find((x) => String(x.id) === String(e.target.value));
@@ -5238,6 +5340,8 @@ $("bcQuickTplSelect")?.addEventListener("change", (e) => {
     if (matchedFlyer && $("bcMediaUrl")) {
       $("bcMediaUrl").value = matchedFlyer.url;
       updateBcMediaPreview();
+    } else {
+      updateBcLivePreview();
     }
   }
 });
@@ -5301,14 +5405,14 @@ $("bcAddContactSearch")?.addEventListener("input", () => {
       if (!box) return;
       box.innerHTML = rows.length
         ? rows
-            .map(
-              (c) => `
+          .map(
+            (c) => `
           <div class="bc-pick-item" data-idx="${c.id}" style="padding:8px 10px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:12.5px;">
             <strong>${esc(c.full_name || c.email)}</strong> · <code>${esc(c.phone)}</code>
             <div class="subtitle" style="font-size:11px;">${esc(c.company || "")} ${c.tags ? "· " + esc(c.tags) : ""}</div>
           </div>`
-            )
-            .join("")
+          )
+          .join("")
         : '<div style="padding:8px 10px;font-size:12px;color:#64748b;">Aucun contact avec WhatsApp trouvé.</div>';
       box.classList.remove("hidden");
       box.querySelectorAll(".bc-pick-item").forEach((el) => {
@@ -5327,7 +5431,7 @@ $("bcAddContactSearch")?.addEventListener("input", () => {
           toast(`${picked.full_name || picked.phone} ajouté à la cible !`, "success");
         });
       });
-    } catch {}
+    } catch { }
   }, 240);
 });
 
@@ -5443,7 +5547,7 @@ async function loadSocialHub() {
     if ($("ttPageName")) $("ttPageName").value = tt.page_name || "";
     if ($("ttLeadTag")) $("ttLeadTag").value = tt.lead_tag || "TikTok Leads";
     if ($("ttAutoWa")) $("ttAutoWa").checked = Boolean(tt.auto_welcome_wa);
-  } catch {}
+  } catch { }
   loadSocialConversations();
 }
 
@@ -5542,7 +5646,7 @@ async function loadSocialConversations() {
         openSocialChat(activeSocialSender);
       });
     });
-  } catch {}
+  } catch { }
 }
 
 async function openSocialChat(conv) {
@@ -5571,15 +5675,15 @@ async function openSocialChat(conv) {
   const box = $("socialChatMessages");
   box.innerHTML = msgs.length
     ? msgs
-        .map(
-          (m) => `
+      .map(
+        (m) => `
           <div class="wa-bubble ${m.from_me ? "out" : "in"}">
             <div>${esc(m.body)}</div>
             <div class="wa-bubble-meta">${esc((m.sent_at || "").replace("T", " ").slice(0, 16))}</div>
           </div>
         `
-        )
-        .join("")
+      )
+      .join("")
     : '<div class="wa-empty-chat">Aucun message.</div>';
   box.scrollTop = box.scrollHeight;
 }
@@ -5626,7 +5730,7 @@ async function loadPaymentRegistrations() {
           return `<option value="${idx}">${esc(lbl)}</option>`;
         })
         .join("");
-  } catch {}
+  } catch { }
 }
 
 $("payRegistrationSelect")?.addEventListener("change", (e) => {
@@ -5702,7 +5806,7 @@ async function loadUnpaidBalances() {
         }
       });
     });
-  } catch {}
+  } catch { }
 }
 
 $("exportCashbookBtn")?.addEventListener("click", () => {
@@ -5865,7 +5969,7 @@ async function loadRadarAndAiSettings() {
     if ($("aiProviderSelect")) $("aiProviderSelect").value = aiCfg.provider || "builtin";
     if ($("aiApiKeyInput")) $("aiApiKeyInput").value = aiCfg.api_key || "";
     if ($("aiBizContext")) $("aiBizContext").value = aiCfg.business_context || "";
-  } catch {}
+  } catch { }
 }
 
 $("saveAiCfgBtn")?.addEventListener("click", async () => {
@@ -5983,7 +6087,7 @@ async function loadBookingHub() {
     if ($("bookingLocationInput")) $("bookingLocationInput").value = cfg.location || "";
     if ($("bookingSlotsInput")) $("bookingSlotsInput").value = (cfg.slots || []).join(", ");
     if ($("bookingTopicsInput")) $("bookingTopicsInput").value = (cfg.topics || []).join("\n");
-  } catch {}
+  } catch { }
   loadAppointmentsList();
 }
 
@@ -6274,7 +6378,7 @@ async function loadPaymentGateway() {
         ? `✅ Actif (${cfg.provider}) · Secret webhook : ${cfg.webhook_secret_configured ? "configuré" : "auto"}`
         : "⏸️ Désactivé";
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("saveGwCfgBtn")?.addEventListener("click", async () => {
@@ -6692,7 +6796,7 @@ async function loadGeoMap() {
         else if (bounds.length > 1) _geoMap.fitBounds(bounds, { padding: [30, 30], maxZoom: 9 });
       }
     }, 150);
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshGeoMapBtn")?.addEventListener("click", loadGeoMap);
@@ -6748,7 +6852,7 @@ async function loadNotifications() {
         switchTab(el.dataset.tab || "dashboard");
       });
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("notifBellBtn")?.addEventListener("click", () => {
@@ -6818,7 +6922,7 @@ async function loadForecastAndAtRisk() {
     if ($("fcConvSlider")) $("fcConvSlider").value = Math.min(80, Math.max(5, Math.round(fc.conversion_rate || 20)));
     if ($("fcTicketSlider")) $("fcTicketSlider").value = Math.min(500000, Math.max(5000, Math.round((fc.avg_ticket || 35000) / 5000) * 5000));
     recalcWhatIfForecast();
-  } catch (_) {}
+  } catch (_) { }
 
   const listEl = $("atRiskList");
   if (!listEl) return;
@@ -6860,7 +6964,7 @@ async function loadForecastAndAtRisk() {
         }
       });
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 ["fcLeadsSlider", "fcConvSlider", "fcTicketSlider"].forEach((id) => {
@@ -6905,7 +7009,7 @@ $("resetForecastBtn")?.addEventListener("click", loadForecastAndAtRisk);
       try {
         const res = await api(`/api/contacts?q=${encodeURIComponent(ql)}&per_page=6`);
         contactRows = res.contacts || [];
-      } catch (_) {}
+      } catch (_) { }
     }
     const html = [
       ...matchedActions.map(
@@ -7010,7 +7114,7 @@ async function loadVipEventAdmin() {
         }
       });
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshVipEventBtn")?.addEventListener("click", loadVipEventAdmin);
@@ -7125,7 +7229,7 @@ async function openDirectEmailModal({ email = "", name = "", contactId = "", con
   if (!state.templates.length) {
     try {
       await loadTemplates();
-    } catch (_) {}
+    } catch (_) { }
   }
   renderDirectEmailTplOptions();
   if ($("deTemplateSelect")) $("deTemplateSelect").value = "";
@@ -7149,7 +7253,7 @@ async function openDirectEmailModal({ email = "", name = "", contactId = "", con
             return `<option value="${a.id}">✉️ ${esc(a.label || a.username)} — ${esc(a.username)} (${left} restant(s)/j)</option>`;
           })
           .join("");
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const hint = $("deSmtpHint");
@@ -7160,7 +7264,7 @@ async function openDirectEmailModal({ email = "", name = "", contactId = "", con
       hint.innerHTML = smtp?.ok
         ? `<span style="color:#16a34a;">✅ ${esc(smtp.detail)}</span>`
         : `<span style="color:#dc2626;">⚠️ Aucun SMTP actif — configurez votre expéditeur dans Emailing → Délivrabilité &amp; Multi-SMTP.</span>`;
-    } catch (_) {}
+    } catch (_) { }
   }
 }
 
@@ -7182,14 +7286,14 @@ $("deContactSearch")?.addEventListener("input", () => {
       if (!box) return;
       box.innerHTML = rows.length
         ? rows
-            .map(
-              (c) => `
+          .map(
+            (c) => `
           <div class="de-pick-item" data-id="${c.id}" style="padding:8px 11px;cursor:pointer;border-bottom:1px solid #f1f5f9;font-size:12.5px;">
             <strong>${esc(c.full_name || c.email)}</strong> · <span style="color:#006e89;">${esc(c.email)}</span>
             <div class="subtitle" style="font-size:11px;">${esc(c.company || "")} ${c.tags ? "· " + esc(c.tags) : ""}</div>
           </div>`
-            )
-            .join("")
+          )
+          .join("")
         : '<div style="padding:8px 11px;font-size:12px;color:#64748b;">Aucun contact avec email valide trouvé.</div>';
       box.classList.remove("hidden");
       box.querySelectorAll(".de-pick-item").forEach((el) => {
@@ -7201,7 +7305,7 @@ $("deContactSearch")?.addEventListener("input", () => {
           applyDirectEmailContact(picked, { resetIfNoMatch: !($("deBody")?.value || "").trim() });
         });
       });
-    } catch {}
+    } catch { }
   }, 220);
 });
 
@@ -7389,17 +7493,17 @@ async function loadCatalogAdmin() {
       _catalogItemsCache = items;
       itemsTbody.innerHTML = items.length
         ? items.map((it) => {
-            const fmtBadge = it.item_format === "ebook"
-              ? '<span class="badge badge-st-contacted">📱 E-Book PDF</span>'
-              : (it.item_format === "physical_book" ? '<span class="badge badge-st-followup">📖 Livre Physique</span>' : `<span class="badge badge-st-client">${esc(it.pole_label)}</span>`);
-            const pdfStatus = it.delivery_url
-              ? `<span class="badge badge-st-client" style="font-size:10.5px;">📎 Fichier/Lien prêt</span>`
-              : (it.item_format === "ebook" ? `<span class="badge badge-st-followup" style="font-size:10.5px;">⚠️ PDF manquant</span>` : "");
-            const imgBadge = it.image_url ? `<span class="badge badge-manual" style="font-size:10.5px;">🖼️ Image</span>` : "";
-            const featBadge = it.featured ? `<span class="badge badge-tag" style="font-size:10.5px;">⭐ En avant</span>` : "";
-            const visBadge = Number(it.is_active ?? 1) === 0 ? `<span class="badge badge-st-lost" style="font-size:10.5px;">🙈 Masqué</span>` : "";
-            const isAct = Number(it.is_active ?? 1) === 1;
-            return `
+          const fmtBadge = it.item_format === "ebook"
+            ? '<span class="badge badge-st-contacted">📱 E-Book PDF</span>'
+            : (it.item_format === "physical_book" ? '<span class="badge badge-st-followup">📖 Livre Physique</span>' : `<span class="badge badge-st-client">${esc(it.pole_label)}</span>`);
+          const pdfStatus = it.delivery_url
+            ? `<span class="badge badge-st-client" style="font-size:10.5px;">📎 Fichier/Lien prêt</span>`
+            : (it.item_format === "ebook" ? `<span class="badge badge-st-followup" style="font-size:10.5px;">⚠️ PDF manquant</span>` : "");
+          const imgBadge = it.image_url ? `<span class="badge badge-manual" style="font-size:10.5px;">🖼️ Image</span>` : "";
+          const featBadge = it.featured ? `<span class="badge badge-tag" style="font-size:10.5px;">⭐ En avant</span>` : "";
+          const visBadge = Number(it.is_active ?? 1) === 0 ? `<span class="badge badge-st-lost" style="font-size:10.5px;">🙈 Masqué</span>` : "";
+          const isAct = Number(it.is_active ?? 1) === 1;
+          return `
               <tr style="${isAct ? "" : "opacity:0.6;"}">
                 <td>
                   <strong>${esc(it.title)}</strong> ${pdfStatus} ${imgBadge} ${featBadge} ${visBadge}
@@ -7418,7 +7522,7 @@ async function loadCatalogAdmin() {
                 </td>
               </tr>
             `;
-          }).join("")
+        }).join("")
         : '<tr><td colspan="5" class="empty-cell">Aucun article.</td></tr>';
       itemsTbody.querySelectorAll(".cat-upload-pdf-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -7457,19 +7561,19 @@ async function loadCatalogAdmin() {
       const orders = co.orders || [];
       ordersTbody.innerHTML = orders.length
         ? orders.map((o) => {
-            const stBadge = o.payment_status === "delivered"
-              ? '<span class="badge badge-st-client">📦 Livré</span>'
-              : (o.payment_status === "paid" ? '<span class="badge badge-st-client">✅ Payé</span>' : '<span class="badge badge-st-followup">⏳ En attente</span>');
-            let actHtml = "✅ Terminé";
-            if (o.payment_status === "pending") {
-              actHtml = `<button type="button" class="btn btn-primary btn-xs cat-pay-btn" data-id="${o.id}">✅ Confirmer &amp; Livrer</button>`;
-            } else if (o.payment_status === "paid") {
-              actHtml = (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a> ` : "")
-                + `<button type="button" class="btn btn-primary btn-xs cat-deliver-btn" data-id="${o.id}">📦 Marquer Livré</button>`;
-            } else if (o.download_token) {
-              actHtml = `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a>`;
-            }
-            return `
+          const stBadge = o.payment_status === "delivered"
+            ? '<span class="badge badge-st-client">📦 Livré</span>'
+            : (o.payment_status === "paid" ? '<span class="badge badge-st-client">✅ Payé</span>' : '<span class="badge badge-st-followup">⏳ En attente</span>');
+          let actHtml = "✅ Terminé";
+          if (o.payment_status === "pending") {
+            actHtml = `<button type="button" class="btn btn-primary btn-xs cat-pay-btn" data-id="${o.id}">✅ Confirmer &amp; Livrer</button>`;
+          } else if (o.payment_status === "paid") {
+            actHtml = (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a> ` : "")
+              + `<button type="button" class="btn btn-primary btn-xs cat-deliver-btn" data-id="${o.id}">📦 Marquer Livré</button>`;
+          } else if (o.download_token) {
+            actHtml = `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a>`;
+          }
+          return `
               <tr>
                 <td><code>${esc(o.order_ref)}</code></td>
                 <td><strong>${esc(o.customer_name)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(o.customer_phone)}${o.delivery_address ? ` · ${esc(o.delivery_address)}` : ""}</div></td>
@@ -7480,7 +7584,7 @@ async function loadCatalogAdmin() {
                 <td>${actHtml}</td>
               </tr>
             `;
-          }).join("")
+        }).join("")
         : '<tr><td colspan="7" class="empty-cell">Aucune commande catalogue pour le moment.</td></tr>';
       ordersTbody.querySelectorAll(".cat-pay-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
@@ -7510,7 +7614,7 @@ async function loadCatalogAdmin() {
         });
       });
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshCatalogAdminBtn")?.addEventListener("click", loadCatalogAdmin);
@@ -7565,11 +7669,11 @@ async function loadScorpionDashboard() {
       const chs = data.channels || [];
       chTbody.innerHTML = chs.length
         ? chs.map((c) => {
-            const tot = Number(c.total || 0);
-            const chk = Number(c.checked_in || 0);
-            const pct = tot > 0 ? Math.round((chk / tot) * 100) : 0;
-            const zedPrime = String(c.channel_tag || "").startsWith("ZED") ? `${(chk * 2500).toLocaleString("fr-FR")} F` : "—";
-            return `
+          const tot = Number(c.total || 0);
+          const chk = Number(c.checked_in || 0);
+          const pct = tot > 0 ? Math.round((chk / tot) * 100) : 0;
+          const zedPrime = String(c.channel_tag || "").startsWith("ZED") ? `${(chk * 2500).toLocaleString("fr-FR")} F` : "—";
+          return `
               <tr>
                 <td><span class="badge badge-tag">${esc(c.channel_tag)}</span></td>
                 <td>${tot}</td>
@@ -7579,7 +7683,7 @@ async function loadScorpionDashboard() {
                 <td>${zedPrime}</td>
               </tr>
             `;
-          }).join("")
+        }).join("")
         : '<tr><td colspan="6" class="empty-cell">Aucune statistique de canal pour le moment.</td></tr>';
     }
 
@@ -7651,7 +7755,7 @@ async function loadScorpionDashboard() {
         });
       });
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshScorpionBtn")?.addEventListener("click", loadScorpionDashboard);
@@ -7736,7 +7840,7 @@ async function loadCommissionLedger() {
           </tr>
         `).join("")
       : '<tr><td colspan="5" class="empty-cell">Aucune commission enregistrée.</td></tr>';
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshCommBtn")?.addEventListener("click", loadCommissionLedger);
@@ -7812,7 +7916,7 @@ async function loadQuizAndCerts() {
           `).join("")
         : '<tr><td colspan="6" class="empty-cell">Aucun certificat émis pour le moment.</td></tr>';
     }
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshCertsBtn")?.addEventListener("click", loadQuizAndCerts);
@@ -7901,7 +8005,7 @@ async function loadB2bAndAutopilot() {
     if ($("apSatRemind")) $("apSatRemind").checked = !!ap.auto_sat_remind;
     if ($("apWeeklyBrief")) $("apWeeklyBrief").checked = !!ap.auto_weekly_brief;
     if ($("apDirectorEmail")) $("apDirectorEmail").value = ap.director_email || "";
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("refreshB2bBtn")?.addEventListener("click", loadB2bAndAutopilot);
@@ -8294,7 +8398,7 @@ async function loadReferralContactOptions(q = "") {
       items
         .map((c) => `<option value="${c.id}">${esc(c.full_name || c.email)} (${esc(c.phone || c.email)})</option>`)
         .join("");
-  } catch {}
+  } catch { }
 }
 
 $("grRefContactSearch")?.addEventListener("input", (e) => {
@@ -8532,7 +8636,7 @@ function renderPlaybooksGrid() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ variant: btn.dataset.v, metric: "sent" }),
-        }).catch(() => {});
+        }).catch(() => { });
         openWhatsAppForContact(activeContact, tpl);
       } else {
         switchTab("conversion");
@@ -9051,7 +9155,7 @@ $("codirTourBtn")?.addEventListener("click", () => {
 $("codirFullscreenBtn")?.addEventListener("click", () => {
   const el = $("codir3dWrapper");
   if (!el) return;
-  if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => {});
+  if (!document.fullscreenElement) el.requestFullscreen?.().catch(() => { });
   else document.exitFullscreen?.();
 });
 
@@ -9233,8 +9337,8 @@ async function loadPilotagePnl() {
       const progs = data.by_program || [];
       pTb.innerHTML = progs.length
         ? progs
-            .map(
-              (p) => `
+          .map(
+            (p) => `
             <tr>
               <td><strong>${esc(p.program)}</strong></td>
               <td>${fmtFcfa(p.revenue)}</td>
@@ -9243,8 +9347,8 @@ async function loadPilotagePnl() {
               <td>${p.margin_pct}%</td>
             </tr>
           `
-            )
-            .join("")
+          )
+          .join("")
         : '<tr><td colspan="5" class="empty-cell">Aucune donnée programme.</td></tr>';
     }
 
@@ -9269,8 +9373,8 @@ async function loadPilotagePnl() {
       const exps = data.expenses || [];
       eTb.innerHTML = exps.length
         ? exps
-            .map(
-              (e) => `
+          .map(
+            (e) => `
             <tr>
               <td>${esc(e.expense_date)}</td>
               <td><span class="badge badge-tag">${esc(e.category)}</span></td>
@@ -9281,8 +9385,8 @@ async function loadPilotagePnl() {
               <td><button type="button" class="icon-btn danger pe-exp-del" data-id="${e.id}">🗑</button></td>
             </tr>
           `
-            )
-            .join("")
+          )
+          .join("")
         : '<tr><td colspan="7" class="empty-cell">Aucune dépense enregistrée.</td></tr>';
       eTb.querySelectorAll(".pe-exp-del").forEach((btn) => {
         btn.addEventListener("click", async () => {

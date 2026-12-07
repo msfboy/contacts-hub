@@ -10,6 +10,12 @@ errorlog = "-"
 
 def post_worker_init(worker):
     try:
+        import wa_broadcast
+
+        wa_broadcast.recover_interrupted_broadcasts()
+    except Exception:
+        pass
+    try:
         import wa_client
 
         wa_client.start_bridge_watchdog()

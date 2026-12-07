@@ -2384,6 +2384,114 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_src_grp.status_code, 200)
         self.assertEqual(r_src_grp.get_json()["count"], 124)
 
+    def test_35_whatsapp_full_audit_fixes(self):
+        from unittest.mock import patch
+        import wa_broadcast
+        import wa_client
+
+        # P0 #2: Local 8-digit Togo phone auto-normalization (+228) without touching international phones
+        self.assertEqual(wa_client.normalize_digits("90 12 34 56"), "22890123456")
+        self.assertEqual(wa_client.format_plus_phone("78 26 10 96"), "+22878261096")
+        self.assertEqual(wa_client.normalize_digits("+33 6 12 34 56 78"), "33612345678")
+
+        # P0 #1 & P1 #10: list_messages returns 300 MOST RECENT messages + persists media_url/media_type
+        test_jid = "22890123456@s.whatsapp.net"
+        test_phone = "+22890123456"
+        batch_msgs = []
+        for idx in range(1, 311):
+            m_entry = {
+                "id": f"wa_audit_{idx}",
+                "jid": test_jid,
+                "phone": test_phone,
+                "fromMe": idx % 2 == 0,
+                "body": f"Message audit num {idx}",
+                "timestamp": 1796000000 + idx,
+                "pushName": "Audit Client",
+            }
+            if idx == 310:
+                m_entry["media_url"] = "/uploads/wa_in_test.jpg"
+                m_entry["media_type"] = "image"
+            batch_msgs.append(m_entry)
+        res_wh = wa_client.process_webhook_event({"event": "history_sync", "messages": batch_msgs})
+        self.assertEqual(res_wh["messages_saved"], 310)
+
+        msgs = wa_client.list_messages(phone=test_phone, jid=test_jid)
+        self.assertEqual(len(msgs), 300)
+        self.assertEqual(msgs[0]["body"], "Message audit num 11")
+        self.assertEqual(msgs[-1]["body"], "Message audit num 310")
+        self.assertEqual(msgs[-1]["media_url"], "/uploads/wa_in_test.jpg")
+        self.assertEqual(msgs[-1]["media_type"], "image")
+
+        # P1 #7: SQL search in list_conversations finds chats beyond the latest 100
+        old_msgs = []
+        for idx in range(1, 106):
+            num = 22893000000 + idx
+            old_msgs.append({
+                "id": f"conv_old_{idx}",
+                "jid": f"{num}@s.whatsapp.net",
+                "phone": f"+{num}",
+                "fromMe": False,
+                "body": "ANCIEN_CLIENT_UNIQUE" if idx == 1 else f"Chat message {idx}",
+                "timestamp": 1795000000 + idx,
+                "pushName": f"User {idx}",
+            })
+        wa_client.process_webhook_event({"event": "history_sync", "messages": old_msgs})
+        found_old = wa_client.list_conversations(search="ANCIEN_CLIENT_UNIQUE")
+        self.assertEqual(len(found_old), 1)
+        self.assertEqual(found_old[0]["phone"], "+22893000001")
+
+        # P0 #4: Recover orphaned 'running' broadcast -> 'interrupted' & resume cleanly
+        with db.get_conn() as conn:
+            bcur = conn.execute(
+                """
+                INSERT INTO wa_broadcasts (name, message_tpl, filter_json, delay_min_sec, delay_max_sec, status, total_count, sent_count, failed_count, workspace_id, created_at)
+                VALUES ('Campagne Interrompue', 'Bonjour {prenom}', '{}', 8, 10, 'running', 2, 1, 0, 1, '2026-12-07T12:00:00')
+                """
+            )
+            bid = int(bcur.lastrowid)
+            conn.execute(
+                "INSERT INTO wa_broadcast_recipients (broadcast_id, phone, full_name, status) VALUES (?, '+22890111111', 'Alice', 'sent')",
+                (bid,),
+            )
+            conn.execute(
+                "INSERT INTO wa_broadcast_recipients (broadcast_id, phone, full_name, status) VALUES (?, '+22890222222', 'Bob', 'pending')",
+                (bid,),
+            )
+
+        b_list = wa_broadcast.list_broadcasts(1)
+        b_row = next((x for x in b_list if x["id"] == bid), None)
+        self.assertIsNotNone(b_row)
+        self.assertEqual(b_row["status"], "interrupted")
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+        with patch("wa_client.bridge_get", return_value={"state": "connected"}), \
+             patch("wa_broadcast.threading.Thread") as mock_thr:
+            r_res = self.client.post(f"/api/wa/broadcasts/{bid}/resume", headers=hdrs)
+            self.assertEqual(r_res.status_code, 200)
+            self.assertTrue(r_res.get_json()["ok"])
+            self.assertEqual(r_res.get_json()["remaining_count"], 1)
+            mock_thr.assert_called_once()
+
+        # P1 #8: Non-admin blocked on /api/wa/autopilot and /api/wa/auto-welcome POST when auth enabled
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = 998
+                sess["username"] = "rep_test"
+                sess["role"] = "commercial"
+            self.assertEqual(self.client.post("/api/wa/autopilot", headers=hdrs, json={"enabled": True}).status_code, 403)
+            self.assertEqual(self.client.post("/api/wa/auto-welcome", headers=hdrs, json={"enabled": True, "template": "Hi"}).status_code, 403)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
+        # Verify wa-bridge/server.js contains all audited safeguards
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        srv_js = open(os.path.join(root_dir, "wa-bridge", "server.js"), encoding="utf-8").read()
+        for tok in ("downloadMediaMessage", "resolveTargetJid", "DEFAULT_COUNTRY_CODE", "await notifyFlask"):
+            self.assertIn(tok, srv_js)
+
 
 if __name__ == "__main__":
     unittest.main()

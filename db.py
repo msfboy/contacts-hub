@@ -787,6 +787,11 @@ def init_db() -> None:
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_wa_msg_phone ON whatsapp_messages(phone, sent_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_wa_msg_cid ON whatsapp_messages(contact_id, sent_at)")
+        wm_cols = {r["name"] for r in conn.execute("PRAGMA table_info(whatsapp_messages)").fetchall()}
+        if "media_url" not in wm_cols:
+            conn.execute("ALTER TABLE whatsapp_messages ADD COLUMN media_url TEXT DEFAULT ''")
+        if "media_type" not in wm_cols:
+            conn.execute("ALTER TABLE whatsapp_messages ADD COLUMN media_type TEXT DEFAULT ''")
 
         # Social channels (Facebook Messenger/Lead Ads & TikTok Lead Gen/Bio)
         conn.execute(
@@ -841,6 +846,9 @@ def init_db() -> None:
             )
             """
         )
+        wb_cols = {r["name"] for r in conn.execute("PRAGMA table_info(wa_broadcasts)").fetchall()}
+        if "workspace_id" not in wb_cols:
+            conn.execute("ALTER TABLE wa_broadcasts ADD COLUMN workspace_id INTEGER DEFAULT 1")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS wa_broadcast_recipients (

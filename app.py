@@ -528,6 +528,8 @@ def view_executive_report():
 @app.route("/api/wa/autopilot", methods=["GET", "POST"])
 def api_wa_autopilot():
     if request.method == "POST":
+        if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+            return jsonify({"error": "Seul un administrateur peut modifier l'Autopilote WhatsApp IA."}), 403
         data = request.get_json(silent=True) or {}
         cfg = wa_client.save_autopilot_config(
             enabled=bool(data.get("enabled")),
@@ -2781,7 +2783,7 @@ def api_wa_sync():
 @app.route("/api/wa/import-contacts", methods=["POST"])
 def api_wa_import_contacts():
     data = request.get_json(silent=True) or {}
-    ws_id = int(data.get("workspace_id") or 1)
+    ws_id = _active_ws_id()
     only_with_msgs = bool(data.get("only_with_messages", False))
     res = wa_client.import_wa_contacts_to_crm(workspace_id=ws_id, only_with_messages=only_with_msgs)
     return jsonify(res)
@@ -2830,6 +2832,8 @@ def api_wa_send():
 @app.route("/api/wa/auto-welcome", methods=["GET", "POST"])
 def api_wa_auto_welcome():
     if request.method == "POST":
+        if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+            return jsonify({"error": "Seul un administrateur peut modifier le message de bienvenue automatique."}), 403
         data = request.get_json(force=True, silent=True) or {}
         cfg = wa_broadcast.save_auto_welcome_config(
             bool(data.get("enabled", True)),
@@ -2841,7 +2845,7 @@ def api_wa_auto_welcome():
 
 @app.route("/api/wa/broadcasts", methods=["GET"])
 def api_wa_broadcasts_list():
-    return jsonify({"items": wa_broadcast.list_broadcasts()})
+    return jsonify({"items": wa_broadcast.list_broadcasts(_active_ws_id())})
 
 
 @app.route("/api/wa/broadcasts/tags", methods=["GET"])
@@ -2872,9 +2876,10 @@ def api_wa_broadcasts_create():
     tpl = (data.get("message_tpl") or "").strip()
     if not tpl:
         return jsonify({"error": "Message de campagne requis."}), 400
+    ws_id = _active_ws_id()
     filters = dict(data.get("filters") or {})
     if not filters.get("workspace_id"):
-        filters["workspace_id"] = _active_ws_id()
+        filters["workspace_id"] = ws_id
     res = wa_broadcast.create_and_start_broadcast(
         name=name,
         message_tpl=tpl,
@@ -2882,6 +2887,7 @@ def api_wa_broadcasts_create():
         delay_min=int(data.get("delay_min_sec") or 18),
         delay_max=int(data.get("delay_max_sec") or 40),
         media_url=(data.get("media_url") or filters.get("media_url") or "").strip(),
+        workspace_id=ws_id,
     )
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -2896,6 +2902,14 @@ def api_wa_broadcast_recipients(bid: int):
 @app.route("/api/wa/broadcasts/<int:bid>/stop", methods=["POST"])
 def api_wa_broadcasts_stop(bid: int):
     return jsonify(wa_broadcast.stop_broadcast(bid))
+
+
+@app.route("/api/wa/broadcasts/<int:bid>/resume", methods=["POST"])
+def api_wa_broadcasts_resume(bid: int):
+    res = wa_broadcast.resume_broadcast(bid, workspace_id=_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
 
 
 # ---------------- FACEBOOK (MESSENGER + LEAD ADS) & TIKTOK ----------------

@@ -74,6 +74,7 @@
         <button class="nav-item" data-tab="conversion">
           <span class="nav-icon">🔥</span>
           <span>WhatsApp &amp; Prospection</span>
+          <span class="badge badge-st-new hidden" id="waUnreadNavBadge" style="margin-left:auto;font-size:10px;">0</span>
         </button>
         <button class="nav-item" data-tab="emailing">
           <span class="nav-icon">✉️</span>
@@ -511,7 +512,7 @@
         </header>
 
         <div class="subtabs">
-          <button class="subtab active" data-subtab="conv-wa">💬 WhatsApp Interne</button>
+          <button class="subtab active" data-subtab="conv-wa">💬 WhatsApp Interne <span class="badge badge-st-new hidden" id="waUnreadBadge" style="margin-left:4px;font-size:10px;">0</span></button>
           <button class="subtab" data-subtab="conv-wa-groups">👥 Groupes WhatsApp</button>
           <button class="subtab" data-subtab="conv-broadcast">📣 Broadcast & Auto-WA</button>
           <button class="subtab" data-subtab="conv-social">📘 Facebook & TikTok</button>
@@ -533,6 +534,7 @@
               <button class="btn btn-primary btn-sm" id="waConnectBtn">📱 Connecter WhatsApp (QR)</button>
               <button class="btn btn-secondary btn-sm hidden" id="waSyncBtn">🔄 Synchroniser</button>
               <button class="btn btn-secondary btn-sm" id="waImportContactsBtn">📥 Importer contacts WhatsApp dans le CRM</button>
+              <button class="btn btn-secondary btn-sm hidden" id="waResetQrBtn" title="Réinitialiser la session et scanner un autre numéro (Admin)">🆕 Nouveau QR</button>
               <button class="btn btn-danger btn-sm hidden" id="waLogoutBtn">🔌 Déconnecter</button>
             </div>
           </div>
@@ -916,6 +918,11 @@
                 <label class="field full">
                   <span>Message (variables : <code>{prenom}</code> <code>{nom}</code> <code>{entreprise}</code>)</span>
                   <textarea id="bcMessageTpl" class="input" rows="4" placeholder="Bonjour {prenom} 👋, les inscriptions pour la nouvelle session d'anglais ouvrent cette semaine…"></textarea>
+                  <div id="bcLivePreviewBox" class="hidden" style="margin-top:8px;padding:10px 12px;border-radius:10px;border:1px solid #86efac;background:#f0fdf4;">
+                    <div style="font-size:11px;font-weight:700;color:#15803d;text-transform:uppercase;margin-bottom:4px;">👁️ Aperçu rendu (exemple : Koffi Mensah · MSF GROUP)</div>
+                    <img id="bcLivePreviewImg" alt="Flyer joint" style="display:none;max-height:110px;width:auto;border-radius:8px;margin-bottom:6px;border:1px solid #bbf7d0;" />
+                    <div id="bcLivePreviewText" style="white-space:pre-wrap;font-size:12.5px;color:#0f172a;"></div>
+                  </div>
                 </label>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:10px;">
@@ -4176,6 +4183,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261207-wa-groups-bc"></script>
+  <script src="/static/app.js?v=20261207-wa-audit-fix"></script>
 </body>
 </html>

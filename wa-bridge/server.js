@@ -8,6 +8,7 @@ import QRCode from "qrcode";
 import makeWASocket, {
   Browsers,
   DisconnectReason,
+  downloadMediaMessage,
   extractMessageContent,
   fetchLatestBaileysVersion,
   fetchLatestWaWebVersion,
@@ -20,6 +21,8 @@ const PORT = Number(process.env.WA_BRIDGE_PORT || 5055);
 const FLASK_WEBHOOK = process.env.CONTACTSHUB_WEBHOOK || "http://127.0.0.1:5050/api/wa-bridge/webhook";
 const BRIDGE_SECRET = String(process.env.WA_BRIDGE_SECRET || "").trim();
 const AUTH_DIR = process.env.WA_BRIDGE_AUTH_DIR || path.join(__dirname, "auth_info");
+const MEDIA_DIR = String(process.env.WA_MEDIA_DIR || "").trim();
+const DEFAULT_COUNTRY_CODE = String(process.env.WA_DEFAULT_COUNTRY_CODE || "228").replace(/\D+/g, "") || "228";
 
 const logger = pino({ level: "warn" });
 const app = express();
@@ -220,8 +223,68 @@ function jidToPhone(jid) {
 function phoneToJid(phone) {
   let digits = String(phone || "").replace(/\D+/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
+  if (digits.length === 8 && ["2", "7", "9"].includes(digits[0])) {
+    digits = `${DEFAULT_COUNTRY_CODE}${digits}`;
+  }
   if (!digits) return "";
   return `${digits}@s.whatsapp.net`;
+}
+
+function resolveTargetJid(rawJid, rawPhone) {
+  const pnJid = phoneToJid(rawPhone);
+  if (rawJid) {
+    const r = resolveJid(String(rawJid), pnJid);
+    if (r && !r.endsWith("@lid")) return r;
+  }
+  return pnJid;
+}
+
+function saveMediaBuffer(buf, mimetype, prefix = "wa_in") {
+  if (!MEDIA_DIR || !buf || !buf.length || buf.length > 5 * 1024 * 1024) {
+    return null;
+  }
+  const mt = String(mimetype || "").toLowerCase();
+  let ext = ".bin";
+  let mtype = "document";
+  if (mt.includes("jpeg") || mt.includes("jpg")) { ext = ".jpg"; mtype = "image"; }
+  else if (mt.includes("png")) { ext = ".png"; mtype = "image"; }
+  else if (mt.includes("webp")) { ext = ".webp"; mtype = "image"; }
+  else if (mt.includes("pdf")) { ext = ".pdf"; mtype = "document"; }
+  else if (mt.includes("ogg")) { ext = ".ogg"; mtype = "audio"; }
+  else if (mt.includes("mpeg") || mt.includes("mp3")) { ext = ".mp3"; mtype = "audio"; }
+  else if (mt.includes("audio") || mt.includes("opus")) { ext = ".ogg"; mtype = "audio"; }
+  else if (mt.includes("mp4")) { ext = ".mp4"; mtype = "document"; }
+  else if (mt.includes("word") || mt.includes("docx")) { ext = ".docx"; mtype = "document"; }
+  else if (mt.includes("sheet") || mt.includes("xlsx")) { ext = ".xlsx"; mtype = "document"; }
+  try {
+    fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    const fname = `${prefix}_${Date.now()}_${crypto.randomBytes(4).toString("hex")}${ext}`;
+    fs.writeFileSync(path.join(MEDIA_DIR, fname), buf);
+    return { media_url: `/uploads/${fname}`, media_type: mtype };
+  } catch {
+    return null;
+  }
+}
+
+async function tryDownloadIncomingMedia(msg) {
+  if (!MEDIA_DIR || !sock || !msg?.message) return null;
+  let m = msg.message;
+  if (m.deviceSentMessage?.message) m = m.deviceSentMessage.message;
+  try { m = extractMessageContent(m) || m; } catch {}
+  if (!m) return null;
+  let mediaObj = null;
+  if (m.imageMessage) mediaObj = m.imageMessage;
+  else if (m.audioMessage) mediaObj = m.audioMessage;
+  else if (m.documentMessage) mediaObj = m.documentMessage;
+  if (!mediaObj) return null;
+  const fsize = Number(mediaObj.fileLength?.low ?? mediaObj.fileLength ?? 0);
+  if (fsize > 5 * 1024 * 1024) return null;
+  try {
+    const buf = await downloadMediaMessage(msg, "buffer", {}, { logger, reuploadRequest: sock.updateMediaMessage });
+    return saveMediaBuffer(buf, mediaObj.mimetype || "", "wa_in");
+  } catch {
+    return null;
+  }
 }
 
 function extractMessageText(msg) {
@@ -364,11 +427,14 @@ async function notifyFlask(payload) {
     if (BRIDGE_SECRET) {
       headers["X-WA-Bridge-Secret"] = BRIDGE_SECRET;
     }
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 4000);
     const res = await fetch(FLASK_WEBHOOK, {
       method: "POST",
       headers,
       body: JSON.stringify(payload),
-    });
+      signal: controller.signal,
+    }).finally(() => clearTimeout(t));
     if (!res.ok) {
       const errTxt = (await res.text().catch(() => "")).slice(0, 180);
       syncStats.webhookFailCount += 1;
@@ -681,12 +747,17 @@ async function startSocket() {
       }
     });
 
-    sock.ev.on("messages.upsert", ({ messages = [] }) => {
+    sock.ev.on("messages.upsert", async ({ messages = [] }) => {
       syncStats.receivedUpsert += messages.length;
       const incoming = [];
       for (const m of messages) {
         const nm = normalizeMessage(m, { allowPendingLid: true });
         if (nm) {
+          const mediaSaved = await tryDownloadIncomingMedia(m);
+          if (mediaSaved) {
+            nm.media_url = mediaSaved.media_url;
+            nm.media_type = mediaSaved.media_type;
+          }
           storeMessage(nm);
           incoming.push(nm);
         }
@@ -830,7 +901,7 @@ app.post("/send", async (req, res) => {
   }
   const text = String(req.body?.text || "").trim();
   const rawPhone = req.body?.phone || "";
-  const jid = req.body?.jid ? jidNormalizedUser(String(req.body.jid)) : phoneToJid(rawPhone);
+  const jid = resolveTargetJid(req.body?.jid, rawPhone);
   if (!jid || !text) {
     return res.status(400).json({ error: "Numéro de téléphone et message requis." });
   }
@@ -847,7 +918,7 @@ app.post("/send", async (req, res) => {
       pushName: meInfo?.name || "Moi",
     };
     storeMessage(norm);
-    notifyFlask({ event: "messages", messages: [norm] });
+    await notifyFlask({ event: "messages", messages: [norm] });
     res.json({ ok: true, message: norm });
   } catch (err) {
     res.status(500).json({ error: String(err?.message || err) });
@@ -859,7 +930,7 @@ app.post("/send-media", async (req, res) => {
     return res.status(400).json({ error: "WhatsApp n'est pas connecté. Scannez d'abord le QR Code." });
   }
   const rawPhone = req.body?.phone || "";
-  const jid = req.body?.jid ? jidNormalizedUser(String(req.body.jid)) : phoneToJid(rawPhone);
+  const jid = resolveTargetJid(req.body?.jid, rawPhone);
   const b64 = String(req.body?.base64 || "").trim();
   const mimetype = String(req.body?.mimetype || "application/octet-stream").trim();
   const filename = String(req.body?.filename || "fichier").trim();
@@ -875,6 +946,7 @@ app.post("/send-media", async (req, res) => {
     const sent = await sock.sendMessage(jid, msgPayload);
     const ts = Math.floor(Date.now() / 1000);
     const label = mimetype.startsWith("image/") ? `📷 ${caption || filename}` : `📄 ${filename}${caption ? " — " + caption : ""}`;
+    const mediaSaved = saveMediaBuffer(buf, mimetype, "wa_out");
     const norm = {
       id: sent?.key?.id || `outm_${ts}_${Math.random().toString(36).slice(2, 7)}`,
       jid,
@@ -883,9 +955,10 @@ app.post("/send-media", async (req, res) => {
       body: label,
       timestamp: ts,
       pushName: meInfo?.name || "Moi",
+      ...(mediaSaved || {}),
     };
     storeMessage(norm);
-    notifyFlask({ event: "messages", messages: [norm] });
+    await notifyFlask({ event: "messages", messages: [norm] });
     res.json({ ok: true, message: norm });
   } catch (err) {
     res.status(500).json({ error: String(err?.message || err) });
