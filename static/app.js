@@ -14,9 +14,46 @@ const state = {
   localSelected: new Set(),
   uploadFiles: [],
   templates: [],
+  teamMembers: [],
   charts: {},
   isAdmin: true,
 };
+
+async function ensureTeamMembersLoaded() {
+  if (Array.isArray(state.teamMembers) && state.teamMembers.length) return state.teamMembers;
+  try {
+    const data = await api("/api/crm/leaderboard");
+    state.teamMembers = data.team_members || [];
+  } catch (_) {
+    state.teamMembers = state.teamMembers || [];
+  }
+  return state.teamMembers;
+}
+
+function buildRepOptionsHtml(selectedRep, emptyLabel = "— Non assigné —") {
+  const curLow = String(selectedRep || "").trim().toLowerCase();
+  const members = Array.isArray(state.teamMembers) ? state.teamMembers : [];
+  const opts = [`<option value="">${esc(emptyLabel)}</option>`];
+  let matched = !curLow;
+  for (const m of members) {
+    const u = String(m.username || "").trim();
+    if (!u) continue;
+    const isSel = curLow && u.toLowerCase() === curLow;
+    if (isSel) matched = true;
+    opts.push(`<option value="${esc(u)}"${isSel ? " selected" : ""}>${esc(m.display_name || u)} (?rep=${esc(u)})</option>`);
+  }
+  if (!matched && selectedRep) {
+    opts.push(`<option value="${esc(selectedRep)}" selected>${esc(selectedRep)}</option>`);
+  }
+  return opts.join("");
+}
+
+function refreshSalesViews() {
+  try { loadSalesLeaderboard(); } catch (_) { }
+  try { loadCommissionLedger(); } catch (_) { }
+  try { loadDashboard(); } catch (_) { }
+  try { loadExecutiveBrief(); } catch (_) { }
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -4965,7 +5002,7 @@ refreshAll();
 loadSalesLeaderboard();
 api("/api/admin/status").then((d) => {
   state.isAdmin = !d.auth_enabled || (d.current_user?.role === "admin");
-}).catch(() => {});
+}).catch(() => { });
 switchTab("dashboard");
 
 
@@ -5823,6 +5860,12 @@ async function loadPayments() {
   }
   loadPaymentRegistrations();
   loadUnpaidBalances();
+  await ensureTeamMembersLoaded();
+  const payRepSel = $("payRepSelect");
+  if (payRepSel) {
+    const curPayRep = payRepSel.value;
+    payRepSel.innerHTML = buildRepOptionsHtml(curPayRep, "— Auto (selon contact) —");
+  }
   try {
     const q = ($("paySearchInput")?.value || "").trim();
     const wsId = state.workspaceId || 1;
@@ -5840,17 +5883,24 @@ async function loadPayments() {
     const tbody = $("paymentsTbody");
     if (!tbody) return;
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="8" class="empty-cell">Aucun paiement enregistré.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">Aucun paiement enregistré.</td></tr>';
       return;
     }
     tbody.innerHTML = items
       .map(
-        (p) => `
+        (p) => {
+          const effRep = p.effective_rep || p.rep_username || "";
+          return `
         <tr>
           <td><code>${esc(p.receipt_num)}</code></td>
           <td><strong>${esc(p.student_name)}</strong><div class="contact-role">${esc(p.student_phone || p.student_email || "")}</div></td>
           <td>${esc(p.course_name)}</td>
           <td><span class="badge badge-manual">${esc(p.payment_method)}</span> ${p.payment_ref ? `<span class="contact-role">${esc(p.payment_ref)}</span>` : ""}</td>
+          <td>
+            <select class="select input-sm pay-rep-assign-sel" data-id="${p.id}" style="min-width:135px;font-size:12px;">
+              ${buildRepOptionsHtml(effRep, "— Non assigné —")}
+            </select>
+          </td>
           <td style="color:#15803d;font-weight:700;">${fmtFcfa(p.amount_paid)}</td>
           <td style="color:${p.remaining_balance > 0 ? "#b45309" : "#15803d"};font-weight:600;">${p.effective_fee > 0 ? (p.remaining_balance > 0 ? fmtFcfa(p.remaining_balance) : "Soldé ✅") : "—"}</td>
           <td>${esc(p.paid_at)}</td>
@@ -5860,9 +5910,26 @@ async function loadPayments() {
             <button class="icon-btn danger pay-del-btn" data-id="${p.id}" title="Supprimer">🗑</button>
           </td>
         </tr>
-      `
+      `;
+        }
       )
       .join("");
+    tbody.querySelectorAll(".pay-rep-assign-sel").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          await api(`/api/payments/${sel.dataset.id}/assign-rep`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rep_username: sel.value }),
+          });
+          toast("Commercial attribué au paiement + CA/commission recalculés !", "success");
+          refreshSalesViews();
+        } catch (e) {
+          toast(e.message, "error");
+          loadPayments();
+        }
+      });
+    });
     tbody.querySelectorAll(".pay-wa-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         try {
@@ -5879,6 +5946,7 @@ async function loadPayments() {
         await api(`/api/payments/${btn.dataset.id}`, { method: "DELETE" });
         toast("Paiement supprimé.", "info");
         loadPayments();
+        refreshSalesViews();
       });
     });
   } catch (e) {
@@ -5901,6 +5969,7 @@ $("savePaymentBtn")?.addEventListener("click", async () => {
         payment_method: $("payMethod").value,
         payment_ref: $("payRef").value.trim(),
         paid_at: $("payDate").value,
+        rep_username: $("payRepSelect")?.value || "",
         notes: $("payNotes").value.trim(),
         workspace_id: state.workspaceId || 1,
       }),
@@ -5918,7 +5987,9 @@ $("savePaymentBtn")?.addEventListener("click", async () => {
     }
     ["payStudentName", "payStudentPhone", "payStudentEmail", "payAmountPaid", "payRef", "payNotes"].forEach((id) => ($(id).value = ""));
     if ($("payRegistrationSelect")) $("payRegistrationSelect").value = "";
+    if ($("payRepSelect")) $("payRepSelect").value = "";
     loadPayments();
+    refreshSalesViews();
     refreshAll();
   } catch (e) {
     toast(e.message, "error");
@@ -6432,8 +6503,9 @@ async function loadSalesLeaderboard() {
     const cur = esc(data.currency || "FCFA");
     const commPct = Number(data.commission_pct ?? 10);
     if ($("teamCommPctInput")) $("teamCommPctInput").value = commPct;
-    // Also populate team assignment dropdowns (Contact 360° + Bulk Bar)
+    // Also populate team assignment dropdowns (Contact 360° + Bulk Bar + Payments)
     const members = data.team_members || [];
+    state.teamMembers = members;
     const optsHtml = members.map((m) => `<option value="${esc(m.username)}">${esc(m.display_name)}</option>`).join("");
     const sel = $("profAssignSelect");
     if (sel) {
@@ -6453,6 +6525,12 @@ async function loadSalesLeaderboard() {
       scRepSel.innerHTML = '<option value="">Sans commercial dédié</option>' + optsHtml;
       if (curSc) scRepSel.value = curSc;
     }
+    const payRepSel = $("payRepSelect");
+    if (payRepSel) {
+      const curPayRep = payRepSel.value;
+      payRepSel.innerHTML = '<option value="">— Auto (selon contact) —</option>' + optsHtml;
+      if (curPayRep) payRepSel.value = curPayRep;
+    }
     if (!list.length) {
       tbody.innerHTML = '<tr><td colspan="9" class="empty-cell">Aucune donnée commerciale.</td></tr>';
       return;
@@ -6464,6 +6542,10 @@ async function loadSalesLeaderboard() {
         const rank = isPool ? "—" : (medals[idx] || `#${idx + 1}`);
         const links = r.links || {};
         const btns = [];
+        btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-audit-btn" data-user="${esc(r.username)}" data-name="${esc(r.display_name)}" title="Voir le détail des ventes, réattribuer ou initialiser">🔍 Ventes</button>`);
+        if (!isPool) {
+          btns.push(`<button type="button" class="btn btn-ghost btn-xs rep-reset-btn" data-user="${esc(r.username)}" data-name="${esc(r.display_name)}" title="Initialiser ce collaborateur à 0 FCFA">🔄 Init. 0</button>`);
+        }
         if (!isPool && links.portal) {
           btns.push(`<button type="button" class="btn btn-secondary btn-xs rep-copy-btn" data-label="Portail Perso" data-url="${esc(links.portal)}" title="Lien privé mobile du commercial">📱 Portail</button>`);
         }
@@ -6526,6 +6608,12 @@ async function loadSalesLeaderboard() {
 
     tbody.querySelectorAll(".rep-copy-btn").forEach((btn) => {
       btn.addEventListener("click", () => copyRepLinkText(btn.dataset.url, btn.dataset.label));
+    });
+    tbody.querySelectorAll(".rep-audit-btn").forEach((btn) => {
+      btn.addEventListener("click", () => openRepSalesAudit(btn.dataset.user, btn.dataset.name, false));
+    });
+    tbody.querySelectorAll(".rep-reset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => openRepSalesAudit(btn.dataset.user, btn.dataset.name, true));
     });
     tbody.querySelectorAll(".rep-send-wa-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -6613,6 +6701,206 @@ async function loadSalesLeaderboard() {
 
 $("refreshLeaderboardBtn")?.addEventListener("click", loadSalesLeaderboard);
 
+$("reconcileSalesBtn")?.addEventListener("click", async () => {
+  const btn = $("reconcileSalesBtn");
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api("/api/crm/leaderboard/reconcile", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    toast(
+      `Réconciliation terminée : ${res.created_payments || 0} paiement(s) créé(s), ${res.linked_payments || 0} lié(s), ${res.normalized_reps || 0} normalisé(s).`,
+      "success"
+    );
+    refreshSalesViews();
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+});
+
+let _auditTargetUser = "";
+let _auditTargetName = "";
+
+async function openRepSalesAudit(username, displayName, scrollToReset = false) {
+  _auditTargetUser = username || "";
+  _auditTargetName = displayName || username || "";
+  const modal = $("repAuditModal");
+  if (!modal) return;
+  modal.classList.remove("hidden");
+  await ensureTeamMembersLoaded();
+  if ($("repAuditTitle")) $("repAuditTitle").textContent = `🔍 Ventes & Commissions — ${_auditTargetName}`;
+  if ($("repAuditSub")) $("repAuditSub").textContent = "Chargement du détail…";
+  try {
+    const data = await api(`/api/crm/team/${encodeURIComponent(_auditTargetUser)}/sales-audit`);
+    const orders = data.orders || [];
+    const payments = data.payments || [];
+    const tickets = data.tickets || [];
+    const totalPay = payments.reduce((acc, p) => acc + Number(p.amount_paid || 0), 0);
+    if ($("repAuditSub")) {
+      $("repAuditSub").textContent =
+        `Identifiant : ${data.rep} · ${orders.length} commande(s) · ${payments.length} paiement(s) (${Math.round(totalPay).toLocaleString("fr-FR")} FCFA) · ${tickets.length} billet(s) VIP`;
+    }
+    const resetBox = $("repAuditResetBox");
+    if (resetBox) resetBox.classList.toggle("hidden", !!data.is_pool);
+
+    if ($("repAuditOrdersCount")) $("repAuditOrdersCount").textContent = String(orders.length);
+    const oTbody = $("repAuditOrdersTbody");
+    if (oTbody) {
+      oTbody.innerHTML = orders.length
+        ? orders.map((o) => `
+          <tr>
+            <td><code>${esc(o.order_ref)}</code></td>
+            <td><strong>${esc(o.customer_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(o.item_title)} ×${o.quantity}</div></td>
+            <td><strong>${Math.round(o.total_amount || 0).toLocaleString("fr-FR")} F</strong></td>
+            <td><span class="badge ${["paid", "delivered"].includes((o.payment_status || "").toLowerCase()) ? "badge-st-client" : "badge-st-followup"}">${esc(o.payment_status)}</span></td>
+            <td>
+              <select class="select input-sm audit-order-rep-sel" data-id="${o.id}" style="min-width:130px;font-size:11.5px;">
+                ${buildRepOptionsHtml(o.effective_rep === "Non assigné" ? "" : o.effective_rep, "— Non assigné —")}
+              </select>
+            </td>
+            <td style="display:flex;gap:4px;flex-wrap:wrap;">
+              ${(o.payment_status || "").toLowerCase() === "pending" ? `<button type="button" class="btn btn-primary btn-xs audit-order-pay-btn" data-id="${o.id}">✅ Valider</button>` : ""}
+              <button type="button" class="icon-btn danger audit-order-del-btn" data-id="${o.id}" title="Supprimer commande + paiement lié">🗑</button>
+            </td>
+          </tr>
+        `).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucune commande attribuée.</td></tr>';
+
+      oTbody.querySelectorAll(".audit-order-rep-sel").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          try {
+            await api(`/api/catalog/orders/${sel.dataset.id}/assign-rep`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rep_username: sel.value }),
+            });
+            toast("Commande réattribuée + CA/commission mis à jour !", "success");
+            refreshSalesViews();
+            openRepSalesAudit(_auditTargetUser, _auditTargetName, false);
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+      oTbody.querySelectorAll(".audit-order-pay-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api(`/api/catalog/orders/${btn.dataset.id}/confirm-payment`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            toast("Commande validée et CA crédité !", "success");
+            refreshSalesViews();
+            openRepSalesAudit(_auditTargetUser, _auditTargetName, false);
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+      oTbody.querySelectorAll(".audit-order-del-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Supprimer cette commande et son éventuel paiement lié ?")) return;
+          try {
+            await api(`/api/catalog/orders/${btn.dataset.id}`, { method: "DELETE" });
+            toast("Commande et paiement lié supprimés.", "info");
+            refreshSalesViews();
+            openRepSalesAudit(_auditTargetUser, _auditTargetName, false);
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+    }
+
+    if ($("repAuditPaymentsCount")) $("repAuditPaymentsCount").textContent = String(payments.length);
+    const pTbody = $("repAuditPaymentsTbody");
+    if (pTbody) {
+      pTbody.innerHTML = payments.length
+        ? payments.map((p) => `
+          <tr>
+            <td><code>${esc(p.receipt_num)}</code></td>
+            <td><strong>${esc(p.student_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(p.course_name)}</div></td>
+            <td><strong style="color:#15803d;">${Math.round(p.amount_paid || 0).toLocaleString("fr-FR")} F</strong></td>
+            <td><span class="badge badge-tag">${esc(p.attribution_source || "—")}</span></td>
+            <td>
+              <select class="select input-sm audit-pay-rep-sel" data-id="${p.id}" style="min-width:130px;font-size:11.5px;">
+                ${buildRepOptionsHtml(p.effective_rep === "Non assigné" ? "" : p.effective_rep, "— Non assigné —")}
+              </select>
+            </td>
+            <td>
+              <button type="button" class="icon-btn danger audit-pay-del-btn" data-id="${p.id}" title="Supprimer ce paiement">🗑</button>
+            </td>
+          </tr>
+        `).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucun paiement attribué.</td></tr>';
+
+      pTbody.querySelectorAll(".audit-pay-rep-sel").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          try {
+            await api(`/api/payments/${sel.dataset.id}/assign-rep`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rep_username: sel.value }),
+            });
+            toast("Paiement réattribué + commission mise à jour !", "success");
+            refreshSalesViews();
+            openRepSalesAudit(_auditTargetUser, _auditTargetName, false);
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+      pTbody.querySelectorAll(".audit-pay-del-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Supprimer ce paiement de la caisse ?")) return;
+          try {
+            await api(`/api/payments/${btn.dataset.id}`, { method: "DELETE" });
+            toast("Paiement supprimé.", "info");
+            refreshSalesViews();
+            openRepSalesAudit(_auditTargetUser, _auditTargetName, false);
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+    }
+
+    if (scrollToReset && resetBox && !resetBox.classList.contains("hidden")) {
+      resetBox.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+  } catch (e) {
+    if ($("repAuditSub")) $("repAuditSub").textContent = e.message;
+  }
+}
+
+$("closeRepAuditBtn")?.addEventListener("click", () => $("repAuditModal")?.classList.add("hidden"));
+$("repAuditModal")?.addEventListener("click", (e) => {
+  if (e.target === $("repAuditModal")) $("repAuditModal").classList.add("hidden");
+});
+
+async function runRepSalesReset(mode) {
+  if (!_auditTargetUser || _auditTargetUser === "Non assigné") return;
+  const msg = mode === "purge_test"
+    ? `CONFIRMER LA SUPPRESSION DÉFINITIVE des commandes, paiements et billets liés à « ${_auditTargetName} » ? (Utilisez ceci uniquement pour effacer des ventes de test.)`
+    : `Remettre les statistiques de « ${_auditTargetName} » à 0 en détachant ses commandes/paiements/contacts sans rien supprimer de la caisse ?`;
+  if (!confirm(msg)) return;
+  try {
+    const res = await api(`/api/crm/team/${encodeURIComponent(_auditTargetUser)}/reset-sales`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, unassign_contacts: true }),
+    });
+    toast(
+      `Stats de ${_auditTargetName} initialisées à 0 (${res.orders_affected || 0} commande(s), ${res.payments_affected || 0} paiement(s), ${res.contacts_unassigned || 0} contact(s)).`,
+      "success"
+    );
+    refreshSalesViews();
+    openRepSalesAudit(_auditTargetUser, _auditTargetName, false);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("repResetDetachBtn")?.addEventListener("click", () => runRepSalesReset("detach"));
+$("repResetPurgeBtn")?.addEventListener("click", () => runRepSalesReset("purge_test"));
+
 $("saveTeamCommBtn")?.addEventListener("click", async () => {
   const val = parseFloat($("teamCommPctInput")?.value || "10");
   try {
@@ -6622,7 +6910,7 @@ $("saveTeamCommBtn")?.addEventListener("click", async () => {
       body: JSON.stringify({ commission_pct: isNaN(val) ? 10 : val }),
     });
     toast(`Taux de commission mis à jour : ${res.commission_pct}%`, "success");
-    loadSalesLeaderboard();
+    refreshSalesViews();
   } catch (e) {
     toast(e.message, "error");
   }
@@ -7557,35 +7845,58 @@ async function loadCatalogAdmin() {
         });
       });
     }
+    await ensureTeamMembersLoaded();
     if (ordersTbody) {
       const orders = co.orders || [];
       ordersTbody.innerHTML = orders.length
         ? orders.map((o) => {
-          const stBadge = o.payment_status === "delivered"
+          const stLow = (o.payment_status || "pending").toLowerCase();
+          const stBadge = stLow === "delivered"
             ? '<span class="badge badge-st-client">📦 Livré</span>'
-            : (o.payment_status === "paid" ? '<span class="badge badge-st-client">✅ Payé</span>' : '<span class="badge badge-st-followup">⏳ En attente</span>');
-          let actHtml = "✅ Terminé";
-          if (o.payment_status === "pending") {
+            : (stLow === "paid" ? '<span class="badge badge-st-client">✅ Payé</span>' : '<span class="badge badge-st-followup">⏳ En attente</span>');
+          let actHtml = "";
+          if (stLow === "pending") {
             actHtml = `<button type="button" class="btn btn-primary btn-xs cat-pay-btn" data-id="${o.id}">✅ Confirmer &amp; Livrer</button>`;
-          } else if (o.payment_status === "paid") {
+          } else if (stLow === "paid") {
             actHtml = (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a> ` : "")
               + `<button type="button" class="btn btn-primary btn-xs cat-deliver-btn" data-id="${o.id}">📦 Marquer Livré</button>`;
-          } else if (o.download_token) {
-            actHtml = `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a>`;
+          } else {
+            actHtml = (o.download_token ? `<a class="btn btn-secondary btn-xs" href="/catalogue/download/${esc(o.download_token)}" target="_blank">📥 PDF</a> ` : '<span class="subtitle">✅ Terminé</span> ');
           }
+          actHtml += ` <button type="button" class="icon-btn danger cat-del-order-btn" data-id="${o.id}" title="Supprimer cette commande (et son paiement lié)">🗑</button>`;
           return `
               <tr>
                 <td><code>${esc(o.order_ref)}</code></td>
                 <td><strong>${esc(o.customer_name)}</strong><div class="subtitle" style="font-size:11.5px;">${esc(o.customer_phone)}${o.delivery_address ? ` · ${esc(o.delivery_address)}` : ""}</div></td>
                 <td>${esc(o.item_title)} ×${o.quantity}</td>
                 <td><strong>${Math.round(o.total_amount || 0).toLocaleString("fr-FR")} FCFA</strong></td>
-                <td>${o.rep_username ? `<code>?rep=${esc(o.rep_username)}</code>` : "—"}</td>
+                <td>
+                  <select class="select input-sm cat-order-rep-select" data-id="${o.id}" style="min-width:130px;font-size:12px;">
+                    ${buildRepOptionsHtml(o.rep_username || "", "— Non assigné —")}
+                  </select>
+                </td>
                 <td>${stBadge}</td>
-                <td>${actHtml}</td>
+                <td><div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">${actHtml}</div></td>
               </tr>
             `;
         }).join("")
         : '<tr><td colspan="7" class="empty-cell">Aucune commande catalogue pour le moment.</td></tr>';
+      ordersTbody.querySelectorAll(".cat-order-rep-select").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          try {
+            await api(`/api/catalog/orders/${sel.dataset.id}/assign-rep`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ rep_username: sel.value }),
+            });
+            toast("Commercial attribué à la commande + CA/commission recalculés !", "success");
+            refreshSalesViews();
+          } catch (e) {
+            toast(e.message, "error");
+            loadCatalogAdmin();
+          }
+        });
+      });
       ordersTbody.querySelectorAll(".cat-pay-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
           try {
@@ -7596,7 +7907,7 @@ async function loadCatalogAdmin() {
             });
             toast("Commande validée, reçu créé et livraison débloquée !", "success");
             loadCatalogAdmin();
-            loadSalesLeaderboard();
+            refreshSalesViews();
           } catch (e) {
             toast(e.message, "error");
           }
@@ -7608,6 +7919,20 @@ async function loadCatalogAdmin() {
             await api(`/api/catalog/orders/${btn.dataset.id}/mark-delivered`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
             toast("Commande marquée livrée + client notifié !", "success");
             loadCatalogAdmin();
+            refreshSalesViews();
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
+      ordersTbody.querySelectorAll(".cat-del-order-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Supprimer cette commande catalogue et son éventuel paiement lié ?")) return;
+          try {
+            await api(`/api/catalog/orders/${btn.dataset.id}`, { method: "DELETE" });
+            toast("Commande supprimée.", "info");
+            loadCatalogAdmin();
+            refreshSalesViews();
           } catch (e) {
             toast(e.message, "error");
           }

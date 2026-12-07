@@ -40,11 +40,30 @@ def create_payment(data: Dict[str, Any]) -> Dict[str, Any]:
     notes = (data.get("notes") or "").strip()
     ws_id = int(data.get("workspace_id") or 1)
     paid_at = (data.get("paid_at") or datetime.now().strftime("%Y-%m-%d")).strip()
+    raw_rep = (data.get("rep_username") or data.get("rep") or "").strip()[:60]
+    rep_username = db.resolve_rep_username(raw_rep, ws_id) if raw_rep else ""
+    order_ref = (data.get("order_ref") or "").strip()[:80]
     now = _now()
     receipt_num = f"REC-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
 
     cid = data.get("contact_id")
     with db.get_conn() as conn:
+        if order_ref:
+            existing_order_pay = conn.execute(
+                """
+                SELECT id, receipt_num FROM student_payments
+                WHERE COALESCE(workspace_id, 1) = ? AND order_ref = ?
+                LIMIT 1
+                """,
+                (ws_id, order_ref),
+            ).fetchone()
+            if existing_order_pay:
+                return {
+                    "ok": True,
+                    "id": existing_order_pay["id"],
+                    "receipt_num": existing_order_pay["receipt_num"],
+                    "already_exists": True,
+                }
         if ref:
             dup = conn.execute(
                 """
@@ -69,31 +88,44 @@ def create_payment(data: Dict[str, Any]) -> Dict[str, Any]:
             INSERT INTO student_payments (
                 receipt_num, contact_id, student_name, student_phone, student_email,
                 course_name, total_fee, amount_paid, payment_method, payment_ref,
-                notes, workspace_id, paid_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                notes, rep_username, order_ref, workspace_id, paid_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 receipt_num, cid, student_name, student_phone, student_email,
                 course_name, total_fee, amount_paid, method, ref,
-                notes, ws_id, paid_at, now,
+                notes, rep_username, order_ref, ws_id, paid_at, now,
             ),
         )
         pid = cur.lastrowid
 
         if cid:
-            conn.execute(
-                """
-                UPDATE contacts SET
-                    status = 'client',
-                    deal_value = MAX(COALESCE(deal_value, 0), ?),
-                    updated_at = ?
-                WHERE id = ?
-                """,
-                (max(total_fee, amount_paid), now, cid),
-            )
+            if rep_username:
+                conn.execute(
+                    """
+                    UPDATE contacts SET
+                        status = 'client',
+                        deal_value = MAX(COALESCE(deal_value, 0), ?),
+                        assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (max(total_fee, amount_paid), rep_username, now, cid),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE contacts SET
+                        status = 'client',
+                        deal_value = MAX(COALESCE(deal_value, 0), ?),
+                        updated_at = ?
+                    WHERE id = ?
+                    """,
+                    (max(total_fee, amount_paid), now, cid),
+                )
             conn.execute(
                 "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
-                (cid, f"💰 Paiement reçu : {_fmt_money(amount_paid)} ({method}) — {course_name} · Reçu {receipt_num}", now),
+                (cid, f"💰 Paiement reçu : {_fmt_money(amount_paid)} ({method}) — {course_name} · Reçu {receipt_num}" + (f" · Rep: {rep_username}" if rep_username else ""), now),
             )
 
     try:
@@ -162,9 +194,20 @@ def list_payments(search: str = "", workspace_id: int = 1) -> Dict[str, Any]:
             dict(r)
             for r in conn.execute(
                 """
-                SELECT * FROM student_payments
-                WHERE COALESCE(workspace_id, 1) = ?
-                ORDER BY paid_at DESC, id DESC
+                SELECT sp.*,
+                       COALESCE(
+                           NULLIF(TRIM(sp.rep_username), ''),
+                           NULLIF(TRIM(co.rep_username), ''),
+                           NULLIF(TRIM(er.rep_username), ''),
+                           NULLIF(TRIM(c.assigned_to), ''),
+                           ''
+                       ) AS effective_rep
+                FROM student_payments sp
+                LEFT JOIN contacts c ON c.id = sp.contact_id
+                LEFT JOIN catalog_orders co ON sp.order_ref != '' AND co.order_ref = sp.order_ref
+                LEFT JOIN event_registrations er ON sp.order_ref != '' AND er.ticket_code = sp.order_ref
+                WHERE COALESCE(sp.workspace_id, 1) = ?
+                ORDER BY sp.paid_at DESC, sp.id DESC
                 LIMIT 300
                 """,
                 (workspace_id,),
@@ -179,7 +222,7 @@ def list_payments(search: str = "", workspace_id: int = 1) -> Dict[str, Any]:
             r["effective_fee"] = fee_map.get(key, float(r["total_fee"] or 0))
             r["remaining_balance"] = max(0.0, r["effective_fee"] - r["cumulative_paid"])
             if q:
-                hay = f"{r['receipt_num']} {r['student_name']} {r['student_phone']} {r['course_name']} {r['payment_method']} {r['payment_ref']}".lower()
+                hay = f"{r['receipt_num']} {r['student_name']} {r['student_phone']} {r['course_name']} {r['payment_method']} {r['payment_ref']} {r.get('effective_rep', '')}".lower()
                 if q not in hay:
                     continue
             items.append(r)
@@ -242,6 +285,32 @@ def delete_payment(pid: int) -> Dict[str, Any]:
     with db.get_conn() as conn:
         conn.execute("DELETE FROM student_payments WHERE id = ?", (pid,))
     return {"ok": True}
+
+
+def assign_payment_rep(pid: int, raw_rep: str, workspace_id: int = 1) -> Dict[str, Any]:
+    """Assign or clear the sales rep attributed to a payment (and any linked order/ticket)."""
+    ws_id = int(workspace_id or 1)
+    rep_username = db.resolve_rep_username(raw_rep, ws_id) if (raw_rep or "").strip() else ""
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM student_payments WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (int(pid), ws_id),
+        ).fetchone()
+        if not row:
+            return {"ok": False, "error": "Paiement introuvable."}
+        sp = dict(row)
+        conn.execute("UPDATE student_payments SET rep_username = ? WHERE id = ?", (rep_username, int(pid)))
+        oref = (sp.get("order_ref") or "").strip()
+        if oref:
+            conn.execute(
+                "UPDATE catalog_orders SET rep_username = ? WHERE order_ref = ? AND COALESCE(workspace_id, 1) = ?",
+                (rep_username, oref, ws_id),
+            )
+            conn.execute(
+                "UPDATE event_registrations SET rep_username = ? WHERE ticket_code = ?",
+                (rep_username, oref),
+            )
+    return {"ok": True, "id": int(pid), "rep_username": rep_username}
 
 
 def send_receipt_via_whatsapp(pid: int, receipt_url: str) -> Dict[str, Any]:

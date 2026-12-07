@@ -76,6 +76,11 @@ def get_finance_pnl(workspace_id: int = 1) -> Dict[str, Any]:
             JOIN vip_events ve ON ve.id = er.event_id
             WHERE COALESCE(ve.workspace_id, 1) = ?
               AND LOWER(COALESCE(er.payment_status, 'pending')) = 'paid'
+              AND NOT EXISTS (
+                  SELECT 1 FROM student_payments sp
+                  WHERE COALESCE(sp.workspace_id, 1) = COALESCE(ve.workspace_id, 1)
+                    AND (sp.order_ref = er.ticket_code OR sp.notes LIKE '%' || er.ticket_code || '%' OR sp.payment_ref = er.ticket_code)
+              )
             """,
             (ws_id,),
         ).fetchall()
@@ -88,10 +93,15 @@ def get_finance_pnl(workspace_id: int = 1) -> Dict[str, Any]:
 
         cat_rows = conn.execute(
             """
-            SELECT item_title, total_amount, created_at
-            FROM catalog_orders
-            WHERE COALESCE(workspace_id, 1) = ?
-              AND LOWER(COALESCE(payment_status, 'pending')) = 'paid'
+            SELECT co.item_title, co.total_amount, co.created_at
+            FROM catalog_orders co
+            WHERE COALESCE(co.workspace_id, 1) = ?
+              AND LOWER(COALESCE(co.payment_status, 'pending')) IN ('paid', 'delivered')
+              AND NOT EXISTS (
+                  SELECT 1 FROM student_payments sp
+                  WHERE COALESCE(sp.workspace_id, 1) = COALESCE(co.workspace_id, 1)
+                    AND (sp.order_ref = co.order_ref OR sp.course_name LIKE '%(' || co.order_ref || ')%' OR sp.payment_ref = co.order_ref)
+              )
             """,
             (ws_id,),
         ).fetchall()
@@ -314,7 +324,7 @@ def _bonus_tier(pct: float, max_bonus: float) -> Dict[str, Any]:
 def list_team_okrs(workspace_id: int = 1, period_month: str = "") -> Dict[str, Any]:
     ws_id = int(workspace_id or 1)
     lb = executive_brief.compute_sales_leaderboard(ws_id, "")
-    reps = {r["username"].lower(): r for r in lb.get("reps", []) if r.get("username")}
+    reps = {r["username"].lower(): r for r in (lb.get("leaderboard") or lb.get("reps") or []) if r.get("username")}
 
     with db.get_conn() as conn:
         if period_month:

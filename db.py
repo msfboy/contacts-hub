@@ -210,19 +210,277 @@ def set_app_setting(key: str, value: str) -> None:
         )
 
 
+def _resolve_rep_with_conn(conn: sqlite3.Connection, raw_rep: str, workspace_id: int = 1) -> str:
+    """Resolve a ?rep= tracking parameter or display name to its canonical team username."""
+    cleaned = (raw_rep or "").strip()[:60]
+    if not cleaned:
+        return ""
+    if cleaned.lower() in ("non assigné", "non assigne"):
+        return ""
+    ws_id = int(workspace_id or 1)
+    row = conn.execute(
+        "SELECT username FROM users WHERE LOWER(TRIM(username)) = LOWER(?) AND COALESCE(workspace_id, 1) = ?",
+        (cleaned, ws_id),
+    ).fetchone()
+    if row:
+        return str(row["username"])
+    row_global = conn.execute(
+        "SELECT username FROM users WHERE LOWER(TRIM(username)) = LOWER(?) ORDER BY id ASC LIMIT 1",
+        (cleaned,),
+    ).fetchone()
+    if row_global:
+        return str(row_global["username"])
+    row_disp = conn.execute(
+        "SELECT username FROM users WHERE LOWER(TRIM(display_name)) = LOWER(?) AND COALESCE(workspace_id, 1) = ? ORDER BY id ASC LIMIT 1",
+        (cleaned, ws_id),
+    ).fetchone()
+    if row_disp:
+        return str(row_disp["username"])
+    # Unambiguous first-name match (e.g. "Sylvestre" -> "sylvestre_k" or "admin")
+    users = conn.execute(
+        "SELECT username, display_name FROM users WHERE COALESCE(workspace_id, 1) = ?",
+        (ws_id,),
+    ).fetchall()
+    matches = []
+    target = cleaned.lower()
+    for u in users:
+        dn = (u["display_name"] or "").strip().lower()
+        first = dn.split()[0] if dn else ""
+        if first and first == target:
+            matches.append(str(u["username"]))
+    if len(matches) == 1:
+        return matches[0]
+    return cleaned.lower()
+
+
 def resolve_rep_username(raw_rep: str, workspace_id: int = 1) -> str:
     """Resolve a ?rep= tracking parameter to its canonical team username (or clean slug)."""
     cleaned = (raw_rep or "").strip()[:60]
     if not cleaned:
         return ""
     with get_conn() as conn:
-        row = conn.execute(
-            "SELECT username FROM users WHERE LOWER(username) = LOWER(?) AND COALESCE(workspace_id, 1) = ?",
-            (cleaned, int(workspace_id or 1)),
-        ).fetchone()
-        if row:
-            return str(row["username"])
-    return cleaned.lower()
+        return _resolve_rep_with_conn(conn, cleaned, workspace_id)
+
+
+def reconcile_sales_attribution(
+    workspace_id: Optional[int] = None,
+    create_missing_payments: bool = True,
+) -> Dict[str, Any]:
+    """Normalize rep attributions across orders/tickets/payments and backfill missing payment rows."""
+    now = datetime.now().isoformat(timespec="seconds")
+    normalized_reps = 0
+    linked_payments = 0
+    created_payments = 0
+
+    with get_conn() as conn:
+        ws_filter = "1=1" if workspace_id is None else "COALESCE(workspace_id, 1) = ?"
+        ws_params: Tuple[Any, ...] = () if workspace_id is None else (int(workspace_id or 1),)
+
+        # 1. Normalize rep_username casing/display_name across catalog_orders, event_registrations, student_payments
+        for tbl in ("catalog_orders", "student_payments"):
+            rows = conn.execute(
+                f"SELECT id, rep_username, COALESCE(workspace_id, 1) AS ws_id FROM {tbl} WHERE {ws_filter} AND TRIM(COALESCE(rep_username, '')) != ''",
+                ws_params,
+            ).fetchall()
+            for r in rows:
+                canon = _resolve_rep_with_conn(conn, r["rep_username"], int(r["ws_id"] or 1))
+                if canon and canon != r["rep_username"]:
+                    conn.execute(f"UPDATE {tbl} SET rep_username = ? WHERE id = ?", (canon, r["id"]))
+                    normalized_reps += 1
+
+        ev_rows = conn.execute(
+            """
+            SELECT er.id, er.rep_username, COALESCE(ve.workspace_id, 1) AS ws_id
+            FROM event_registrations er
+            JOIN vip_events ve ON ve.id = er.event_id
+            WHERE TRIM(COALESCE(er.rep_username, '')) != ''
+            """
+            + ("" if workspace_id is None else " AND COALESCE(ve.workspace_id, 1) = ?"),
+            ws_params,
+        ).fetchall()
+        for r in ev_rows:
+            canon = _resolve_rep_with_conn(conn, r["rep_username"], int(r["ws_id"] or 1))
+            if canon and canon != r["rep_username"]:
+                conn.execute("UPDATE event_registrations SET rep_username = ? WHERE id = ?", (canon, r["id"]))
+                normalized_reps += 1
+
+        # 2. Link student_payments missing order_ref or rep_username back to catalog_orders / event_registrations
+        orders = conn.execute(
+            f"SELECT * FROM catalog_orders WHERE {ws_filter}",
+            ws_params,
+        ).fetchall()
+        for co in orders:
+            oref = (co["order_ref"] or "").strip()
+            if not oref:
+                continue
+            co_rep = _resolve_rep_with_conn(conn, co["rep_username"] or "", int(co["workspace_id"] or 1))
+            matched = conn.execute(
+                """
+                SELECT id, order_ref, rep_username
+                FROM student_payments
+                WHERE COALESCE(workspace_id, 1) = ?
+                  AND (order_ref = ? OR course_name LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+                """,
+                (int(co["workspace_id"] or 1), oref, f"%({oref})%", oref, f"%({oref})%"),
+            ).fetchall()
+            for sp in matched:
+                new_oref = sp["order_ref"] or oref
+                new_rep = sp["rep_username"] or co_rep
+                if new_oref != (sp["order_ref"] or "") or new_rep != (sp["rep_username"] or ""):
+                    conn.execute(
+                        "UPDATE student_payments SET order_ref = ?, rep_username = ? WHERE id = ?",
+                        (new_oref, new_rep, sp["id"]),
+                    )
+                    linked_payments += 1
+
+        tickets = conn.execute(
+            """
+            SELECT er.*, COALESCE(ve.workspace_id, 1) AS ws_id, COALESCE(ve.title, 'Événement') AS ev_title,
+                   COALESCE(ve.price, 10000) AS ev_price
+            FROM event_registrations er
+            JOIN vip_events ve ON ve.id = er.event_id
+            """
+            + ("" if workspace_id is None else " WHERE COALESCE(ve.workspace_id, 1) = ?"),
+            ws_params,
+        ).fetchall()
+        for er in tickets:
+            tcode = (er["ticket_code"] or "").strip()
+            if not tcode:
+                continue
+            er_rep = _resolve_rep_with_conn(conn, er["rep_username"] or "", int(er["ws_id"] or 1))
+            matched = conn.execute(
+                """
+                SELECT id, order_ref, rep_username
+                FROM student_payments
+                WHERE COALESCE(workspace_id, 1) = ?
+                  AND (order_ref = ? OR notes LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+                """,
+                (int(er["ws_id"] or 1), tcode, f"%{tcode}%", tcode, f"%({tcode})%"),
+            ).fetchall()
+            for sp in matched:
+                new_oref = sp["order_ref"] or tcode
+                new_rep = sp["rep_username"] or er_rep
+                if new_oref != (sp["order_ref"] or "") or new_rep != (sp["rep_username"] or ""):
+                    conn.execute(
+                        "UPDATE student_payments SET order_ref = ?, rep_username = ? WHERE id = ?",
+                        (new_oref, new_rep, sp["id"]),
+                    )
+                    linked_payments += 1
+
+        # 3. Backfill missing student_payments for paid/delivered catalog orders & paid tickets
+        if create_missing_payments:
+            for co in orders:
+                if (co["payment_status"] or "").strip().lower() not in ("paid", "delivered"):
+                    continue
+                amt = float(co["total_amount"] or 0.0)
+                if amt <= 0:
+                    continue
+                oref = (co["order_ref"] or "").strip()
+                o_ws = int(co["workspace_id"] or 1)
+                exists = conn.execute(
+                    """
+                    SELECT id FROM student_payments
+                    WHERE COALESCE(workspace_id, 1) = ?
+                      AND (order_ref = ? OR course_name LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+                    LIMIT 1
+                    """,
+                    (o_ws, oref, f"%({oref})%", oref, f"%({oref})%"),
+                ).fetchone()
+                if exists:
+                    continue
+                co_rep = _resolve_rep_with_conn(conn, co["rep_username"] or "", o_ws)
+                rnum = f"REC-CAT-{oref}"
+                if conn.execute("SELECT id FROM student_payments WHERE receipt_num = ?", (rnum,)).fetchone():
+                    rnum = f"REC-CAT-{oref}-{secrets.token_hex(2).upper()}"
+                paid_dt = ((co["created_at"] or now)[:10]) or now[:10]
+                conn.execute(
+                    """
+                    INSERT INTO student_payments (
+                        receipt_num, contact_id, student_name, student_phone, student_email,
+                        course_name, total_fee, amount_paid, payment_method, payment_ref,
+                        notes, rep_username, order_ref, workspace_id, paid_at, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rnum,
+                        co["contact_id"],
+                        co["customer_name"],
+                        co["customer_phone"] or "",
+                        co["customer_email"] or "",
+                        f"{co['item_title']} ({oref})",
+                        amt,
+                        amt,
+                        co["payment_method"] or "TMoney",
+                        oref,
+                        f"Catalogue MSF ({co['item_format']}) x{co['quantity']}",
+                        co_rep,
+                        oref,
+                        o_ws,
+                        paid_dt,
+                        co["created_at"] or now,
+                    ),
+                )
+                created_payments += 1
+
+            for er in tickets:
+                if (er["payment_status"] or "").strip().lower() != "paid":
+                    continue
+                amt = float(er["amount_paid"] or er["ticket_price"] or er["ev_price"] or 0.0)
+                if amt <= 0:
+                    continue
+                tcode = (er["ticket_code"] or "").strip()
+                e_ws = int(er["ws_id"] or 1)
+                exists = conn.execute(
+                    """
+                    SELECT id FROM student_payments
+                    WHERE COALESCE(workspace_id, 1) = ?
+                      AND (order_ref = ? OR notes LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+                    LIMIT 1
+                    """,
+                    (e_ws, tcode, f"%{tcode}%", tcode, f"%({tcode})%"),
+                ).fetchone()
+                if exists:
+                    continue
+                er_rep = _resolve_rep_with_conn(conn, er["rep_username"] or "", e_ws)
+                rnum = f"REC-EVT-{tcode}"
+                if conn.execute("SELECT id FROM student_payments WHERE receipt_num = ?", (rnum,)).fetchone():
+                    rnum = f"REC-EVT-{tcode}-{secrets.token_hex(2).upper()}"
+                paid_dt = ((er["created_at"] or now)[:10]) or now[:10]
+                conn.execute(
+                    """
+                    INSERT INTO student_payments (
+                        receipt_num, contact_id, student_name, student_phone, student_email,
+                        course_name, total_fee, amount_paid, payment_method, payment_ref,
+                        notes, rep_username, order_ref, workspace_id, paid_at, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        rnum,
+                        er["contact_id"],
+                        er["full_name"],
+                        er["phone"] or "",
+                        er["email"] or "",
+                        f"{er['ev_title']} ({tcode})",
+                        amt,
+                        amt,
+                        er["payment_method"] or "TMoney",
+                        tcode,
+                        f"Pass {tcode}",
+                        er_rep,
+                        tcode,
+                        e_ws,
+                        paid_dt,
+                        er["created_at"] or now,
+                    ),
+                )
+                created_payments += 1
+
+    return {
+        "ok": True,
+        "normalized_reps": normalized_reps,
+        "linked_payments": linked_payments,
+        "created_payments": created_payments,
+    }
 
 
 def create_hot_backup(dest_path: str) -> str:
@@ -886,6 +1144,13 @@ def init_db() -> None:
             )
             """
         )
+        sp_cols = {r["name"] for r in conn.execute("PRAGMA table_info(student_payments)").fetchall()}
+        if "rep_username" not in sp_cols:
+            conn.execute("ALTER TABLE student_payments ADD COLUMN rep_username TEXT DEFAULT ''")
+        if "order_ref" not in sp_cols:
+            conn.execute("ALTER TABLE student_payments ADD COLUMN order_ref TEXT DEFAULT ''")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_rep ON student_payments(rep_username)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_order_ref ON student_payments(order_ref)")
 
         # Appointments & Placement Tests (RDV)
         conn.execute(
@@ -2107,6 +2372,12 @@ def init_db() -> None:
                     now,
                 ),
             )
+    if get_app_setting("migrated_sales_attribution_v1", "0") != "1":
+        try:
+            reconcile_sales_attribution(workspace_id=None, create_missing_payments=True)
+            set_app_setting("migrated_sales_attribution_v1", "1")
+        except Exception:
+            pass
     _cleanup_data_dir()
 
 

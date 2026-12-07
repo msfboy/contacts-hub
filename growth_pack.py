@@ -81,7 +81,7 @@ def get_commission_summary(workspace_id: int = 1) -> Dict[str, Any]:
 
     paid_by_key: Dict[str, float] = {}
     for p in payouts:
-        k = f"{p['payee_type']}:{p['payee_key']}"
+        k = f"{(p['payee_type'] or '').strip().lower()}:{(p['payee_key'] or '').strip().lower()}"
         paid_by_key[k] = paid_by_key.get(k, 0.0) + float(p.get("amount") or 0)
 
     balances: List[Dict[str, Any]] = []
@@ -90,7 +90,7 @@ def get_commission_summary(workspace_id: int = 1) -> Dict[str, Any]:
         if uname == "Non assigné":
             continue
         earned = float(rep.get("commission_earned") or 0)
-        paid = round(paid_by_key.get(f"rep:{uname}", 0.0), 0)
+        paid = round(paid_by_key.get(f"rep:{uname.lower()}", 0.0), 0)
         balances.append({
             "payee_type": "rep",
             "payee_key": uname,
@@ -105,7 +105,7 @@ def get_commission_summary(workspace_id: int = 1) -> Dict[str, Any]:
         tag = z["channel_tag"]
         chk = int(z.get("checked_in") or 0)
         earned = float(chk * 2500)
-        paid = round(paid_by_key.get(f"zed:{tag}", 0.0), 0)
+        paid = round(paid_by_key.get(f"zed:{tag.lower()}", 0.0), 0)
         balances.append({
             "payee_type": "zed",
             "payee_key": tag,
@@ -214,7 +214,9 @@ def get_rep_portal_data(username: str, workspace_id: int = 1, public_base_url: s
         })
 
     for o in orders:
+        is_paid = (o.get("payment_status") or "").strip().lower() in ("paid", "delivered")
         o["commission_amount"] = round(float(o.get("total_amount") or 0) * (pct / 100.0), 0)
+        o["is_paid"] = is_paid
 
     return {
         "rep": rep,

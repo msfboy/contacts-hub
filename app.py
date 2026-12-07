@@ -3075,6 +3075,17 @@ def api_payments_delete(pid: int):
     return jsonify(payments_hub.delete_payment(pid))
 
 
+@app.route("/api/payments/<int:pid>/assign-rep", methods=["POST"])
+def api_payments_assign_rep(pid: int):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = payments_hub.assign_payment_rep(pid, data.get("rep_username") or "", ws_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("payment_rep_assigned", f"Paiement #{pid} attribué à {res.get('rep_username') or 'Non assigné'}")
+    return jsonify(res)
+
+
 @app.route("/api/payments/unpaid", methods=["GET"])
 def api_payments_unpaid():
     ws_id = int(request.args.get("workspace_id") or _current_workspace_id())
@@ -4125,6 +4136,20 @@ def api_crm_leaderboard_commission():
     return jsonify({"ok": True, "commission_pct": rate})
 
 
+@app.route("/api/crm/leaderboard/reconcile", methods=["POST"])
+def api_crm_leaderboard_reconcile():
+    if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"ok": False, "error": "Réservé aux administrateurs."}), 403
+    ws_id = _active_ws_id()
+    rec = db.reconcile_sales_attribution(ws_id, create_missing_payments=True)
+    _log_audit(
+        "sales_reconcile",
+        f"Réconciliation CA ws={ws_id} (norm={rec['normalized_reps']}, liés={rec['linked_payments']}, créés={rec['created_payments']})",
+    )
+    lb = executive_brief.compute_sales_leaderboard(ws_id, _public_base_url(ws_id))
+    return jsonify({**rec, **lb})
+
+
 @app.route("/api/crm/team/quick-add", methods=["POST"])
 def api_crm_team_quick_add():
     ws_id = _active_ws_id()
@@ -4196,6 +4221,29 @@ def api_crm_team_contact(username: str):
             (new_phone, new_email, cur["id"]),
         )
     return jsonify({"ok": True, "username": username, "phone": new_phone, "email": new_email})
+
+
+@app.route("/api/crm/team/<username>/sales-audit", methods=["GET"])
+def api_crm_team_sales_audit(username: str):
+    return jsonify(executive_brief.get_rep_sales_audit(username, _active_ws_id()))
+
+
+@app.route("/api/crm/team/<username>/reset-sales", methods=["POST"])
+def api_crm_team_reset_sales(username: str):
+    if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"ok": False, "error": "Réservé aux administrateurs."}), 403
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    mode = (data.get("mode") or "detach").strip().lower()
+    unassign_contacts = bool(data.get("unassign_contacts", True))
+    res = executive_brief.reset_rep_sales(username, ws_id, mode=mode, unassign_contacts=unassign_contacts)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit(
+        "rep_sales_reset",
+        f"Init. stats rep={res.get('rep')} mode={res.get('mode')} (orders={res.get('orders_affected')}, pays={res.get('payments_affected')})",
+    )
+    return jsonify(res)
 
 
 @app.route("/api/crm/team/<username>/send-kit", methods=["POST"])
@@ -4840,10 +4888,34 @@ def api_catalog_upload_image(item_id: int):
 
 @app.route("/api/catalog/orders/<int:oid>/mark-delivered", methods=["POST"])
 def api_catalog_mark_delivered(oid: int):
-    res = catalog_hub.mark_order_delivered(oid)
+    ws_id = _active_ws_id()
+    res = catalog_hub.mark_order_delivered(oid, base_url=_public_base_url(ws_id))
     if not res.get("ok"):
         return jsonify(res), 404
     _log_audit("catalog_order_delivered", f"Commande livrée {res.get('order_ref')}")
+    return jsonify(res)
+
+
+@app.route("/api/catalog/orders/<int:oid>/assign-rep", methods=["POST"])
+def api_catalog_assign_rep(oid: int):
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = catalog_hub.assign_order_rep(oid, data.get("rep_username") or "", ws_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("catalog_order_rep", f"Commande {res.get('order_ref')} attribuée à {res.get('rep_username') or 'Non assigné'}")
+    return jsonify(res)
+
+
+@app.route("/api/catalog/orders/<int:oid>", methods=["DELETE"])
+def api_catalog_delete_order(oid: int):
+    if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"ok": False, "error": "Réservé aux administrateurs."}), 403
+    ws_id = _active_ws_id()
+    res = catalog_hub.delete_order(oid, ws_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("catalog_order_deleted", f"Commande supprimée {res.get('order_ref')} (paiements={res.get('deleted_payments')})")
     return jsonify(res)
 
 

@@ -1272,6 +1272,12 @@
               </label>
               <label class="field"><span>Référence transaction</span><input type="text" id="payRef" class="input" placeholder="Ex: TM-84739201" /></label>
               <label class="field"><span>Date du paiement</span><input type="date" id="payDate" class="input" /></label>
+              <label class="field">
+                <span>Commercial / Vendeur (Commission)</span>
+                <select id="payRepSelect" class="select">
+                  <option value="">— Auto (selon contact) —</option>
+                </select>
+              </label>
               <label class="field"><span>Notes (tranche 1, solde…)</span><input type="text" id="payNotes" class="input" placeholder="Ex: 1ère tranche + inscription" /></label>
             </div>
             <div style="margin-top:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
@@ -1287,8 +1293,8 @@
             </div>
             <div class="table-wrap">
               <table class="data-table">
-                <thead><tr><th>N° Reçu</th><th>Apprenant</th><th>Formation</th><th>Mode &amp; Réf</th><th>Payé</th><th>Reste</th><th>Date</th><th class="col-actions">Actions</th></tr></thead>
-                <tbody id="paymentsTbody"><tr><td colspan="8" class="empty-cell">Aucun paiement enregistré.</td></tr></tbody>
+                <thead><tr><th>N° Reçu</th><th>Apprenant</th><th>Formation</th><th>Mode &amp; Réf</th><th>Commercial</th><th>Payé</th><th>Reste</th><th>Date</th><th class="col-actions">Actions</th></tr></thead>
+                <tbody id="paymentsTbody"><tr><td colspan="9" class="empty-cell">Aucun paiement enregistré.</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -2000,6 +2006,7 @@ Virement</textarea></label>
                 <label class="subtitle" for="teamCommPctInput" style="font-size:12px;font-weight:600;">Commission :</label>
                 <input type="number" id="teamCommPctInput" class="input input-sm" min="0" max="100" step="0.5" value="10" style="width:74px;" title="Taux de commission (%)" />
                 <button type="button" class="btn btn-secondary btn-sm" id="saveTeamCommBtn">💾 Appliquer %</button>
+                <button type="button" class="btn btn-primary btn-sm" id="reconcileSalesBtn" title="Synchroniser les commandes payées/livrées, corriger les attributions et recalculer le CA">🔄 Réconcilier CA</button>
                 <button type="button" class="btn btn-secondary btn-sm" id="refreshLeaderboardBtn">↻ Actualiser</button>
               </div>
             </div>
@@ -4168,6 +4175,45 @@ Virement</textarea></label>
     </div>
   </div>
 
+  <!-- Sales Audit & Rep Reset Modal -->
+  <div class="modal-backdrop hidden" id="repAuditModal">
+    <div class="modal" style="max-width:780px;max-height:90vh;overflow-y:auto;">
+      <div class="modal-head" style="display:flex;justify-content:space-between;align-items:center;padding:14px 18px;border-bottom:1px solid var(--border);">
+        <div>
+          <h3 id="repAuditTitle" style="margin:0;">🔍 Détail Ventes &amp; Attribution Commerciale</h3>
+          <div class="subtitle" id="repAuditSub" style="font-size:12px;margin-top:2px;"></div>
+        </div>
+        <button type="button" class="icon-btn" id="closeRepAuditBtn">✕</button>
+      </div>
+      <div class="modal-body" style="padding:16px 18px;">
+        <div id="repAuditResetBox" class="hidden" style="background:#fff7ed;border:1px solid #fdba74;border-radius:10px;padding:12px;margin-bottom:14px;">
+          <div style="font-weight:700;color:#9a3412;margin-bottom:6px;">🔄 Initialiser ce collaborateur à 0 FCFA</div>
+          <div class="subtitle" style="font-size:12px;color:#7c2d12;margin-bottom:10px;">Utilisez <strong>Détacher</strong> si les ventes existantes appartiennent à la caisse ou à un autre collègue, ou <strong>Purger les ventes de test</strong> si ce collaborateur n'a réalisé aucune vraie vente et que ces lignes sont des tests à supprimer définitivement.</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" id="repResetDetachBtn">🧹 Détacher (mettre à 0 sans effacer la caisse)</button>
+            <button type="button" class="btn btn-sm" id="repResetPurgeBtn" style="background:#dc2626;color:#fff;border:0;">🗑 Purger ventes de test (supprimer lignes)</button>
+          </div>
+        </div>
+
+        <h4 style="margin:10px 0 6px;">📦 Commandes Catalogue (<span id="repAuditOrdersCount">0</span>)</h4>
+        <div class="table-wrap" style="max-height:200px;overflow:auto;margin-bottom:12px;">
+          <table class="data-table">
+            <thead><tr><th>Réf.</th><th>Client &amp; Article</th><th>Total</th><th>Statut</th><th>Réattribuer à</th><th>Action</th></tr></thead>
+            <tbody id="repAuditOrdersTbody"><tr><td colspan="6" class="empty-cell">Aucune commande.</td></tr></tbody>
+          </table>
+        </div>
+
+        <h4 style="margin:10px 0 6px;">💰 Paiements Caisse (<span id="repAuditPaymentsCount">0</span>)</h4>
+        <div class="table-wrap" style="max-height:220px;overflow:auto;">
+          <table class="data-table">
+            <thead><tr><th>Reçu</th><th>Client &amp; Formation</th><th>Montant</th><th>Source attribution</th><th>Réattribuer à</th><th>Action</th></tr></thead>
+            <tbody id="repAuditPaymentsTbody"><tr><td colspan="6" class="empty-cell">Aucun paiement.</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- Pack 4: Universal Command Palette (Ctrl+K) -->
   <div class="modal-backdrop hidden" id="cmdPaletteModal">
     <div class="modal" style="max-width:560px;padding:0;overflow:hidden;">
@@ -4183,6 +4229,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261207-wa-audit-fix"></script>
+  <script src="/static/app.js?v=20261207-sales-audit-fix"></script>
 </body>
 </html>

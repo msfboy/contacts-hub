@@ -258,7 +258,7 @@
               <td>{{ o.item_title }}</td>
               <td><strong>{{ "{:,.0f}".format(o.total_amount or 0).replace(",", " ") }} {{ currency }}</strong></td>
               <td><strong style="color:#15803d;">+{{ "{:,.0f}".format(o.commission_amount or 0).replace(",", " ") }} {{ currency }}</strong></td>
-              <td><span class="badge {% if o.payment_status == 'paid' %}badge-paid{% endif %}">{{ 'Payé ✅' if o.payment_status == 'paid' else (o.payment_status or 'En attente') }}</span></td>
+              <td><span class="badge {% if o.payment_status in ('paid', 'delivered') %}badge-paid{% endif %}">{{ 'Livré & Payé ✅' if o.payment_status == 'delivered' else ('Payé ✅' if o.payment_status == 'paid' else (o.payment_status or 'En attente')) }}</span></td>
               <td>{{ (o.created_at or '')[:10] }}</td>
             </tr>
             {% else %}

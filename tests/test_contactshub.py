@@ -2492,6 +2492,208 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("downloadMediaMessage", "resolveTargetJid", "DEFAULT_COUNTRY_CODE", "await notifyFlask"):
             self.assertIn(tok, srv_js)
 
+    def test_36_sales_leaderboard_ca_commissions_and_rep_reset(self):
+        from unittest.mock import patch
+        import executive_brief
+        import growth_pack
+        import pilotage_hub
+
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # Normalize team commission rate to 10% for deterministic assertions
+        self.assertEqual(
+            self.client.post("/api/crm/leaderboard/commission", headers=hdrs, json={"commission_pct": 10}).status_code,
+            200,
+        )
+
+        # 1. Create reps representing Adelin, Sylvestre (admin/display_name mismatch), and Rabiou
+        for u, dn, role in (
+            ("adelin", "Adelin", "commercial"),
+            ("sylvestre_adm", "Sylvestre K.", "admin"),
+            ("rabiou", "Rabiou", "commercial"),
+        ):
+            r = self.client.post(
+                "/api/crm/team/quick-add",
+                headers=hdrs,
+                json={"username": u, "display_name": dn, "role": role},
+            )
+            self.assertIn(r.status_code, (201, 409))
+
+        # Ensure a known catalog book exists
+        r_items = self.client.get("/api/catalog/items")
+        items = r_items.get_json()["items"]
+        book = next((it for it in items if it["item_format"] in ("ebook", "physical_book")), items[0])
+        book_price = float(book["price"])
+        self.assertGreater(book_price, 0)
+
+        # Scenario A (Adelin): Customer already exists in CRM assigned to 'rabiou', buys book via ?rep=Adelin (mixed case)
+        # Confirm payment AND mark delivered -> CA, orders_paid, and 10% commission MUST go 100% to Adelin, 0 to Rabiou!
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO contacts (email, full_name, phone, assigned_to, status, workspace_id, created_at, updated_at)
+                VALUES ('client.adelin.audit@example.com', 'Client Pour Adelin', '+22897112233', 'rabiou', 'new', 1, '2026-12-07T09:00:00', '2026-12-07T09:00:00')
+                """
+            )
+
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("campaigns._smtp_transmit"):
+            r_ord_a = self.client.post(
+                "/api/catalog/order",
+                json={
+                    "item_id": book["id"],
+                    "customer_name": "Client Pour Adelin",
+                    "customer_phone": "+22897112233",
+                    "customer_email": "client.adelin.audit@example.com",
+                    "quantity": 1,
+                    "payment_method": "TMoney",
+                    "payment_ref": "TMoney",
+                    "rep": "Adelin",
+                },
+            )
+            self.assertEqual(r_ord_a.status_code, 201)
+            oid_a = r_ord_a.get_json()["id"]
+            self.assertEqual(self.client.post(f"/api/catalog/orders/{oid_a}/confirm-payment", headers=hdrs, json={}).status_code, 200)
+            self.assertEqual(self.client.post(f"/api/catalog/orders/{oid_a}/mark-delivered", headers=hdrs, json={}).status_code, 200)
+
+            # Scenario B (Sylvestre): Uses first name 'Sylvestre' + duplicate generic payment_ref='TMoney' + direct mark_order_delivered!
+            r_ord_s = self.client.post(
+                "/api/catalog/order",
+                json={
+                    "item_id": book["id"],
+                    "customer_name": "Client Pour Sylvestre",
+                    "customer_phone": "+22897223344",
+                    "customer_email": "client.sylvestre.audit@example.com",
+                    "quantity": 1,
+                    "payment_method": "TMoney",
+                    "payment_ref": "TMoney",
+                    "rep": "Sylvestre",
+                },
+            )
+            self.assertEqual(r_ord_s.status_code, 201)
+            oid_s = r_ord_s.get_json()["id"]
+            self.assertEqual(self.client.post(f"/api/catalog/orders/{oid_s}/mark-delivered", headers=hdrs, json={}).status_code, 200)
+
+        lb = executive_brief.compute_sales_leaderboard(1)
+        by_user = {r["username"]: r for r in lb["leaderboard"]}
+
+        adelin_row = by_user["adelin"]
+        syl_row = by_user["sylvestre_adm"]
+        rabiou_row = by_user["rabiou"]
+
+        self.assertGreaterEqual(adelin_row["orders_paid"], 1)
+        self.assertEqual(adelin_row["revenue_collected"], book_price)
+        self.assertEqual(adelin_row["commission_earned"], round(book_price * 0.10, 0))
+
+        self.assertGreaterEqual(syl_row["orders_paid"], 1)
+        self.assertEqual(syl_row["revenue_collected"], book_price)
+        self.assertEqual(syl_row["commission_earned"], round(book_price * 0.10, 0))
+
+        self.assertEqual(rabiou_row["revenue_collected"], 0.0)
+        self.assertEqual(rabiou_row["commission_earned"], 0.0)
+
+        comm_sum = growth_pack.get_commission_summary(1)
+        comm_by_key = {b["payee_key"]: b for b in comm_sum["balances"] if b["payee_type"] == "rep"}
+        self.assertEqual(comm_by_key["adelin"]["earned"], round(book_price * 0.10, 0))
+        self.assertEqual(comm_by_key["sylvestre_adm"]["earned"], round(book_price * 0.10, 0))
+
+        portal_s = growth_pack.get_rep_portal_data("sylvestre_adm", 1)
+        self.assertIsNotNone(portal_s)
+        self.assertTrue(any(o.get("payment_status") == "delivered" and o.get("is_paid") for o in portal_s["orders"]))
+
+        # Scenario C: Manual payment with rep_username='sylvestre_adm' without preexisting contact
+        r_man = self.client.post(
+            "/api/payments",
+            headers=hdrs,
+            json={
+                "student_name": "Paiement Manuel Sylvestre",
+                "student_phone": "+22897334455",
+                "course_name": "Coaching Privé",
+                "total_fee": 20000,
+                "amount_paid": 20000,
+                "payment_method": "Flooz",
+                "payment_ref": "FL-SYL-01",
+                "rep_username": "sylvestre_adm",
+                "workspace_id": 1,
+            },
+        )
+        self.assertEqual(r_man.status_code, 200)
+        man_pid = r_man.get_json()["id"]
+        lb2 = executive_brief.compute_sales_leaderboard(1)
+        syl_row2 = next(r for r in lb2["leaderboard"] if r["username"] == "sylvestre_adm")
+        self.assertEqual(syl_row2["revenue_collected"], book_price + 20000.0)
+
+        # Scenario D: Retroactive reconciliation repairs legacy paid order missing payment row & rep_username
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO catalog_orders (
+                    order_ref, workspace_id, item_id, item_title, item_format, quantity,
+                    unit_price, total_amount, customer_name, customer_phone, payment_method,
+                    payment_status, rep_username, contact_id, created_at
+                ) VALUES ('CMD-LEGACY-RECON', 1, ?, 'Livre Rétroactif', 'ebook', 1, 7500, 7500, 'Client Rétro', '+22897445566', 'TMoney', 'delivered', 'Adelin', NULL, '2026-12-07T08:00:00')
+                """,
+                (book["id"],),
+            )
+        r_rec = self.client.post("/api/crm/leaderboard/reconcile", headers=hdrs, json={})
+        self.assertEqual(r_rec.status_code, 200)
+        self.assertGreaterEqual(r_rec.get_json()["created_payments"], 1)
+        adelin_after_rec = next(r for r in r_rec.get_json()["leaderboard"] if r["username"] == "adelin")
+        self.assertEqual(adelin_after_rec["revenue_collected"], book_price + 7500.0)
+
+        # Verify pilotage_hub avoids double counting and reads leaderboard correctly for OKRs
+        pnl = pilotage_hub.get_finance_pnl(1)
+        r_okr_save = pilotage_hub.save_team_okr(1, {
+            "member_name": "Adelin",
+            "objective_title": "Objectif CA",
+            "linked_username": "adelin",
+            "metric_type": "revenue",
+            "target_value": 100000,
+        })
+        self.assertTrue(r_okr_save["ok"])
+        okrs = pilotage_hub.list_team_okrs(1)
+        okr_ad = next(i for i in okrs["items"] if i["linked_username"] == "adelin")
+        self.assertEqual(okr_ad["current_value"], book_price + 7500.0)
+
+        # Scenario E (Rabiou reset + order/payment reassign & delete)
+        r_assign_p = self.client.post(f"/api/payments/{man_pid}/assign-rep", headers=hdrs, json={"rep_username": "rabiou"})
+        self.assertEqual(r_assign_p.status_code, 200)
+        rab_before = next(r for r in executive_brief.compute_sales_leaderboard(1)["leaderboard"] if r["username"] == "rabiou")
+        self.assertEqual(rab_before["revenue_collected"], 20000.0)
+
+        r_audit = self.client.get("/api/crm/team/rabiou/sales-audit")
+        self.assertEqual(r_audit.status_code, 200)
+        self.assertEqual(len(r_audit.get_json()["payments"]), 1)
+
+        r_reset_detach = self.client.post("/api/crm/team/rabiou/reset-sales", headers=hdrs, json={"mode": "detach"})
+        self.assertEqual(r_reset_detach.status_code, 200)
+        self.assertGreaterEqual(r_reset_detach.get_json()["payments_affected"], 1)
+        rab_after_detach = next(r for r in executive_brief.compute_sales_leaderboard(1)["leaderboard"] if r["username"] == "rabiou")
+        self.assertEqual(rab_after_detach["revenue_collected"], 0.0)
+        self.assertEqual(rab_after_detach["leads_assigned"], 0)
+        with db.get_conn() as conn:
+            self.assertIsNotNone(conn.execute("SELECT id FROM student_payments WHERE id = ?", (man_pid,)).fetchone())
+
+        self.client.post(f"/api/payments/{man_pid}/assign-rep", headers=hdrs, json={"rep_username": "rabiou"})
+        r_reset_purge = self.client.post("/api/crm/team/rabiou/reset-sales", headers=hdrs, json={"mode": "purge_test"})
+        self.assertEqual(r_reset_purge.status_code, 200)
+        with db.get_conn() as conn:
+            self.assertIsNone(conn.execute("SELECT id FROM student_payments WHERE id = ?", (man_pid,)).fetchone())
+
+        self.client.post(f"/api/catalog/orders/{oid_s}/assign-rep", headers=hdrs, json={"rep_username": "adelin"})
+        audit_a = self.client.get("/api/crm/team/adelin/sales-audit").get_json()
+        self.assertTrue(any(o["id"] == oid_s for o in audit_a["orders"]))
+        r_del_ord = self.client.delete(f"/api/catalog/orders/{oid_s}", headers=hdrs)
+        self.assertEqual(r_del_ord.status_code, 200)
+        self.assertGreaterEqual(r_del_ord.get_json()["deleted_payments"], 1)
+
+        pnl_final = pilotage_hub.get_finance_pnl(1)
+        with db.get_conn() as conn:
+            sp_total = float(conn.execute("SELECT COALESCE(SUM(amount_paid), 0) FROM student_payments WHERE COALESCE(workspace_id, 1) = 1").fetchone()[0])
+        self.assertGreater(sp_total, 0)
+        self.assertEqual(round(pnl_final["summary"]["total_revenue"], 0), round(sp_total, 0))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -847,30 +847,71 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
     if order["item_format"] == "ebook" and not dl_token:
         dl_token = secrets.token_urlsafe(12)
 
-    if order.get("payment_status") != "paid":
-        payments_hub.create_payment({
-            "contact_id": order.get("contact_id"),
-            "student_name": order["customer_name"],
-            "student_phone": order["customer_phone"],
-            "student_email": order.get("customer_email") or "",
-            "course_name": f"{order['item_title']} ({order['order_ref']})",
-            "total_fee": float(order["total_amount"] or 0),
-            "amount_paid": float(order["total_amount"] or 0),
-            "payment_method": order.get("payment_method") or "TMoney",
-            "payment_ref": ref_final,
-            "notes": f"Catalogue MSF ({order['item_format']}) x{order['quantity']}",
-            "workspace_id": ws_id,
-        })
-        if item and item.get("stock") is not None and int(item["stock"]) > 0:
-            new_stock = max(0, int(item["stock"]) - int(order.get("quantity") or 1))
-            with db.get_conn() as conn:
-                conn.execute("UPDATE catalog_items SET stock = ? WHERE id = ?", (new_stock, item["id"]))
+    cur_status = (order.get("payment_status") or "").strip().lower()
+    was_pending = cur_status not in ("paid", "delivered")
+    rep_username = db.resolve_rep_username(order.get("rep_username") or "", ws_id) if order.get("rep_username") else ""
+    amt = float(order.get("total_amount") or 0)
 
+    if amt > 0:
+        with db.get_conn() as conn:
+            has_pay = conn.execute(
+                """
+                SELECT id FROM student_payments
+                WHERE COALESCE(workspace_id, 1) = ?
+                  AND (order_ref = ? OR course_name LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+                LIMIT 1
+                """,
+                (ws_id, order["order_ref"], f"%({order['order_ref']})%", order["order_ref"], f"%({order['order_ref']})%"),
+            ).fetchone()
+        if not has_pay:
+            pay_payload = {
+                "contact_id": order.get("contact_id"),
+                "student_name": order["customer_name"],
+                "student_phone": order["customer_phone"],
+                "student_email": order.get("customer_email") or "",
+                "course_name": f"{order['item_title']} ({order['order_ref']})",
+                "total_fee": amt,
+                "amount_paid": amt,
+                "payment_method": order.get("payment_method") or "TMoney",
+                "payment_ref": ref_final,
+                "notes": f"Catalogue MSF ({order['item_format']}) x{order['quantity']}",
+                "rep_username": rep_username,
+                "order_ref": order["order_ref"],
+                "workspace_id": ws_id,
+            }
+            pay_res = payments_hub.create_payment(pay_payload)
+            if not pay_res.get("ok") and pay_res.get("duplicate"):
+                pay_payload["payment_ref"] = f"{ref_final} ({order['order_ref']})" if ref_final != order["order_ref"] else f"CAT-{order['order_ref']}"
+                pay_res = payments_hub.create_payment(pay_payload)
+            if not pay_res.get("ok") and pay_res.get("duplicate"):
+                pay_payload["payment_ref"] = order["order_ref"]
+                pay_res = payments_hub.create_payment(pay_payload)
+            if not pay_res.get("ok"):
+                return {"ok": False, "error": pay_res.get("error") or "Impossible d'enregistrer le paiement."}
+
+    if was_pending and item and item.get("stock") is not None and int(item["stock"]) > 0:
+        new_stock = max(0, int(item["stock"]) - int(order.get("quantity") or 1))
+        with db.get_conn() as conn:
+            conn.execute("UPDATE catalog_items SET stock = ? WHERE id = ?", (new_stock, item["id"]))
+
+    next_status = "delivered" if cur_status == "delivered" else "paid"
+    now = _now()
     with db.get_conn() as conn:
         conn.execute(
-            "UPDATE catalog_orders SET payment_status = 'paid', payment_ref = ?, download_token = ? WHERE id = ?",
-            (ref_final, dl_token, order_id),
+            "UPDATE catalog_orders SET payment_status = ?, payment_ref = ?, download_token = ?, rep_username = ? WHERE id = ?",
+            (next_status, ref_final, dl_token, rep_username, order_id),
         )
+        if order.get("contact_id"):
+            if rep_username:
+                conn.execute(
+                    "UPDATE contacts SET status = 'client', assigned_to = COALESCE(NULLIF(TRIM(assigned_to), ''), ?), updated_at = ? WHERE id = ?",
+                    (rep_username, now, order["contact_id"]),
+                )
+            else:
+                conn.execute(
+                    "UPDATE contacts SET status = 'client', updated_at = ? WHERE id = ?",
+                    (now, order["contact_id"]),
+                )
 
     dl_url = ""
     if dl_token:
@@ -921,14 +962,21 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
     return {"ok": True, "order_ref": order["order_ref"], "download_token": dl_token, "download_url": dl_url}
 
 
-def mark_order_delivered(order_id: int) -> Dict[str, Any]:
-    """Mark a paid catalog order (typically physical book) as delivered/picked up."""
+def mark_order_delivered(order_id: int, base_url: str = "") -> Dict[str, Any]:
+    """Confirm payment if still pending/missing, then mark the catalog order as delivered/picked up."""
     now = _now()
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM catalog_orders WHERE id = ?", (int(order_id),)).fetchone()
         if not row:
             return {"ok": False, "error": "Commande introuvable."}
         order = dict(row)
+
+    # Always ensure payment & CA receipt exist before transitioning to delivered
+    pay_chk = confirm_order_payment(int(order_id), payment_ref=order.get("payment_ref") or "", base_url=base_url)
+    if not pay_chk.get("ok"):
+        return pay_chk
+
+    with db.get_conn() as conn:
         conn.execute(
             "UPDATE catalog_orders SET payment_status = 'delivered' WHERE id = ?",
             (int(order_id),),
@@ -950,6 +998,66 @@ def mark_order_delivered(order_id: int) -> Dict[str, Any]:
         except Exception:
             pass
     return {"ok": True, "order_ref": order["order_ref"], "status": "delivered"}
+
+
+def assign_order_rep(order_id: int, raw_rep: str, workspace_id: int = 1) -> Dict[str, Any]:
+    """Assign or change the sales rep for a catalog order and its linked payment row."""
+    ws_id = int(workspace_id or 1)
+    rep_username = db.resolve_rep_username(raw_rep, ws_id) if (raw_rep or "").strip() else ""
+    now = _now()
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM catalog_orders WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (int(order_id), ws_id),
+        ).fetchone()
+        if not row:
+            return {"ok": False, "error": "Commande introuvable."}
+        order = dict(row)
+        old_rep = (order.get("rep_username") or "").strip().lower()
+        oref = order["order_ref"]
+        conn.execute("UPDATE catalog_orders SET rep_username = ? WHERE id = ?", (rep_username, int(order_id)))
+        conn.execute(
+            """
+            UPDATE student_payments
+            SET rep_username = ?, order_ref = COALESCE(NULLIF(TRIM(order_ref), ''), ?)
+            WHERE COALESCE(workspace_id, 1) = ?
+              AND (order_ref = ? OR course_name LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+            """,
+            (rep_username, oref, ws_id, oref, f"%({oref})%", oref, f"%({oref})%"),
+        )
+        if order.get("contact_id"):
+            c_row = conn.execute("SELECT assigned_to FROM contacts WHERE id = ?", (order["contact_id"],)).fetchone()
+            cur_ass = (c_row["assigned_to"] or "").strip().lower() if c_row else ""
+            if not cur_ass or (old_rep and cur_ass == old_rep):
+                conn.execute(
+                    "UPDATE contacts SET assigned_to = ?, updated_at = ? WHERE id = ?",
+                    (rep_username, now, order["contact_id"]),
+                )
+    return {"ok": True, "id": int(order_id), "order_ref": order["order_ref"], "rep_username": rep_username}
+
+
+def delete_order(order_id: int, workspace_id: int = 1) -> Dict[str, Any]:
+    """Delete a catalog order (e.g. test order) together with any linked student_payments row."""
+    ws_id = int(workspace_id or 1)
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM catalog_orders WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (int(order_id), ws_id),
+        ).fetchone()
+        if not row:
+            return {"ok": False, "error": "Commande introuvable."}
+        order = dict(row)
+        oref = order["order_ref"]
+        del_pay = conn.execute(
+            """
+            DELETE FROM student_payments
+            WHERE COALESCE(workspace_id, 1) = ?
+              AND (order_ref = ? OR course_name LIKE ? OR payment_ref = ? OR payment_ref LIKE ?)
+            """,
+            (ws_id, oref, f"%({oref})%", oref, f"%({oref})%"),
+        ).rowcount
+        conn.execute("DELETE FROM catalog_orders WHERE id = ?", (int(order_id),))
+    return {"ok": True, "order_ref": oref, "deleted_payments": int(del_pay or 0)}
 
 
 def get_order_by_download_token(token: str) -> Optional[Dict[str, Any]]:

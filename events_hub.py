@@ -351,8 +351,10 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
         trial_key = lic.get("license_key") or ""
 
     ref_final = (payment_ref or reg.get("payment_ref") or reg["ticket_code"]).strip()
-    if reg.get("payment_status") != "paid":
-        payments_hub.create_payment({
+    ws_id = int(ev.get("workspace_id") or 1)
+    rep_username = db.resolve_rep_username(reg.get("rep_username") or "", ws_id) if reg.get("rep_username") else ""
+    if reg.get("payment_status") != "paid" and price > 0:
+        pay_payload = {
             "contact_id": reg.get("contact_id"),
             "student_name": reg["full_name"],
             "student_phone": reg["phone"],
@@ -363,8 +365,16 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
             "payment_method": reg.get("payment_method") or "TMoney",
             "payment_ref": ref_final,
             "notes": f"Pass {reg['ticket_code']} · Tarif {tier_lbl} · Samedis 12 & 19 Déc.",
-            "workspace_id": int(ev.get("workspace_id") or 1),
-        })
+            "rep_username": rep_username,
+            "order_ref": reg["ticket_code"],
+            "workspace_id": ws_id,
+        }
+        pay_res = payments_hub.create_payment(pay_payload)
+        if not pay_res.get("ok") and pay_res.get("duplicate"):
+            pay_payload["payment_ref"] = f"{ref_final} ({reg['ticket_code']})" if ref_final != reg["ticket_code"] else f"EVT-{reg['ticket_code']}"
+            pay_res = payments_hub.create_payment(pay_payload)
+        if not pay_res.get("ok"):
+            return {"ok": False, "error": pay_res.get("error") or "Impossible d'enregistrer le paiement du billet."}
 
     with db.get_conn() as conn:
         conn.execute(
