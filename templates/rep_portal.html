@@ -175,10 +175,81 @@
     </div>
 
     <div class="card">
+      <h2>💰 Calcul de Vos Commissions par Élément du Catalogue ({{ commission_pct }}%)</h2>
+      <p style="font-size:12.5px;color:#476273;margin:0 0 12px;">
+        Voici exactement ce que vous gagnez sur chaque programme, livre ou prestation vendu avec votre lien <code>?rep={{ rep.username }}</code> :
+        <strong>Prix Catalogue × {{ commission_pct }}%</strong>.
+      </p>
+
+      <div style="background:linear-gradient(135deg,#f0f9ff,#ecfdf5);border:1px solid #bae6fd;border-radius:12px;padding:12px 14px;margin-bottom:14px;">
+        <div style="font-size:11.5px;font-weight:700;color:#006e89;text-transform:uppercase;margin-bottom:8px;">🧮 Simulateur de Commission Équipe</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <select id="repSimItem" style="flex:2;min-width:220px;padding:8px 10px;border-radius:8px;border:1px solid #b8dfee;background:#fff;font-size:13px;color:#02283d;">
+            {% for it in catalog_commissions %}
+              <option value="{{ it.id }}" data-price="{{ it.price|int }}" data-comm="{{ it.commission_amount|int }}">{{ it.title }} ({{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }})</option>
+            {% endfor %}
+          </select>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <label for="repSimQty" style="font-size:12px;font-weight:700;color:#02283d;">Qté :</label>
+            <input type="number" id="repSimQty" value="1" min="1" max="500" style="width:76px;padding:8px 10px;border-radius:8px;border:1px solid #b8dfee;background:#fff;font-size:13px;font-weight:700;" />
+          </div>
+          <div id="repSimOut" style="flex:1.4;min-width:210px;font-size:13px;font-weight:700;color:#02283d;background:#fff;border:1px solid #86efac;border-radius:8px;padding:8px 12px;">
+            Calcul…
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:10px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;" id="repCatFilters">
+          <button type="button" class="btn btn-teal rep-cat-btn" data-cat="all">Tous ({{ catalog_commissions|length }})</button>
+          <button type="button" class="btn rep-cat-btn" data-cat="books" style="background:#f1f5f9;color:#02283d;">📚 Livres</button>
+          <button type="button" class="btn rep-cat-btn" data-cat="pole_1" style="background:#f1f5f9;color:#02283d;">🌍 Pôle 1</button>
+          <button type="button" class="btn rep-cat-btn" data-cat="pole_2" style="background:#f1f5f9;color:#02283d;">💻 Pôle 2</button>
+          <button type="button" class="btn rep-cat-btn" data-cat="pole_3" style="background:#f1f5f9;color:#02283d;">⚙️ Pôle 3</button>
+        </div>
+        <input type="text" id="repCatSearch" placeholder="🔎 Filtrer un programme ou livre…" style="padding:7px 11px;border-radius:8px;border:1px solid #b8dfee;background:#f8fcff;font-size:12.5px;min-width:210px;" />
+      </div>
+
+      <div style="overflow:auto;max-height:380px;border:1px solid #e2e8f0;border-radius:10px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Élément du Catalogue</th>
+              <th>Pôle / Format</th>
+              <th>Prix</th>
+              <th>Calcul</th>
+              <th>Votre Commission</th>
+              <th>Partager</th>
+            </tr>
+          </thead>
+          <tbody id="repCatalogCommTbody">
+            {% for it in catalog_commissions %}
+            <tr data-cat="{{ it.category }}" data-title="{{ it.title|lower }}">
+              <td><strong>{{ it.title }}</strong></td>
+              <td><span class="badge">{{ it.pole_label or it.category }}</span></td>
+              <td><strong>{{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }}</strong></td>
+              <td style="font-size:12px;color:#476273;">{{ "{:,.0f}".format(it.price).replace(",", " ") }} × {{ it.commission_pct }}%</td>
+              <td><span class="badge badge-paid" style="font-size:12px;">+{{ "{:,.0f}".format(it.commission_amount).replace(",", " ") }} {{ it.currency }}</span></td>
+              <td>
+                {% set cat_url = (rep.links.catalog if rep.links and rep.links.catalog else '') %}
+                {% if cat_url %}
+                <a href="https://wa.me/?text={{ (it.title ~ ' (' ~ (it.price|int) ~ ' ' ~ it.currency ~ ') — Commandez ici : ' ~ cat_url)|urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-wa" style="padding:5px 9px;font-size:11.5px;">💬 Partager</a>
+                {% endif %}
+              </td>
+            </tr>
+            {% else %}
+            <tr><td colspan="6" class="empty">Aucun article actif dans le catalogue.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>🛍️ Vos Commandes Catalogue ({{ orders|length }})</h2>
       <div style="overflow:auto;">
         <table>
-          <thead><tr><th>Réf.</th><th>Client</th><th>Programme / Livre</th><th>Montant</th><th>Paiement</th><th>Date</th></tr></thead>
+          <thead><tr><th>Réf.</th><th>Client</th><th>Programme / Livre</th><th>Montant</th><th>Commission ({{ commission_pct }}%)</th><th>Paiement</th><th>Date</th></tr></thead>
           <tbody>
             {% for o in orders %}
             <tr>
@@ -186,11 +257,12 @@
               <td>{{ o.customer_name }}</td>
               <td>{{ o.item_title }}</td>
               <td><strong>{{ "{:,.0f}".format(o.total_amount or 0).replace(",", " ") }} {{ currency }}</strong></td>
+              <td><strong style="color:#15803d;">+{{ "{:,.0f}".format(o.commission_amount or 0).replace(",", " ") }} {{ currency }}</strong></td>
               <td><span class="badge {% if o.payment_status == 'paid' %}badge-paid{% endif %}">{{ 'Payé ✅' if o.payment_status == 'paid' else (o.payment_status or 'En attente') }}</span></td>
               <td>{{ (o.created_at or '')[:10] }}</td>
             </tr>
             {% else %}
-            <tr><td colspan="6" class="empty">Partagez votre lien Librairie &amp; 3 Pôles pour suivre vos commandes attribuées.</td></tr>
+            <tr><td colspan="7" class="empty">Partagez votre lien Librairie &amp; 3 Pôles pour suivre vos commandes attribuées.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -255,6 +327,54 @@
         } catch (_) {}
       });
     });
+
+    function updateRepSim() {
+      const sel = document.getElementById("repSimItem");
+      const qtyEl = document.getElementById("repSimQty");
+      const out = document.getElementById("repSimOut");
+      if (!sel || !qtyEl || !out || !sel.options.length) return;
+      const opt = sel.options[sel.selectedIndex];
+      const price = Number(opt?.dataset?.price || 0);
+      const comm = Number(opt?.dataset?.comm || 0);
+      const qty = Math.max(1, Number(qtyEl.value || 1));
+      const fmt = (n) => Math.round(n).toLocaleString("fr-FR");
+      out.innerHTML = `CA : ${fmt(price * qty)} {{ currency }} → <span style="color:#15803d;">Gain : +${fmt(comm * qty)} {{ currency }}</span>`;
+    }
+    document.getElementById("repSimItem")?.addEventListener("change", updateRepSim);
+    document.getElementById("repSimQty")?.addEventListener("input", updateRepSim);
+    updateRepSim();
+
+    let _repCatActive = "all";
+    function filterRepCatalog() {
+      const q = (document.getElementById("repCatSearch")?.value || "").trim().toLowerCase();
+      document.querySelectorAll("#repCatalogCommTbody tr[data-cat]").forEach((tr) => {
+        const cat = tr.dataset.cat || "";
+        const title = tr.dataset.title || "";
+        const matchCat =
+          _repCatActive === "all" ||
+          (_repCatActive === "books" && (cat === "book_ebook" || cat === "book_physical")) ||
+          cat === _repCatActive;
+        const matchQ = !q || title.includes(q);
+        tr.style.display = matchCat && matchQ ? "" : "none";
+      });
+    }
+    document.querySelectorAll(".rep-cat-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        _repCatActive = b.dataset.cat || "all";
+        document.querySelectorAll(".rep-cat-btn").forEach((x) => {
+          x.classList.toggle("btn-teal", x === b);
+          if (x !== b) {
+            x.style.background = "#f1f5f9";
+            x.style.color = "#02283d";
+          } else {
+            x.style.background = "";
+            x.style.color = "";
+          }
+        });
+        filterRepCatalog();
+      });
+    });
+    document.getElementById("repCatSearch")?.addEventListener("input", filterRepCatalog);
   </script>
 </body>
 </html>

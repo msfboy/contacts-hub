@@ -193,11 +193,35 @@ def get_rep_portal_data(username: str, workspace_id: int = 1, public_base_url: s
         ]
         payouts = [p for p in comm["payouts"] if p["payee_type"] == "rep" and (p.get("payee_key") or "").lower() == username.lower()]
 
+    import catalog_hub
+
+    pct = float(lb.get("commission_pct", 10.0) or 0.0)
+    currency = lb.get("currency") or "FCFA"
+    catalog_commissions: List[Dict[str, Any]] = []
+    for it in catalog_hub.list_items(ws_id, active_only=True):
+        price = float(it.get("price") or 0)
+        catalog_commissions.append({
+            "id": it["id"],
+            "slug": it.get("slug") or "",
+            "title": it.get("title") or "",
+            "category": it.get("category") or "",
+            "pole_label": it.get("pole_label") or "",
+            "item_format": it.get("item_format") or "service",
+            "price": price,
+            "currency": it.get("currency") or currency,
+            "commission_pct": pct,
+            "commission_amount": round(price * (pct / 100.0), 0),
+        })
+
+    for o in orders:
+        o["commission_amount"] = round(float(o.get("total_amount") or 0) * (pct / 100.0), 0)
+
     return {
         "rep": rep,
-        "currency": lb.get("currency") or "FCFA",
+        "currency": currency,
         "commission_pct": lb.get("commission_pct", 10.0),
         "balance": bal or {"earned": rep.get("commission_earned", 0), "paid": 0, "due": rep.get("commission_earned", 0)},
+        "catalog_commissions": catalog_commissions,
         "leads": leads,
         "orders": orders,
         "payouts": payouts,

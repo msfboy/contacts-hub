@@ -2151,6 +2151,98 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertNotIn("to", sent_payload)
         self.assertNotIn("message", sent_payload)
 
+    def test_32_catalog_commissions_on_team_and_cba_public_pages(self):
+        from unittest.mock import patch
+        import catalog_hub
+        import cba_hub
+        import executive_brief
+        import growth_pack
+
+        # Ensure default catalog is seeded & check CBA per-item commission tiers
+        cba_items = cba_hub.build_catalog_commissions(1)
+        self.assertGreaterEqual(len(cba_items), 10)
+        tiers_seen = {it["tier"] for it in cba_items}
+        self.assertTrue({"courte", "standard", "ia", "entreprise"}.issubset(tiers_seen))
+        expected_by_tier = {"courte": 1000.0, "standard": 2000.0, "ia": 3000.0, "entreprise": 5000.0}
+        for it in cba_items:
+            self.assertEqual(it["commission_amount"], expected_by_tier[it["tier"]])
+
+        # Create a commercial team member & CBA ambassador
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO users (username, password_hash, display_name, role, workspace_id, created_at)
+                VALUES ('rep_comm', 'x$y', 'Rep Commission', 'commercial', 1, '2026-12-07T10:00:00')
+                """
+            )
+        rep_tok = growth_pack.make_rep_portal_token("rep_comm", 1)
+
+        with patch("wa_client.is_bridge_alive", return_value=False):
+            r_apply = self.client.post(
+                "/api/cba/apply",
+                json={
+                    "full_name": "Kossi CBA Comm",
+                    "phone": "+22891223344",
+                    "zone": "Campus UL / Tokoin",
+                    "school_or_job": "Université de Lomé",
+                    "is_adult": True,
+                    "charter_accepted": True,
+                },
+            )
+        self.assertIn(r_apply.status_code, (200, 201))
+        cba_tok = r_apply.get_json()["token"]
+
+        # Add a dynamic new catalog item and verify both portals immediately reflect it
+        created = catalog_hub.create_item(
+            1,
+            {
+                "title": "Programme Anglais Intensif Test Comm",
+                "category": "pole_1",
+                "price": 40000,
+                "stock": -1,
+            },
+        )
+        self.assertTrue(created["ok"])
+
+        # 1. Team member portal (/mon-equipe/<token>) shows live commission_pct per catalog item
+        pct = float(executive_brief.get_commission_rate(1) or 10.0)
+        comm_5k = f"+{int(round(5000 * pct / 100.0)):,}".replace(",", " ") + " FCFA"
+        comm_40k = f"+{int(round(40000 * pct / 100.0)):,}".replace(",", " ") + " FCFA"
+        r_rep = self.client.get(f"/mon-equipe/{rep_tok}")
+        self.assertEqual(r_rep.status_code, 200)
+        rep_html = r_rep.get_data(as_text=True)
+        self.assertIn("repSimItem", rep_html)
+        self.assertIn("ZÉRO BLOCAGE", rep_html)
+        self.assertIn(comm_5k, rep_html)
+        self.assertIn(comm_40k, rep_html)
+        self.assertIn("Programme Anglais Intensif Test Comm", rep_html)
+
+        # 2. CBA portal (/cba/espace/<token>) shows tiered CBA commission per catalog item
+        r_cba = self.client.get(f"/cba/espace/{cba_tok}")
+        self.assertEqual(r_cba.status_code, 200)
+        cba_html = r_cba.get_data(as_text=True)
+        self.assertIn("cbaSimItem", cba_html)
+        self.assertIn("ZÉRO BLOCAGE", cba_html)
+        self.assertIn("Bootcamp IA", cba_html)
+        self.assertIn("+1 000", cba_html)
+        self.assertIn("+2 000", cba_html)
+        self.assertIn("+3 000", cba_html)
+        self.assertIn("+5 000", cba_html)
+        self.assertIn("Programme Anglais Intensif Test Comm", cba_html)
+
+        # 3. /cba/rejoindre and /cba/prospect display the catalog commissions cleanly
+        r_join = self.client.get("/cba/rejoindre")
+        self.assertEqual(r_join.status_code, 200)
+        join_html = r_join.get_data(as_text=True)
+        self.assertIn("Programme Anglais Intensif Test Comm", join_html)
+        self.assertIn("ZÉRO BLOCAGE", join_html)
+
+        r_prosp = self.client.get("/cba/prospect")
+        self.assertEqual(r_prosp.status_code, 200)
+        prosp_html = r_prosp.get_data(as_text=True)
+        self.assertIn("pCommPreview", prosp_html)
+        self.assertIn("Programme Anglais Intensif Test Comm", prosp_html)
+
 
 if __name__ == "__main__":
     unittest.main()

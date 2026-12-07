@@ -588,12 +588,16 @@ def get_portal_data(token: str, public_base_url: str = "") -> Optional[Dict[str,
     comm_due = sum(float(p.get("commission_amount") or 0) for p in prospects if p["commission_status"] == "due")
     comm_paid = sum(float(p.get("commission_amount") or 0) for p in prospects if p["commission_status"] == "payee")
 
+    ws = db.get_workspace(ws_id)
+    settings = get_cba_settings(ws_id)
     return {
-        "workspace": db.get_workspace(ws_id),
+        "workspace": ws,
+        "currency": ws.get("currency") or "FCFA",
         "ambassador": amb,
         "token": token,
         "links": build_cba_links(cba_code, public_base_url, token, ws_id),
-        "settings": get_cba_settings(ws_id),
+        "settings": settings,
+        "catalog_commissions": build_catalog_commissions(ws_id, settings),
         "prospects": prospects,
         "team_members": team_members,
         "training_modules": TRAINING_MODULES,
@@ -606,6 +610,55 @@ def get_portal_data(token: str, public_base_url: str = "") -> Optional[Dict[str,
             "commissions_paid": round(comm_paid, 0),
         },
     }
+
+
+def classify_catalog_item_tier(item: Dict[str, Any]) -> Tuple[str, str]:
+    """Map a catalog item to its CBA commission tier ('courte', 'standard', 'ia', 'entreprise')."""
+    cat = (item.get("category") or "").strip().lower()
+    title = (item.get("title") or "").strip().lower()
+    price = float(item.get("price") or 0)
+    if cat == "pole_3" or any(k in title for k in ("entreprise", "b2b", "startups", "pme")) or price >= 75000:
+        return "entreprise", "Entreprise / PME B2B"
+    if (cat == "pole_2" and not any(k in title for k in ("bureautique", "académique", "academique"))) or any(
+        k in title for k in ("bootcamp ia", "python", "robotic", "business digital", "applications", "ia appliqu")
+    ):
+        return "ia", "Programme IA & Tech"
+    if cat in ("book_ebook", "book_physical") or price <= 20000:
+        return "courte", "Livre / Formation courte"
+    return "standard", "Formation Standard"
+
+
+def build_catalog_commissions(workspace_id: int = 1, settings: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+    """Compute exact CBA commission payout for every active catalog item."""
+    import catalog_hub
+
+    ws_id = int(workspace_id or 1)
+    cfg = settings or get_cba_settings(ws_id)
+    ws = db.get_workspace(ws_id)
+    currency = ws.get("currency") or "FCFA"
+    items = catalog_hub.list_items(ws_id, active_only=True)
+    out: List[Dict[str, Any]] = []
+    for it in items:
+        tier, tier_label = classify_catalog_item_tier(it)
+        price = float(it.get("price") or 0)
+        comm = round(float(cfg.get(f"commission_{tier}") or cfg.get("commission_standard") or 2000), 0)
+        eff_pct = round((comm / price) * 100.0, 1) if price > 0 else 0.0
+        out.append({
+            "id": it["id"],
+            "slug": it.get("slug") or "",
+            "title": it.get("title") or "",
+            "subtitle": it.get("subtitle") or "",
+            "category": it.get("category") or "",
+            "pole_label": it.get("pole_label") or "",
+            "item_format": it.get("item_format") or "service",
+            "price": price,
+            "currency": it.get("currency") or currency,
+            "tier": tier,
+            "tier_label": tier_label,
+            "commission_amount": comm,
+            "effective_pct": eff_pct,
+        })
+    return out
 
 
 def evaluate_ambassador(workspace_id: int, aid: int, scores: Dict[str, Any]) -> Dict[str, Any]:

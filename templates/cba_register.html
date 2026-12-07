@@ -100,6 +100,36 @@
       <div class="perk"><strong>⚡ Code Instantané</strong>Accès immédiat à votre Espace Ambassadeur.</div>
     </div>
 
+    {% if catalog_commissions %}
+    <details class="card" style="padding:14px 18px;margin-bottom:18px;">
+      <summary style="cursor:pointer;font-weight:700;font-size:14px;color:#02283d;">
+        💰 Voir le calcul de commission sur chaque élément du catalogue ({{ catalog_commissions|length }} offres)
+      </summary>
+      <div style="overflow:auto;max-height:280px;margin-top:12px;border:1px solid #cde9f6;border-radius:10px;">
+        <table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+          <thead>
+            <tr style="background:#f1f5f9;text-align:left;">
+              <th style="padding:8px 10px;">Élément du Catalogue</th>
+              <th style="padding:8px 10px;">Palier CBA</th>
+              <th style="padding:8px 10px;">Prix</th>
+              <th style="padding:8px 10px;">Commission CBA</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for it in catalog_commissions %}
+            <tr style="border-top:1px solid #e2e8f0;">
+              <td style="padding:7px 10px;"><strong>{{ it.title }}</strong></td>
+              <td style="padding:7px 10px;color:#006e89;">{{ it.tier_label }}</td>
+              <td style="padding:7px 10px;">{{ "{:,.0f}".format(it.price).replace(",", " ") }} {{ it.currency }}</td>
+              <td style="padding:7px 10px;"><strong style="color:#15803d;">+{{ "{:,.0f}".format(it.commission_amount).replace(",", " ") }} {{ it.currency }}</strong></td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </details>
+    {% endif %}
+
     <div class="card" id="formCard">
       <h2 style="margin:0 0 6px;font-size:19px;">📝 Candidature &amp; Engagement CBA</h2>
       <p style="margin:0 0 16px;font-size:13px;color:#476273;">Remplissez ce formulaire en 1 minute pour recevoir automatiquement votre Code CBA, votre Espace Personnel et vos liens de parrainage.</p>

@@ -4998,6 +4998,7 @@ def public_rep_portal(token: str):
         currency=data["currency"],
         commission_pct=data["commission_pct"],
         balance=data["balance"],
+        catalog_commissions=data["catalog_commissions"],
         leads=data["leads"],
         orders=data["orders"],
         payouts=data["payouts"],
@@ -5593,12 +5594,16 @@ def api_pilotage_copilot():
 def public_cba_register():
     ws_id = _active_ws_id()
     base = _public_base_url(ws_id)
+    ws = db.get_workspace(ws_id)
+    cfg = cba_hub.get_cba_settings(ws_id)
     return render_template(
         "cba_register.html",
-        workspace=db.get_workspace(ws_id),
+        workspace=ws,
         base_url=base,
         zones=cba_hub.CBA_ZONES,
-        settings=cba_hub.get_cba_settings(ws_id),
+        settings=cfg,
+        currency=ws.get("currency") or "FCFA",
+        catalog_commissions=cba_hub.build_catalog_commissions(ws_id, cfg),
     )
 
 
@@ -5637,10 +5642,15 @@ def public_cba_charter(token: str):
 def public_cba_prospect_form():
     ws_id = _active_ws_id()
     code = (request.args.get("code") or request.args.get("rep") or "").strip().upper()
+    ws = db.get_workspace(ws_id)
+    cfg = cba_hub.get_cba_settings(ws_id)
     return render_template(
         "cba_prospect_form.html",
-        workspace=db.get_workspace(ws_id),
+        workspace=ws,
         prefill_code=code,
+        settings=cfg,
+        currency=ws.get("currency") or "FCFA",
+        catalog_commissions=cba_hub.build_catalog_commissions(ws_id, cfg),
     )
 
 
