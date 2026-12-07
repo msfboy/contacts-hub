@@ -849,17 +849,36 @@
                     <option value="client">Client</option>
                   </select>
                 </label>
-                <label class="field">
-                  <span>Tag cible (choisir ou saisir)</span>
-                  <input type="text" id="bcFilterTag" list="bcTagsDatalist" class="input" placeholder="Ex: ENQUETTE, Bootcamp IA…" />
-                  <datalist id="bcTagsDatalist"></datalist>
+                <label class="field full">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                    <span>🏷️ Ciblage par Tags &amp; Groupes WhatsApp (multi-sélection)</span>
+                    <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+                      <button type="button" class="btn btn-primary btn-xs bc-tag-kind-btn" data-kind="all">Tous</button>
+                      <button type="button" class="btn btn-secondary btn-xs bc-tag-kind-btn" data-kind="groups">👥 Groupes WA</button>
+                      <button type="button" class="btn btn-secondary btn-xs bc-tag-kind-btn" data-kind="tags">🏷️ Autres tags</button>
+                      <button type="button" class="btn btn-ghost btn-xs" id="bcRefreshTagsBtn" title="Actualiser la liste des tags">↻</button>
+                      <button type="button" class="btn btn-ghost btn-xs" id="bcClearTagsBtn" title="Effacer les tags sélectionnés">✕ Effacer</button>
+                    </div>
+                  </div>
+                  <div id="bcTagPickerBox" style="border:1px solid var(--border);border-radius:10px;padding:10px;background:#f8fafc;">
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px;">
+                      <input type="text" id="bcTagSearchInput" class="input input-sm" placeholder="🔎 Rechercher un tag ou un groupe WhatsApp…" style="flex:1;min-width:190px;background:#fff;" />
+                      <input type="text" id="bcFilterTag" list="bcTagsDatalist" class="input input-sm" placeholder="Ou saisir un mot-clé tag libre…" style="width:200px;background:#fff;" />
+                      <datalist id="bcTagsDatalist"></datalist>
+                    </div>
+                    <div id="bcSelectedTagsSummary" class="subtitle" style="font-size:11.5px;margin-bottom:6px;display:none;"></div>
+                    <div id="bcTagChips" style="display:flex;gap:6px;flex-wrap:wrap;max-height:145px;overflow-y:auto;">
+                      <span class="subtitle" style="font-size:12px;">Chargement des tags &amp; groupes WhatsApp…</span>
+                    </div>
+                  </div>
                 </label>
                 <label class="field"><span>Recherche (nom, entreprise, tél)</span><input type="text" id="bcFilterSearch" class="input" placeholder="Ex: Prodeo, Lomé, +228…" /></label>
                 <label class="field">
                   <span>Source</span>
                   <select id="bcFilterSource" class="select">
                     <option value="">Toutes les sources</option>
-                    <option value="whatsapp">WhatsApp</option>
+                    <option value="whatsapp">💬 WhatsApp (Discussions + Groupes)</option>
+                    <option value="whatsapp_group">👥 Groupes WhatsApp uniquement</option>
                     <option value="form">Formulaire</option>
                     <option value="event">Événement / Bootcamp</option>
                     <option value="import">Import CSV/Excel</option>
@@ -867,7 +886,7 @@
                   </select>
                 </label>
                 <label class="field"><span>Score minimum</span><input type="number" id="bcFilterScore" class="input" value="0" min="0" max="100" /></label>
-                <label class="field"><span>Nombre max d'envois</span><input type="number" id="bcFilterLimit" class="input" value="100" min="1" max="500" /></label>
+                <label class="field"><span>Nombre max d'envois</span><input type="number" id="bcFilterLimit" class="input" value="500" min="1" max="2000" /></label>
                 <label class="field full"><span>Délai sécurité (sec min / max)</span>
                   <div style="display:flex;gap:6px;">
                     <input type="number" id="bcDelayMin" class="input" value="18" min="8" max="180" />
@@ -907,17 +926,29 @@
 
               <!-- Interactive Target Control Panel -->
               <div id="bcAudiencePanel" class="hidden" style="margin-top:14px;border:1px solid var(--border);border-radius:12px;padding:12px;background:#f8fafc;">
+                <div id="bcTruncatedAlert" class="hidden" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;background:#fef3c7;border:1px solid #f59e0b;color:#92400e;border-radius:8px;padding:8px 10px;margin-bottom:10px;font-size:12.5px;">
+                  <span id="bcTruncatedText">⚠️ Liste limitée par le plafond d'envoi.</span>
+                  <button type="button" class="btn btn-primary btn-xs" id="bcLoadAllBtn">Afficher tous les contacts</button>
+                </div>
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-                  <strong id="bcSelectedBadge" style="font-size:13px;color:var(--primary);">0 contact(s) sélectionné(s)</strong>
+                  <div>
+                    <strong id="bcSelectedBadge" style="font-size:13px;color:var(--primary);">0 contact(s) sélectionné(s)</strong>
+                    <span id="bcVisibleCount" class="subtitle" style="font-size:11.5px;margin-left:8px;"></span>
+                  </div>
                   <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                    <select id="bcAudStateFilter" class="select input-sm" style="width:130px;">
+                      <option value="all">Tous</option>
+                      <option value="checked">☑ Cochés</option>
+                      <option value="unchecked">☐ Non cochés</option>
+                    </select>
                     <input type="text" id="bcAudSearch" class="input input-sm" placeholder="🔎 Filtrer cette liste…" style="width:180px;" />
                     <button type="button" class="btn btn-secondary btn-xs" id="bcSelectAllBtn">☑ Tout cocher</button>
                     <button type="button" class="btn btn-ghost btn-xs" id="bcDeselectAllBtn">☐ Tout décocher</button>
                   </div>
                 </div>
-                <div class="table-wrap" style="max-height:240px;overflow:auto;background:#fff;border-radius:8px;border:1px solid var(--border);">
+                <div class="table-wrap" style="max-height:360px;overflow:auto;background:#fff;border-radius:8px;border:1px solid var(--border);">
                   <table class="data-table">
-                    <thead><tr><th style="width:32px;"></th><th>Contact</th><th>Téléphone</th><th>Entreprise / Tag</th><th>Score</th></tr></thead>
+                    <thead><tr><th style="width:32px;"><input type="checkbox" id="bcCheckAllHeader" title="Tout cocher / décocher (liste affichée)" /></th><th>Contact</th><th>WhatsApp</th><th>Source &amp; Tags</th><th>Score</th></tr></thead>
                     <tbody id="bcAudienceTbody"></tbody>
                   </table>
                 </div>
@@ -4145,6 +4176,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261207-wa-persist"></script>
+  <script src="/static/app.js?v=20261207-wa-groups-bc"></script>
 </body>
 </html>

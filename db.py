@@ -2908,7 +2908,7 @@ def get_stats(workspace_id: Optional[int] = None) -> Dict[str, Any]:
                 tag_counts[t] = tag_counts.get(t, 0) + 1
 
     top_domains = sorted(domain_counts.items(), key=lambda x: x[1], reverse=True)[:15]
-    top_tags = sorted(tag_counts.items(), key=lambda x: x[1], reverse=True)[:30]
+    top_tags = sorted(tag_counts.items(), key=lambda x: x[1], reverse=True)[:150]
 
     return {
         "total_contacts": total,

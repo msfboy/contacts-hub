@@ -3646,10 +3646,11 @@ function renderWaGroupsTable() {
         <td><strong>${esc(g.subject)}</strong>${g.description ? `<div class="contact-role">${esc(g.description.slice(0, 90))}</div>` : ""}</td>
         <td>${Number(g.size || 0)}</td>
         <td><span class="badge ${g.phoneCount > 0 ? "badge-st-client" : "badge-manual"}">${Number(g.phoneCount || 0)} numéro(s)</span></td>
-        <td><input type="text" class="input input-sm wa-group-tag" data-idx="${idx}" value="${esc(`Groupe: ${g.subject.slice(0, 45)}`)}" style="min-width:170px;" /></td>
+        <td><input type="text" class="input input-sm wa-group-tag" data-idx="${idx}" value="${esc(`Groupe: ${g.subject.replace(/\s*,\s*/g, " - ").slice(0, 45)}`)}" style="min-width:170px;" /></td>
         <td class="col-actions">
           <button class="btn btn-secondary btn-sm wa-grp-view-btn" data-idx="${idx}">👁 Voir</button>
           <button class="btn btn-primary btn-sm wa-grp-imp-btn" data-idx="${idx}" ${g.phoneCount ? "" : "disabled"}>📥 Importer (${g.phoneCount})</button>
+          <button class="btn btn-secondary btn-sm wa-grp-bc-btn" data-idx="${idx}" ${g.phoneCount ? "" : "disabled"} title="Importer ce groupe puis ouvrir le Broadcast pré-ciblé">📣 Diffuser</button>
         </td>
       </tr>
     `
@@ -3692,27 +3693,47 @@ function renderWaGroupsTable() {
   tbody.querySelectorAll(".wa-grp-imp-btn").forEach((btn) => {
     btn.addEventListener("click", () => importWaGroupByIdx(Number(btn.dataset.idx), btn));
   });
+  tbody.querySelectorAll(".wa-grp-bc-btn").forEach((btn) => {
+    btn.addEventListener("click", () => launchBroadcastForWaGroup(Number(btn.dataset.idx), btn));
+  });
 }
 
 async function importWaGroupByIdx(idx, btnEl = null) {
   const g = waGroupsCache[idx];
   if (!g || !g.participants?.length) return toast("Aucun numéro exploitable à importer.", "error");
   const tagInput = document.querySelector(`.wa-group-tag[data-idx="${idx}"]`);
-  const tag = (tagInput?.value || `Groupe: ${g.subject}`).trim();
+  const tag = (tagInput?.value || `Groupe: ${g.subject.replace(/\s*,\s*/g, " - ")}`).trim();
   if (btnEl) btnEl.disabled = true;
   try {
     const res = await api("/api/wa/groups/import", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ subject: g.subject, participants: g.participants, tag }),
+      body: JSON.stringify({ subject: g.subject, participants: g.participants, tag, workspace_id: state.workspaceId || 1 }),
     });
     toast(`Groupe « ${g.subject} » : ${res.inserted} ajouté(s), ${res.linked} mis à jour avec le tag « ${res.tag} » !`, "success");
     refreshAll();
+    loadBcWaTags();
+    return res;
   } catch (e) {
     toast(e.message, "error");
+    return null;
   } finally {
     if (btnEl) btnEl.disabled = false;
   }
+}
+
+async function launchBroadcastForWaGroup(idx, btnEl = null) {
+  const res = await importWaGroupByIdx(idx, btnEl);
+  if (!res || !res.tag) return;
+  document.querySelector('#tab-conversion .subtab[data-subtab="conv-broadcast"]')?.click();
+  _bcSelectedTags = new Set([res.tag]);
+  if ($("bcFilterTag")) $("bcFilterTag").value = "";
+  if ($("bcFilterSource")) $("bcFilterSource").value = "";
+  const needed = Math.min(2000, Math.max(500, Number(res.inserted || 0) + Number(res.linked || 0) + 50));
+  if ($("bcFilterLimit")) $("bcFilterLimit").value = String(needed);
+  await loadBcWaTags();
+  await loadBcAudiencePreview();
+  toast(`Cible groupe « ${res.tag} » chargée avec tous ses membres !`, "success");
 }
 
 async function loadWaGroups() {
@@ -4892,6 +4913,75 @@ switchTab("dashboard");
 let _bcAudienceItems = [];
 let _bcSelectedIds = new Set();
 let _bcAudienceLoaded = false;
+let _bcWaTagsCache = [];
+let _bcSelectedTags = new Set();
+let _bcTagKindFilter = "all";
+let _bcTotalMatching = 0;
+
+function renderBcTagChips() {
+  const box = $("bcTagChips");
+  const sumEl = $("bcSelectedTagsSummary");
+  if (!box) return;
+  const q = ($("bcTagSearchInput")?.value || "").trim().toLowerCase();
+  const filtered = _bcWaTagsCache.filter((t) => {
+    const matchKind =
+      _bcTagKindFilter === "all" ||
+      (_bcTagKindFilter === "groups" && t.is_group) ||
+      (_bcTagKindFilter === "tags" && !t.is_group);
+    const matchQ = !q || (t.tag || "").toLowerCase().includes(q);
+    return matchKind && matchQ;
+  });
+
+  if (sumEl) {
+    if (_bcSelectedTags.size > 0) {
+      sumEl.style.display = "block";
+      sumEl.innerHTML = `<strong>${_bcSelectedTags.size} tag(s) actif(s) :</strong> ${Array.from(_bcSelectedTags).map((t) => esc(t)).join(" · ")}`;
+    } else {
+      sumEl.style.display = "none";
+      sumEl.textContent = "";
+    }
+  }
+
+  if (!filtered.length) {
+    box.innerHTML = '<span class="subtitle" style="font-size:12px;">Aucun tag ou groupe trouvé pour ce filtre.</span>';
+    return;
+  }
+
+  box.innerHTML = filtered
+    .map((t) => {
+      const sel = _bcSelectedTags.has(t.tag);
+      const bg = sel ? "var(--primary, #006e89)" : t.is_group ? "#e0f2fe" : "#ffffff";
+      const fg = sel ? "#ffffff" : t.is_group ? "#0369a1" : "#1e293b";
+      const bd = sel ? "var(--primary, #006e89)" : t.is_group ? "#7dd3fc" : "#cbd5e1";
+      const icon = t.is_group ? "👥" : "🏷️";
+      return `<button type="button" class="bc-tag-chip" data-tag="${esc(t.tag)}" style="display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;border:1px solid ${bd};background:${bg};color:${fg};font-size:12px;font-weight:600;cursor:pointer;">${icon} ${esc(t.tag)} <span style="opacity:0.85;font-size:11px;">(${t.wa_count})</span></button>`;
+    })
+    .join("");
+
+  box.querySelectorAll(".bc-tag-chip").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tg = btn.dataset.tag || "";
+      if (!tg) return;
+      if (_bcSelectedTags.has(tg)) _bcSelectedTags.delete(tg);
+      else _bcSelectedTags.add(tg);
+      renderBcTagChips();
+      loadBcAudiencePreview();
+    });
+  });
+}
+
+async function loadBcWaTags() {
+  try {
+    const res = await api("/api/wa/broadcasts/tags");
+    _bcWaTagsCache = res.items || [];
+    if ($("bcTagsDatalist")) {
+      $("bcTagsDatalist").innerHTML = _bcWaTagsCache
+        .map((t) => `<option value="${esc(t.tag)}">${esc(t.tag)} (${t.wa_count} WA)</option>`)
+        .join("");
+    }
+    renderBcTagChips();
+  } catch {}
+}
 
 async function loadBroadcastHub() {
   try {
@@ -4902,6 +4992,7 @@ async function loadBroadcastHub() {
   if (!waTemplatesCache.length) {
     loadWaTemplates();
   }
+  loadBcWaTags();
   loadBroadcastList();
 }
 
@@ -4925,22 +5016,40 @@ function updateBcSelectedBadge() {
   }
 }
 
-function renderBcAudienceTable() {
-  const tbody = $("bcAudienceTbody");
-  if (!tbody) return;
+function getFilteredBcAudienceRows() {
   const q = ($("bcAudSearch")?.value || "").trim().toLowerCase();
-  const filtered = _bcAudienceItems.filter((c) => {
+  const stFilter = $("bcAudStateFilter")?.value || "all";
+  return _bcAudienceItems.filter((c) => {
+    const cid = Number(c.id);
+    const isChecked = _bcSelectedIds.has(cid);
+    if (stFilter === "checked" && !isChecked) return false;
+    if (stFilter === "unchecked" && isChecked) return false;
     if (!q) return true;
     const hay = `${c.full_name || ""} ${c.phone || ""} ${c.company || ""} ${c.tags || ""} ${c.email || ""}`.toLowerCase();
     return hay.includes(q);
   });
+}
+
+function renderBcAudienceTable() {
+  const tbody = $("bcAudienceTbody");
+  if (!tbody) return;
+  const filtered = getFilteredBcAudienceRows();
+  if ($("bcVisibleCount")) {
+    $("bcVisibleCount").textContent = `Affichés : ${filtered.length} sur ${_bcTotalMatching || _bcAudienceItems.length} total`;
+  }
+  const masterChk = $("bcCheckAllHeader");
+  if (masterChk) {
+    masterChk.checked = filtered.length > 0 && filtered.every((c) => _bcSelectedIds.has(Number(c.id)));
+  }
+
   tbody.innerHTML = filtered.length
     ? filtered
         .map((c) => {
           const cid = Number(c.id);
           const checked = _bcSelectedIds.has(cid) ? "checked" : "";
+          const srcLabel = c.source_type === "whatsapp_group" ? "👥 Groupe WA" : esc(c.source_type || "CRM");
           return `
-            <tr>
+            <tr class="bc-aud-row" data-id="${cid}" style="cursor:pointer;">
               <td><input type="checkbox" class="bc-aud-chk" data-id="${cid}" ${checked} /></td>
               <td>
                 <strong>${esc(c.full_name || c.email || c.phone)}</strong>
@@ -4948,7 +5057,7 @@ function renderBcAudienceTable() {
               </td>
               <td><code>${esc(c.phone || "")}</code></td>
               <td>
-                <div>${esc(c.company || "—")}</div>
+                <div style="font-size:11.5px;font-weight:600;color:#0369a1;">${srcLabel}${c.company ? " · " + esc(c.company) : ""}</div>
                 <div class="subtitle" style="font-size:11px;">${esc(c.tags || "")}</div>
               </td>
               <td>${scoreBadge(c.lead_score || 0)}</td>
@@ -4956,14 +5065,23 @@ function renderBcAudienceTable() {
           `;
         })
         .join("")
-    : '<tr><td colspan="5" class="empty-cell">Aucun contact ne correspond aux filtres. Cochez ci-dessous ou ajoutez un contact / numéro manuel.</td></tr>';
+    : '<tr><td colspan="5" class="empty-cell">Aucun contact ne correspond aux filtres. Ajustez les tags, le plafond ou ajoutez un numéro manuel.</td></tr>';
 
   tbody.querySelectorAll(".bc-aud-chk").forEach((chk) => {
+    chk.addEventListener("click", (ev) => ev.stopPropagation());
     chk.addEventListener("change", () => {
       const cid = Number(chk.dataset.id);
       if (chk.checked) _bcSelectedIds.add(cid);
       else _bcSelectedIds.delete(cid);
       updateBcSelectedBadge();
+    });
+  });
+  tbody.querySelectorAll(".bc-aud-row").forEach((tr) => {
+    tr.addEventListener("click", () => {
+      const cid = Number(tr.dataset.id);
+      if (_bcSelectedIds.has(cid)) _bcSelectedIds.delete(cid);
+      else _bcSelectedIds.add(cid);
+      renderBcAudienceTable();
     });
   });
   updateBcSelectedBadge();
@@ -4976,9 +5094,23 @@ async function loadBcAudiencePreview() {
     body: JSON.stringify(getBcFilters()),
   });
   _bcAudienceItems = res.items || res.sample || [];
+  _bcTotalMatching = Number(res.total_matching ?? _bcAudienceItems.length);
   _bcSelectedIds = new Set(_bcAudienceItems.filter((x) => x.id != null).map((x) => Number(x.id)));
   _bcAudienceLoaded = true;
   $("bcAudiencePanel")?.classList.remove("hidden");
+
+  const truncBox = $("bcTruncatedAlert");
+  if (truncBox) {
+    if (res.truncated && _bcTotalMatching > _bcAudienceItems.length) {
+      truncBox.classList.remove("hidden");
+      if ($("bcTruncatedText")) {
+        $("bcTruncatedText").textContent = `⚠️ ${_bcAudienceItems.length} contacts affichés sur ${_bcTotalMatching} au total (plafond actuel : ${res.limit}).`;
+      }
+    } else {
+      truncBox.classList.add("hidden");
+    }
+  }
+
   renderBcAudienceTable();
   return res;
 }
@@ -5072,11 +5204,12 @@ function getBcFilters() {
   return {
     workspace_id: state.workspaceId || 1,
     status: $("bcFilterStatus")?.value || "",
+    tags: Array.from(_bcSelectedTags),
     tag: ($("bcFilterTag")?.value || "").trim(),
     search: ($("bcFilterSearch")?.value || "").trim(),
     source_type: $("bcFilterSource")?.value || "",
     min_score: Number($("bcFilterScore")?.value || 0),
-    limit: Number($("bcFilterLimit")?.value || 100),
+    limit: Number($("bcFilterLimit")?.value || 500),
   };
 }
 
@@ -5109,25 +5242,46 @@ $("bcQuickTplSelect")?.addEventListener("change", (e) => {
   }
 });
 $("bcAudSearch")?.addEventListener("input", renderBcAudienceTable);
-$("bcManualPhones")?.addEventListener("input", updateBcSelectedBadge);
-$("bcSelectAllBtn")?.addEventListener("click", () => {
-  const q = ($("bcAudSearch")?.value || "").trim().toLowerCase();
-  _bcAudienceItems.forEach((c) => {
-    const hay = `${c.full_name || ""} ${c.phone || ""} ${c.company || ""} ${c.tags || ""} ${c.email || ""}`.toLowerCase();
-    if (!q || hay.includes(q)) _bcSelectedIds.add(Number(c.id));
+$("bcAudStateFilter")?.addEventListener("change", renderBcAudienceTable);
+$("bcTagSearchInput")?.addEventListener("input", renderBcTagChips);
+$("bcRefreshTagsBtn")?.addEventListener("click", loadBcWaTags);
+$("bcClearTagsBtn")?.addEventListener("click", () => {
+  _bcSelectedTags.clear();
+  if ($("bcFilterTag")) $("bcFilterTag").value = "";
+  if ($("bcTagSearchInput")) $("bcTagSearchInput").value = "";
+  renderBcTagChips();
+  if (_bcAudienceLoaded) loadBcAudiencePreview();
+});
+document.querySelectorAll(".bc-tag-kind-btn").forEach((b) => {
+  b.addEventListener("click", () => {
+    _bcTagKindFilter = b.dataset.kind || "all";
+    document.querySelectorAll(".bc-tag-kind-btn").forEach((x) => {
+      x.classList.toggle("btn-primary", x === b);
+      x.classList.toggle("btn-secondary", x !== b);
+    });
+    renderBcTagChips();
+  });
+});
+$("bcLoadAllBtn")?.addEventListener("click", async () => {
+  const fullLim = Math.min(2000, Math.max(500, _bcTotalMatching || 2000));
+  if ($("bcFilterLimit")) $("bcFilterLimit").value = String(fullLim);
+  await loadBcAudiencePreview();
+});
+$("bcCheckAllHeader")?.addEventListener("change", (e) => {
+  const rows = getFilteredBcAudienceRows();
+  rows.forEach((c) => {
+    if (e.target.checked) _bcSelectedIds.add(Number(c.id));
+    else _bcSelectedIds.delete(Number(c.id));
   });
   renderBcAudienceTable();
 });
+$("bcManualPhones")?.addEventListener("input", updateBcSelectedBadge);
+$("bcSelectAllBtn")?.addEventListener("click", () => {
+  getFilteredBcAudienceRows().forEach((c) => _bcSelectedIds.add(Number(c.id)));
+  renderBcAudienceTable();
+});
 $("bcDeselectAllBtn")?.addEventListener("click", () => {
-  const q = ($("bcAudSearch")?.value || "").trim().toLowerCase();
-  if (!q) {
-    _bcSelectedIds.clear();
-  } else {
-    _bcAudienceItems.forEach((c) => {
-      const hay = `${c.full_name || ""} ${c.phone || ""} ${c.company || ""} ${c.tags || ""} ${c.email || ""}`.toLowerCase();
-      if (hay.includes(q)) _bcSelectedIds.delete(Number(c.id));
-    });
-  }
+  getFilteredBcAudienceRows().forEach((c) => _bcSelectedIds.delete(Number(c.id)));
   renderBcAudienceTable();
 });
 

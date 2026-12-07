@@ -906,7 +906,8 @@ app.get("/groups", async (req, res) => {
       for (const p of rawParts) {
         const rawId = String(p?.id || "");
         // Baileys 6.7.x puts real phone JID in p.jid for @lid groups
-        const altPn = String(p?.jid || p?.phoneNumber || p?.pn || "");
+        const rawAlt = String(p?.jid || p?.phoneNumber || p?.pn || "").trim();
+        const altPn = rawAlt && !rawAlt.includes("@") ? phoneToJid(rawAlt) : rawAlt;
         if (p?.lid && altPn) registerLidMapping(p.lid, altPn);
         if (p?.lid && rawId.endsWith("@s.whatsapp.net")) registerLidMapping(p.lid, rawId);
         if (rawId.endsWith("@lid") && altPn) registerLidMapping(rawId, altPn);

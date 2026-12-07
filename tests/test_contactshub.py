@@ -2296,6 +2296,94 @@ class ContactsHubTestSuite(unittest.TestCase):
             with db.get_conn() as conn:
                 conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
 
+    def test_34_whatsapp_group_broadcast_tags_and_preview(self):
+        import wa_client
+
+        # Seed an existing contact with formatted phone (+228 90 99 88 77)
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO contacts (email, full_name, phone, tags, source_type, status, workspace_id, created_at, updated_at)
+                VALUES ('fmt.phone@test.local', 'Formatted Phone', '+228 90 99 88 77', '', 'manual', 'new', 1, '2026-12-07T12:00:00', '2026-12-07T12:00:00')
+                """
+            )
+
+        # Build 125 unique group participants (including existing formatted phone without spaces) + comma in group name
+        participants = [
+            {"jid": "22890998877@s.whatsapp.net", "phone": "+22890998877", "name": "Formatted Phone"}
+        ]
+        for idx in range(1, 125):
+            num = 22892000000 + idx
+            participants.append({
+                "jid": f"{num}@s.whatsapp.net",
+                "phone": f"+{num}",
+                "name": f"Membre Groupe {idx}",
+            })
+
+        res_imp = wa_client.import_group_members_to_crm(
+            group_subject="MSF, Promo 2026",
+            participants=participants,
+            tag="",
+            workspace_id=1,
+        )
+        self.assertTrue(res_imp["ok"])
+        self.assertEqual(res_imp["tag"], "Groupe: MSF - Promo 2026")
+        self.assertEqual(res_imp["inserted"], 124)
+        self.assertEqual(res_imp["linked"], 1)
+        self.assertEqual(res_imp["total_received"], 125)
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Verify /api/wa/broadcasts/tags returns the group tag with exact 125 WA count & is_group=True
+        r_tags = self.client.get("/api/wa/broadcasts/tags")
+        self.assertEqual(r_tags.status_code, 200)
+        tags = r_tags.get_json()["items"]
+        grp_tag = next((t for t in tags if t["tag"] == "Groupe: MSF - Promo 2026"), None)
+        self.assertIsNotNone(grp_tag)
+        self.assertTrue(grp_tag["is_group"])
+        self.assertEqual(grp_tag["wa_count"], 125)
+
+        # 2. Preview with limit=50 reports truncated=True and total_matching=125
+        r_prev50 = self.client.post(
+            "/api/wa/broadcasts/preview",
+            headers=hdrs,
+            json={"workspace_id": 1, "tags": ["Groupe: MSF - Promo 2026"], "limit": 50},
+        )
+        self.assertEqual(r_prev50.status_code, 200)
+        d50 = r_prev50.get_json()
+        self.assertEqual(d50["count"], 50)
+        self.assertEqual(d50["total_matching"], 125)
+        self.assertTrue(d50["truncated"])
+
+        # 3. Preview with limit=500 returns all 125 contacts (truncated=False)
+        r_prev500 = self.client.post(
+            "/api/wa/broadcasts/preview",
+            headers=hdrs,
+            json={"workspace_id": 1, "tags": ["Groupe: MSF - Promo 2026"], "limit": 500},
+        )
+        self.assertEqual(r_prev500.status_code, 200)
+        d500 = r_prev500.get_json()
+        self.assertEqual(d500["count"], 125)
+        self.assertEqual(d500["total_matching"], 125)
+        self.assertFalse(d500["truncated"])
+
+        # 4. source_type='whatsapp' includes whatsapp_group contacts (124), excluding pre-existing 'manual' contact (total by tag = 125)
+        r_src_wa = self.client.post(
+            "/api/wa/broadcasts/preview",
+            headers=hdrs,
+            json={"workspace_id": 1, "tags": ["Groupe: MSF - Promo 2026"], "source_type": "whatsapp", "limit": 500},
+        )
+        self.assertEqual(r_src_wa.status_code, 200)
+        self.assertEqual(r_src_wa.get_json()["count"], 124)
+
+        r_src_grp = self.client.post(
+            "/api/wa/broadcasts/preview",
+            headers=hdrs,
+            json={"workspace_id": 1, "tags": ["Groupe: MSF - Promo 2026"], "source_type": "whatsapp_group", "limit": 500},
+        )
+        self.assertEqual(r_src_grp.status_code, 200)
+        self.assertEqual(r_src_grp.get_json()["count"], 124)
+
 
 if __name__ == "__main__":
     unittest.main()

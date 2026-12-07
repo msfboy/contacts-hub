@@ -203,15 +203,17 @@ def bridge_post(path: str, payload: Optional[Dict[str, Any]] = None, timeout: fl
         return {"ok": False, "error": str(exc)}
 
 
-def find_contact_id_by_phone(conn, phone: str) -> Optional[int]:
+def find_contact_id_by_phone(conn, phone: str, workspace_id: Optional[int] = None) -> Optional[int]:
     digits = normalize_digits(phone)
     if len(digits) < 6:
         return None
     tail8 = digits[-8:]
-    rows = conn.execute(
-        "SELECT id, phone FROM contacts WHERE phone != '' AND phone LIKE ?",
-        (f"%{tail8[-6:]}%",),
-    ).fetchall()
+    sql = "SELECT id, phone FROM contacts WHERE phone != '' AND REPLACE(REPLACE(REPLACE(phone, ' ', ''), '-', ''), '.', '') LIKE ?"
+    params: List[Any] = [f"%{tail8[-6:]}%"]
+    if workspace_id is not None:
+        sql += " AND COALESCE(workspace_id, 1) = ?"
+        params.append(int(workspace_id))
+    rows = conn.execute(sql, tuple(params)).fetchall()
     for r in rows:
         rd = normalize_digits(r["phone"])
         if not rd:
@@ -555,11 +557,14 @@ def import_group_members_to_crm(
     workspace_id: int = 1,
 ) -> Dict[str, Any]:
     now = datetime.now().isoformat(timespec="seconds")
+    ws_id = int(workspace_id or 1)
     subj = (group_subject or "Groupe WhatsApp").strip()[:100]
-    group_tag = (tag or f"Groupe: {subj}").strip()[:80]
+    raw_tag = (tag or f"Groupe: {subj}").strip()
+    group_tag = re.sub(r"\s*,\s*", " - ", raw_tag).strip()[:80]
     inserted = 0
     linked = 0
     skipped = 0
+    total_received = len(participants or [])
 
     with db.get_conn() as conn:
         for p in participants or []:
@@ -584,7 +589,7 @@ def import_group_members_to_crm(
                 (jid, phone, name, now),
             )
 
-            existing_id = find_contact_id_by_phone(conn, phone)
+            existing_id = find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
             if existing_id:
                 row = conn.execute("SELECT tags FROM contacts WHERE id = ?", (existing_id,)).fetchone()
                 cur_tags = [t.strip() for t in (row["tags"] or "").split(",") if t.strip()] if row else []
@@ -601,7 +606,10 @@ def import_group_members_to_crm(
             last_name = parts[1] if len(parts) > 1 else ""
             synth_email = f"wa.{digits}@whatsapp.local"
 
-            row_email = conn.execute("SELECT id, tags FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+            row_email = conn.execute(
+                "SELECT id, tags FROM contacts WHERE LOWER(email) = ? AND COALESCE(workspace_id, 1) = ?",
+                (synth_email, ws_id),
+            ).fetchone()
             if row_email:
                 cid = int(row_email["id"])
                 cur_tags = [t.strip() for t in (row_email["tags"] or "").split(",") if t.strip()]
@@ -620,10 +628,10 @@ def import_group_members_to_crm(
                     lead_score, workspace_id, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, 'whatsapp_group', ?, 'new', 'unknown', 'unchecked', 40, ?, ?, ?)
                 """,
-                (synth_email, first_name, last_name, full_name, phone, group_tag, f"Groupe WA: {subj}", workspace_id, now, now),
+                (synth_email, first_name, last_name, full_name, phone, group_tag, f"Groupe WA: {subj}", ws_id, now, now),
             )
             cid = cur.lastrowid
             conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (cid, jid))
             inserted += 1
 
-    return {"ok": True, "inserted": inserted, "linked": linked, "skipped": skipped, "tag": group_tag}
+    return {"ok": True, "inserted": inserted, "linked": linked, "skipped": skipped, "total_received": total_received, "tag": group_tag}

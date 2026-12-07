@@ -138,12 +138,55 @@ def _parse_manual_phones(raw_manual: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+def list_wa_tags(workspace_id: int = 1) -> List[Dict[str, Any]]:
+    """Return every tag with exact deduplicated WhatsApp-reachable count & group flag."""
+    ws_id = int(workspace_id or 1)
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT tags, phone, source_type
+            FROM contacts
+            WHERE COALESCE(workspace_id, 1) = ? AND phone != '' AND status != 'unsubscribed' AND tags != ''
+            """,
+            (ws_id,),
+        ).fetchall()
+
+    tag_info: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        digits = wa_client.normalize_digits(r["phone"])
+        if len(digits) < 6:
+            continue
+        is_grp_src = (r["source_type"] or "") == "whatsapp_group"
+        for raw_t in (r["tags"] or "").split(","):
+            t = raw_t.strip()
+            if not t:
+                continue
+            k = t.lower()
+            if k not in tag_info:
+                tag_info[k] = {
+                    "tag": t,
+                    "phones": set(),
+                    "is_group": t.lower().startswith("groupe:") or is_grp_src,
+                }
+            elif is_grp_src:
+                tag_info[k]["is_group"] = True
+            tag_info[k]["phones"].add(digits)
+
+    out = [
+        {"tag": v["tag"], "wa_count": len(v["phones"]), "is_group": bool(v["is_group"])}
+        for v in tag_info.values()
+        if len(v["phones"]) > 0
+    ]
+    out.sort(key=lambda x: (not x["is_group"], -x["wa_count"], x["tag"].lower()))
+    return out
+
+
+def query_audience_detailed(filters: Dict[str, Any]) -> Dict[str, Any]:
     filters = filters or {}
     has_explicit_ids = isinstance(filters.get("selected_contact_ids"), list)
     selected_ids = [int(x) for x in (filters.get("selected_contact_ids") or []) if str(x).strip().isdigit()]
     excluded_ids = {int(x) for x in (filters.get("excluded_contact_ids") or []) if str(x).strip().isdigit()}
-    limit = max(1, min(int(filters.get("limit") or 250), 500))
+    limit = max(1, min(int(filters.get("limit") or 500), 2000))
 
     rows: List[Dict[str, Any]] = []
     if has_explicit_ids:
@@ -154,16 +197,16 @@ def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
                 clauses.append("COALESCE(workspace_id, 1) = ?")
                 params.append(int(filters["workspace_id"]))
             sql = f"""
-                SELECT id, full_name, first_name, last_name, email, phone, company, status, lead_score, tags
+                SELECT id, full_name, first_name, last_name, email, phone, company, status, source_type, lead_score, tags
                 FROM contacts
                 WHERE {' AND '.join(clauses)}
                 ORDER BY lead_score DESC, id DESC
-                LIMIT ?
+                LIMIT 5000
             """
             with db.get_conn() as conn:
-                rows = [dict(r) for r in conn.execute(sql, params + [limit]).fetchall()]
+                rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
     else:
-        clauses = ["phone != ''"]
+        clauses = ["phone != ''", "status != 'unsubscribed'"]
         params = []
         if filters.get("workspace_id"):
             clauses.append("COALESCE(workspace_id, 1) = ?")
@@ -171,12 +214,30 @@ def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
         if filters.get("status"):
             clauses.append("status = ?")
             params.append(filters["status"])
-        if filters.get("tag"):
-            clauses.append("LOWER(tags) LIKE ?")
-            params.append(f"%{filters['tag'].strip().lower()}%")
-        if filters.get("source_type"):
+
+        raw_tags = filters.get("tags")
+        tag_list: List[str] = []
+        if isinstance(raw_tags, list):
+            tag_list = [str(x).strip() for x in raw_tags if str(x).strip()]
+        single_tag = (filters.get("tag") or "").strip()
+        if single_tag and not tag_list:
+            tag_list = [single_tag]
+
+        if tag_list:
+            tag_or = []
+            for tg in tag_list:
+                tl = tg.lower()
+                tag_or.append("LOWER(tags) LIKE ?")
+                params.append(f"%{tl}%")
+            clauses.append(f"({' OR '.join(tag_or)})")
+
+        src = (filters.get("source_type") or "").strip()
+        if src == "whatsapp":
+            clauses.append("source_type IN ('whatsapp', 'whatsapp_group')")
+        elif src:
             clauses.append("source_type = ?")
-            params.append(filters["source_type"])
+            params.append(src)
+
         if filters.get("country"):
             clauses.append("LOWER(country) LIKE ?")
             params.append(f"%{filters['country'].strip().lower()}%")
@@ -189,19 +250,18 @@ def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
         if filters.get("min_score"):
             clauses.append("lead_score >= ?")
             params.append(int(filters["min_score"]))
-        clauses.append("status != 'unsubscribed'")
 
         sql = f"""
-            SELECT id, full_name, first_name, last_name, email, phone, company, status, lead_score, tags
+            SELECT id, full_name, first_name, last_name, email, phone, company, status, source_type, lead_score, tags
             FROM contacts
             WHERE {' AND '.join(clauses)}
             ORDER BY lead_score DESC, id DESC
-            LIMIT ?
+            LIMIT 5000
         """
         with db.get_conn() as conn:
-            rows = [dict(r) for r in conn.execute(sql, params + [limit]).fetchall()]
+            rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
 
-    # Deduplicate by normalized phone digits & apply exclusions + manual phones
+    # Deduplicate by normalized phone digits BEFORE applying limit so groups never shrink prematurely
     seen = set()
     unique: List[Dict[str, Any]] = []
     for r in rows:
@@ -219,9 +279,20 @@ def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
             continue
         seen.add(d)
         unique.append(mr)
-        if len(unique) >= 500:
-            break
-    return unique
+
+    total_matching = len(unique)
+    items = unique[:limit]
+    return {
+        "items": items,
+        "count": len(items),
+        "total_matching": total_matching,
+        "truncated": total_matching > len(items),
+        "limit": limit,
+    }
+
+
+def query_audience(filters: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return query_audience_detailed(filters)["items"]
 
 
 def _resolve_broadcast_media(media_url: str) -> Optional[Dict[str, str]]:

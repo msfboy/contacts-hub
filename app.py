@@ -2844,13 +2844,25 @@ def api_wa_broadcasts_list():
     return jsonify({"items": wa_broadcast.list_broadcasts()})
 
 
+@app.route("/api/wa/broadcasts/tags", methods=["GET"])
+def api_wa_broadcasts_tags():
+    return jsonify({"items": wa_broadcast.list_wa_tags(_active_ws_id())})
+
+
 @app.route("/api/wa/broadcasts/preview", methods=["POST"])
 def api_wa_broadcasts_preview():
     filters = request.get_json(force=True, silent=True) or {}
     if not filters.get("workspace_id"):
         filters["workspace_id"] = _active_ws_id()
-    aud = wa_broadcast.query_audience(filters)
-    return jsonify({"count": len(aud), "items": aud, "sample": aud[:8]})
+    res = wa_broadcast.query_audience_detailed(filters)
+    return jsonify({
+        "count": res["count"],
+        "total_matching": res["total_matching"],
+        "truncated": res["truncated"],
+        "limit": res["limit"],
+        "items": res["items"],
+        "sample": res["items"][:8],
+    })
 
 
 @app.route("/api/wa/broadcasts", methods=["POST"])
