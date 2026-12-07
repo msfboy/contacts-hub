@@ -3170,7 +3170,7 @@ async function refreshWaStatus(silent = false) {
     const dbCounts = st.db_counts || { contacts: 0, messages: 0 };
     if (st.state === "connected") {
       pill.className = "wa-status-pill connected";
-      pill.textContent = `🟢 Connecté ${st.me?.phone || ""}`;
+      pill.textContent = `🟢 Connecté ${st.me?.phone || ""} · Permanent`;
       meta.textContent = `${st.me?.name ? st.me.name + " · " : ""}${dbCounts.contacts} contact(s) WA · ${dbCounts.messages} message(s)`;
       qrCard.classList.add("hidden");
       connectBtn.classList.add("hidden");
@@ -3185,14 +3185,15 @@ async function refreshWaStatus(silent = false) {
       connectBtn.classList.add("hidden");
       syncBtn.classList.add("hidden");
       logoutBtn.classList.add("hidden");
-    } else if (st.state === "connecting") {
+    } else if (st.state === "connecting" || (st.hasSavedSession && !st.manualLogout)) {
       pill.className = "wa-status-pill qr";
-      pill.textContent = "🟡 Connexion en cours…";
-      meta.textContent = st.lastError || "Génération du QR Code ou reconnexion…";
+      pill.textContent = "🔄 Reconnexion automatique…";
+      meta.textContent = st.lastError || "Session WhatsApp enregistrée — reconnexion en cours…";
       qrCard.classList.add("hidden");
       connectBtn.classList.add("hidden");
       syncBtn.classList.add("hidden");
       logoutBtn.classList.add("hidden");
+      setTimeout(() => refreshWaStatus(true), 3500);
     } else {
       pill.className = "wa-status-pill offline";
       pill.textContent = "⚪ Non connecté";

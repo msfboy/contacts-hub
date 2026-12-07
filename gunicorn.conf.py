@@ -6,3 +6,21 @@ threads = 4
 timeout = 120
 accesslog = "-"
 errorlog = "-"
+
+
+def post_worker_init(worker):
+    try:
+        import wa_client
+
+        wa_client.start_bridge_watchdog()
+    except Exception:
+        pass
+
+
+def worker_exit(server, worker):
+    try:
+        import wa_client
+
+        wa_client.stop_bridge_gracefully()
+    except Exception:
+        pass

@@ -2748,12 +2748,16 @@ def api_wa_send_media():
 @app.route("/api/wa/connect", methods=["POST"])
 def api_wa_connect():
     data = request.get_json(force=True, silent=True) or {}
+    if data.get("reset") is True and _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"error": "Seul un administrateur peut réinitialiser la session WhatsApp officielle."}), 403
     res = wa_client.bridge_post("/connect", data)
     return jsonify(res)
 
 
 @app.route("/api/wa/logout", methods=["POST"])
 def api_wa_logout():
+    if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"error": "Seul un administrateur peut déconnecter le numéro WhatsApp officiel."}), 403
     res = wa_client.bridge_post("/logout")
     return jsonify(res)
 

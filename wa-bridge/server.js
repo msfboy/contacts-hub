@@ -52,7 +52,14 @@ let meInfo = null;
 let isStarting = false;
 let reconnectTimer = null;
 let consecutiveFailures = 0;
+let consecutive401 = 0;
 let sessionResetRetried = false;
+let manualLogout = false;
+let shuttingDown = false;
+let httpServer = null;
+
+const CREDS_PATH = path.join(AUTH_DIR, "creds.json");
+const CREDS_BACKUP_PATH = path.join(AUTH_DIR, "creds.backup.json");
 
 // In-memory store for synced WhatsApp contacts, chats, messages, and LID -> PN resolution
 const contactsMap = new Map(); // jid -> { jid, phone, name, notify }
@@ -440,22 +447,56 @@ async function resolveLatestWaVersion() {
   return candidates[candidates.length - 1];
 }
 
-function sanitizeCorruptAuthDir() {
-  const credsPath = path.join(AUTH_DIR, "creds.json");
-  if (!fs.existsSync(credsPath)) return;
+function isValidJsonFile(filePath) {
   try {
-    const raw = fs.readFileSync(credsPath, "utf8").trim();
-    if (!raw) throw new Error("empty creds.json");
+    if (!fs.existsSync(filePath)) return false;
+    const raw = fs.readFileSync(filePath, "utf8").trim();
+    if (!raw) return false;
     JSON.parse(raw);
+    return true;
   } catch {
+    return false;
+  }
+}
+
+function hasSavedCreds() {
+  return isValidJsonFile(CREDS_PATH) || isValidJsonFile(CREDS_BACKUP_PATH);
+}
+
+function backupCreds() {
+  try {
+    if (!isValidJsonFile(CREDS_PATH)) return;
+    const raw = fs.readFileSync(CREDS_PATH, "utf8").trim();
+    const tmp = `${CREDS_BACKUP_PATH}.tmp`;
+    fs.writeFileSync(tmp, raw, "utf8");
+    fs.renameSync(tmp, CREDS_BACKUP_PATH);
+  } catch {}
+}
+
+function sanitizeCorruptAuthDir() {
+  if (!fs.existsSync(AUTH_DIR)) return;
+  if (isValidJsonFile(CREDS_PATH)) {
+    return;
+  }
+  // If creds.json is missing or corrupted, restore from backup without wiping session keys
+  if (isValidJsonFile(CREDS_BACKUP_PATH)) {
     try {
-      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+      const bak = fs.readFileSync(CREDS_BACKUP_PATH, "utf8").trim();
+      fs.writeFileSync(CREDS_PATH, bak, "utf8");
+      console.warn("[WA-Bridge] Restored creds.json from creds.backup.json");
+      return;
+    } catch {}
+  }
+  // Remove only corrupt creds.json if no valid backup exists (do NOT wipe pre-keys/sessions blindly)
+  if (fs.existsSync(CREDS_PATH)) {
+    try {
+      fs.unlinkSync(CREDS_PATH);
     } catch {}
   }
 }
 
 async function startSocket() {
-  if (isStarting) return;
+  if (isStarting || shuttingDown) return;
   isStarting = true;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
@@ -473,6 +514,7 @@ async function startSocket() {
   try {
     sanitizeCorruptAuthDir();
     fs.mkdirSync(AUTH_DIR, { recursive: true });
+    const hadExistingCreds = hasSavedCreds();
     const { state, saveCreds } = await useMultiFileAuthState(AUTH_DIR);
     const version = await resolveLatestWaVersion();
 
@@ -484,11 +526,18 @@ async function startSocket() {
       browser: Browsers.ubuntu("Chrome"),
       connectTimeoutMs: 25000,
       defaultQueryTimeoutMs: 25000,
-      syncFullHistory: true,
+      keepAliveIntervalMs: 25000,
+      retryRequestDelayMs: 2000,
+      syncFullHistory: !hadExistingCreds,
       markOnlineOnConnect: false,
     });
 
-    sock.ev.on("creds.update", saveCreds);
+    sock.ev.on("creds.update", async () => {
+      try {
+        await saveCreds();
+      } catch {}
+      backupCreds();
+    });
 
     sock.ev.on("connection.update", async (update) => {
       const { connection, lastDisconnect, qr } = update;
@@ -505,10 +554,13 @@ async function startSocket() {
       }
       if (connection === "open") {
         consecutiveFailures = 0;
+        consecutive401 = 0;
+        manualLogout = false;
         sessionResetRetried = false;
         connectionState = "connected";
         currentQrDataUrl = null;
         lastError = null;
+        backupCreds();
         const user = sock.user || {};
         meInfo = {
           id: user.id || "",
@@ -522,44 +574,57 @@ async function startSocket() {
         setTimeout(() => { harvestGroupLids(); }, 3000);
       }
       if (connection === "close") {
-        const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const isBadOrLoggedOut =
-          statusCode === DisconnectReason.loggedOut ||
-          statusCode === DisconnectReason.badSession ||
-          statusCode === 401;
         connectionState = "disconnected";
         currentQrDataUrl = null;
         meInfo = null;
-        if (isBadOrLoggedOut) {
-          try {
-            fs.rmSync(AUTH_DIR, { recursive: true, force: true });
-          } catch {}
-          if (!sessionResetRetried) {
-            sessionResetRetried = true;
-            lastError = "Session expirée — génération d'un nouveau QR Code…";
+        if (shuttingDown || manualLogout) {
+          return;
+        }
+        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const isLoggedOut =
+          statusCode === DisconnectReason.loggedOut ||
+          statusCode === 401;
+        const isReplaced =
+          statusCode === DisconnectReason.connectionReplaced ||
+          statusCode === 440;
+
+        if (isLoggedOut) {
+          consecutive401 += 1;
+          if (hadExistingCreds && consecutive401 === 1) {
+            lastError = "Vérification de la session WhatsApp… reconnexion dans 6s.";
             reconnectTimer = setTimeout(() => {
               startSocket();
-            }, 1500);
+            }, 6000);
           } else {
-            lastError = "Session déconnectée depuis le téléphone. Cliquez sur Connecter pour générer un nouveau QR.";
-          }
-        } else {
-          consecutiveFailures += 1;
-          if (statusCode === 405 && consecutiveFailures === 2 && !sessionResetRetried) {
-            sessionResetRetried = true;
+            consecutive401 = 0;
             try {
               fs.rmSync(AUTH_DIR, { recursive: true, force: true });
             } catch {}
+            if (!sessionResetRetried) {
+              sessionResetRetried = true;
+              lastError = "Session déconnectée depuis votre téléphone. Génération d'un nouveau QR Code…";
+              reconnectTimer = setTimeout(() => {
+                startSocket();
+              }, 1500);
+            } else {
+              lastError = "Session déconnectée depuis votre téléphone. Cliquez sur Connecter pour générer un nouveau QR.";
+            }
           }
-          if (consecutiveFailures <= 3) {
-            const codeHint = statusCode ? ` (code ${statusCode})` : "";
-            lastError = `Connexion interrompue${codeHint}, nouvelle tentative…`;
-            reconnectTimer = setTimeout(() => {
-              startSocket();
-            }, 3000);
-          } else {
-            lastError = `Échec de connexion WhatsApp (code ${statusCode || "?"}). Cliquez sur Connecter pour réessayer.`;
-          }
+        } else if (isReplaced) {
+          consecutiveFailures += 1;
+          const delayMs = Math.min(60000, Math.round(10000 * Math.pow(1.4, Math.min(consecutiveFailures - 1, 5))));
+          lastError = `Reprise de session en cours (redéploiement)… reconnexion dans ${Math.round(delayMs / 1000)}s`;
+          reconnectTimer = setTimeout(() => {
+            startSocket();
+          }, delayMs);
+        } else {
+          consecutiveFailures += 1;
+          const delayMs = Math.min(60000, Math.round(3000 * Math.pow(1.6, Math.min(consecutiveFailures - 1, 7))));
+          const codeHint = statusCode ? ` (code ${statusCode})` : "";
+          lastError = `Connexion interrompue${codeHint}, reconnexion automatique dans ${Math.round(delayMs / 1000)}s…`;
+          reconnectTimer = setTimeout(() => {
+            startSocket();
+          }, delayMs);
         }
       }
     });
@@ -647,6 +712,8 @@ app.get("/status", (req, res) => {
     state: connectionState,
     qr: currentQrDataUrl,
     me: meInfo,
+    hasSavedSession: hasSavedCreds(),
+    manualLogout,
     counts: {
       contacts: contactsMap.size,
       chats: messagesMap.size,
@@ -662,6 +729,9 @@ app.get("/status", (req, res) => {
 });
 
 app.post("/connect", async (req, res) => {
+  manualLogout = false;
+  consecutiveFailures = 0;
+  consecutive401 = 0;
   if (req.body?.reset === true) {
     if (reconnectTimer) {
       clearTimeout(reconnectTimer);
@@ -701,6 +771,7 @@ app.post("/connect", async (req, res) => {
 });
 
 app.post("/logout", async (req, res) => {
+  manualLogout = true;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -893,11 +964,39 @@ app.post("/sync", async (req, res) => {
   });
 });
 
-app.listen(PORT, "127.0.0.1", () => {
+httpServer = app.listen(PORT, "127.0.0.1", () => {
   loadLidMap();
   console.log(`ContactsHub WA Bridge listening on http://127.0.0.1:${PORT}`);
   // Auto-reconnect if session credentials already exist
-  if (fs.existsSync(path.join(AUTH_DIR, "creds.json"))) {
+  if (hasSavedCreds()) {
     startSocket();
   }
+  // Permanent session watchdog: recover from any unexpected disconnected state
+  setInterval(() => {
+    if (!shuttingDown && !manualLogout && !isStarting && !reconnectTimer && connectionState === "disconnected" && hasSavedCreds()) {
+      startSocket();
+    }
+  }, 45000);
 });
+
+function gracefulShutdown(sig) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[WA-Bridge] Received ${sig}, saving session cleanly...`);
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+  backupCreds();
+  try {
+    // Close WebSocket WITHOUT calling sock.logout() so WhatsApp session remains paired
+    sock?.ws?.close?.();
+  } catch {}
+  try {
+    httpServer?.close?.();
+  } catch {}
+  setTimeout(() => process.exit(0), 300);
+}
+
+process.on("SIGTERM", () => gracefulShutdown("SIGTERM"));
+process.on("SIGINT", () => gracefulShutdown("SIGINT"));

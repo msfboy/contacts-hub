@@ -1,7 +1,9 @@
+import atexit
 import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from datetime import datetime
 from typing import Any, Dict, List, Optional
@@ -14,6 +16,77 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BRIDGE_DIR = os.path.join(BASE_DIR, "wa-bridge")
 BRIDGE_URL = os.environ.get("WA_BRIDGE_URL", "http://127.0.0.1:5055")
 _bridge_proc = None
+_watchdog_started = False
+
+
+def _auth_dir() -> str:
+    env_dir = (os.environ.get("WA_BRIDGE_AUTH_DIR") or "").strip()
+    if env_dir:
+        return env_dir
+    if os.environ.get("CONTACTSHUB_DATA_DIR"):
+        return os.path.join(db.DATA_DIR, "wa_auth_info")
+    return os.path.join(BRIDGE_DIR, "auth_info")
+
+
+def has_saved_session() -> bool:
+    """Return True if valid WhatsApp credentials exist on disk."""
+    ad = _auth_dir()
+    for fname in ("creds.json", "creds.backup.json"):
+        fp = os.path.join(ad, fname)
+        try:
+            if os.path.isfile(fp) and os.path.getsize(fp) > 10:
+                return True
+        except OSError:
+            pass
+    return False
+
+
+def stop_bridge_gracefully() -> None:
+    """Terminate wa-bridge cleanly so creds are preserved without logging out."""
+    global _bridge_proc
+    proc = _bridge_proc
+    if proc is None:
+        return
+    try:
+        if proc.poll() is None:
+            proc.terminate()
+            proc.wait(timeout=4.0)
+    except Exception:
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+atexit.register(stop_bridge_gracefully)
+
+
+def start_bridge_watchdog() -> None:
+    """Auto-boot wa-bridge on server startup if a WhatsApp session was previously paired, and keep it alive."""
+    global _watchdog_started
+    if _watchdog_started:
+        return
+    _watchdog_started = True
+
+    def _loop():
+        time.sleep(2.0)
+        while True:
+            try:
+                if has_saved_session():
+                    ensure = ensure_bridge_running()
+                    if ensure.get("ok"):
+                        st = bridge_get("/status", timeout=3.0)
+                        if (
+                            st.get("state") == "disconnected"
+                            and st.get("hasSavedSession")
+                            and not st.get("manualLogout")
+                        ):
+                            bridge_post("/connect", {}, timeout=5.0)
+            except Exception:
+                pass
+            time.sleep(45.0)
+
+    threading.Thread(target=_loop, daemon=True).start()
 
 
 def normalize_digits(phone: str) -> str:

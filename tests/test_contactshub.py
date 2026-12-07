@@ -2243,6 +2243,59 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("pCommPreview", prosp_html)
         self.assertIn("Programme Anglais Intensif Test Comm", prosp_html)
 
+    def test_33_whatsapp_permanent_session_and_admin_guard(self):
+        import tempfile
+        from unittest.mock import patch
+        import wa_client
+
+        # 1. has_saved_session checks creds.json and creds.backup.json
+        with tempfile.TemporaryDirectory() as td:
+            with patch.dict(os.environ, {"WA_BRIDGE_AUTH_DIR": td}):
+                self.assertFalse(wa_client.has_saved_session())
+                bak = os.path.join(td, "creds.backup.json")
+                with open(bak, "w", encoding="utf-8") as f:
+                    f.write('{"noiseKey":"ok_session_data"}')
+                self.assertTrue(wa_client.has_saved_session())
+                os.remove(bak)
+                creds = os.path.join(td, "creds.json")
+                with open(creds, "w", encoding="utf-8") as f:
+                    f.write('{"noiseKey":"ok_session_data"}')
+                self.assertTrue(wa_client.has_saved_session())
+
+        # 2. Verify permanent-session hardening in wa-bridge/server.js
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        srv_js = open(os.path.join(root_dir, "wa-bridge", "server.js"), encoding="utf-8").read()
+        for tok in ("keepAliveIntervalMs", "creds.backup.json", "SIGTERM", "connectionReplaced", "manualLogout"):
+            self.assertIn(tok, srv_js)
+        self.assertNotIn("consecutiveFailures <= 3", srv_js)
+
+        # 3. Verify non-admin cannot reset or logout WhatsApp when auth is enabled
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = 999
+                sess["username"] = "rep_comm"
+                sess["role"] = "commercial"
+
+            r_out = self.client.post("/api/wa/logout", headers=hdrs)
+            self.assertEqual(r_out.status_code, 403)
+            r_rst = self.client.post("/api/wa/connect", headers=hdrs, json={"reset": True})
+            self.assertEqual(r_rst.status_code, 403)
+
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = 1
+                sess["username"] = "admin"
+                sess["role"] = "admin"
+            with patch("wa_client.bridge_post", return_value={"ok": True}):
+                r_adm = self.client.post("/api/wa/logout", headers=hdrs)
+                self.assertEqual(r_adm.status_code, 200)
+                self.assertTrue(r_adm.get_json()["ok"])
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
 
 if __name__ == "__main__":
     unittest.main()
