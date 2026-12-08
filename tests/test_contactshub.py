@@ -2813,6 +2813,47 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIsNotNone(em_t)
         self.assertIn("15 000 FCFA", em_t["body"])
 
+    def test_38_whatsapp_send_bad_request_guards(self):
+        from unittest.mock import patch
+        import wa_client
+
+        # Multi-phone fields should resolve strictly to the first valid number
+        self.assertEqual(wa_client.normalize_digits("+228 90 11 22 33 / +228 91 22 33 44"), "22890112233")
+        self.assertEqual(wa_client.normalize_digits("90 12 34 56 / 91 22 33 44"), "22890123456")
+        self.assertEqual(wa_client.format_plus_phone("78 26 10 96"), "+22878261096")
+        self.assertEqual(wa_client.normalize_digits("+33 6 12 34 56 78"), "33612345678")
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # Broken legacy JID or local 8-digit phone must be canonicalized before hitting wa-bridge
+        with patch("wa_client.bridge_post", return_value={"ok": True, "message": {"id": "m1"}}) as mock_post:
+            r1 = self.client.post(
+                "/api/wa/send",
+                headers=hdrs,
+                json={"phone": "90 12 34 56 / 91 00 00 00", "jid": "90123456@s.whatsapp.net", "text": "Bonjour Test"},
+            )
+            self.assertEqual(r1.status_code, 200)
+            payload1 = mock_post.call_args[0][1]
+            self.assertEqual(payload1["phone"], "+22890123456")
+            self.assertEqual(payload1["jid"], "22890123456@s.whatsapp.net")
+
+        # Valid @g.us or @lid JIDs without phone remain intact
+        with patch("wa_client.bridge_post", return_value={"ok": True, "message": {"id": "m2"}}) as mock_post2:
+            r2 = self.client.post(
+                "/api/wa/send",
+                headers=hdrs,
+                json={"phone": "", "jid": "123456789@lid", "text": "Ping LID"},
+            )
+            self.assertEqual(r2.status_code, 200)
+            payload2 = mock_post2.call_args[0][1]
+            self.assertEqual(payload2["jid"], "123456789@lid")
+
+        # Verify wa-bridge/server.js recovery & verification guards exist
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        srv_js = open(os.path.join(root_dir, "wa-bridge", "server.js"), encoding="utf-8").read()
+        for tok in ("resolveVerifiedTarget", "sendWithRecovery", "clearRecipientSessions", "pnToLidMap", "extractPrimaryDigits"):
+            self.assertIn(tok, srv_js)
+
 
 if __name__ == "__main__":
     unittest.main()

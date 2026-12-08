@@ -2722,6 +2722,12 @@ def api_wa_send_media():
     caption = (request.form.get("caption") or "").strip()
     if not f or not (phone or jid):
         return jsonify({"error": "Fichier et destinataire WhatsApp requis."}), 400
+    norm_phone = wa_client.format_plus_phone(phone) if phone else ""
+    if norm_phone and jid and not jid.endswith(("@g.us", "@lid")):
+        jid = wa_client.phone_to_jid(norm_phone)
+    elif jid and not jid.endswith(("@g.us", "@lid")):
+        jid = wa_client.phone_to_jid(jid.split("@")[0])
+    phone = norm_phone or phone
     fname = os.path.basename(f.filename or "fichier")
     ext = os.path.splitext(fname)[1].lower()
     if ext not in (".jpg", ".jpeg", ".png", ".webp", ".pdf", ".docx", ".xlsx", ".csv", ".txt"):
@@ -2820,6 +2826,15 @@ def api_wa_send():
                 phone = row["phone"]
     if not text or (not phone and not jid):
         return jsonify({"error": "Numéro de téléphone et message requis."}), 400
+
+    norm_phone = wa_client.format_plus_phone(phone) if phone else ""
+    if norm_phone and jid and not jid.endswith(("@g.us", "@lid")):
+        jid = wa_client.phone_to_jid(norm_phone)
+    elif jid and not jid.endswith(("@g.us", "@lid")):
+        jid = wa_client.phone_to_jid(jid.split("@")[0])
+    elif norm_phone and not jid:
+        jid = wa_client.phone_to_jid(norm_phone)
+    phone = norm_phone or phone
 
     res = wa_client.bridge_post("/send", {"phone": phone, "jid": jid, "text": text})
     if not res.get("ok"):

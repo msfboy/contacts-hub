@@ -92,7 +92,17 @@ def start_bridge_watchdog() -> None:
 
 
 def normalize_digits(phone: str) -> str:
-    d = re.sub(r"\D+", "", str(phone or ""))
+    raw = str(phone or "").strip()
+    if not raw:
+        return ""
+    parts = [p.strip() for p in re.split(r"[/,;|\\\r\n]+", raw) if p.strip()]
+    chosen = parts[0] if parts else raw
+    if len(parts) > 1:
+        for p in parts:
+            if len(re.sub(r"\D+", "", p)) >= 7:
+                chosen = p
+                break
+    d = re.sub(r"\D+", "", chosen)
     if d.startswith("00"):
         d = d[2:]
     if len(d) == 8 and d[0] in ("2", "7", "9"):

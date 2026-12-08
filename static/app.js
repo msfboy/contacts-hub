@@ -3123,8 +3123,19 @@ function renderWaMessage(tpl, contact) {
 }
 
 function cleanWaPhone(phone) {
-  let d = String(phone || "").replace(/\D+/g, "");
+  const raw = String(phone || "").trim();
+  if (!raw) return "";
+  const parts = raw.split(/[\/,;|\\\r\n]+/).map((s) => s.trim()).filter(Boolean);
+  let chosen = parts[0] || raw;
+  if (parts.length > 1) {
+    const valid = parts.find((p) => p.replace(/\D+/g, "").length >= 7);
+    if (valid) chosen = valid;
+  }
+  let d = chosen.replace(/\D+/g, "");
   if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 8 && ["2", "7", "9"].includes(d[0])) {
+    d = `228${d}`;
+  }
   return d;
 }
 

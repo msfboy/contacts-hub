@@ -68,6 +68,8 @@ const CREDS_BACKUP_PATH = path.join(AUTH_DIR, "creds.backup.json");
 const contactsMap = new Map(); // jid -> { jid, phone, name, notify }
 const messagesMap = new Map(); // jid -> Array<{ id, jid, phone, fromMe, body, timestamp, pushName, type }>
 const lidToPnMap = new Map();  // lidJid (@lid) -> phoneJid (@s.whatsapp.net)
+const pnToLidMap = new Map();  // phoneJid (@s.whatsapp.net) -> lidJid (@lid)
+const verifiedJidCache = new Map(); // phoneDigits -> { jid, lid, exists, ts }
 const pendingLidMessages = new Map(); // lidJid (@lid) -> Array<{ id, lidJid, fromMe, body, timestamp, pushName }>
 const LID_MAP_FILE = path.join(AUTH_DIR, "lid_map.json");
 const syncStats = {
@@ -78,6 +80,7 @@ const syncStats = {
   webhookOkCount: 0,
   webhookFailCount: 0,
   lastWebhookError: null,
+  lastSendError: null,
 };
 
 function loadLidMap() {
@@ -85,7 +88,10 @@ function loadLidMap() {
     if (fs.existsSync(LID_MAP_FILE)) {
       const obj = JSON.parse(fs.readFileSync(LID_MAP_FILE, "utf8"));
       for (const [k, v] of Object.entries(obj || {})) {
-        if (k && v) lidToPnMap.set(k, v);
+        if (k && v) {
+          lidToPnMap.set(k, v);
+          pnToLidMap.set(v, k);
+        }
       }
     }
   } catch {}
@@ -122,6 +128,7 @@ function registerLidMapping(lidRaw, pnRaw) {
   const lid = jidNormalizedUser(String(lidRaw));
   const pn = String(pnRaw).includes("@") ? jidNormalizedUser(String(pnRaw)) : phoneToJid(pnRaw);
   if (lid.endsWith("@lid") && pn.endsWith("@s.whatsapp.net")) {
+    pnToLidMap.set(pn, lid);
     const changed = lidToPnMap.get(lid) !== pn;
     if (changed) {
       lidToPnMap.set(lid, pn);
@@ -220,23 +227,196 @@ function jidToPhone(jid) {
   return digits.length >= 6 && digits.length <= 15 ? `+${digits}` : "";
 }
 
-function phoneToJid(phone) {
-  let digits = String(phone || "").replace(/\D+/g, "");
+function extractPrimaryDigits(phone) {
+  const raw = String(phone || "").trim();
+  if (!raw) return "";
+  const parts = raw.split(/[\/,;|\\\r\n]+/).map((s) => s.trim()).filter(Boolean);
+  let chosen = parts[0] || raw;
+  if (parts.length > 1) {
+    const validPart = parts.find((p) => p.replace(/\D+/g, "").length >= 7);
+    if (validPart) chosen = validPart;
+  }
+  let digits = chosen.replace(/\D+/g, "");
   if (digits.startsWith("00")) digits = digits.slice(2);
   if (digits.length === 8 && ["2", "7", "9"].includes(digits[0])) {
     digits = `${DEFAULT_COUNTRY_CODE}${digits}`;
   }
+  if (digits.length < 7 || digits.length > 15) return "";
+  return digits;
+}
+
+function phoneToJid(phone) {
+  const digits = extractPrimaryDigits(phone);
   if (!digits) return "";
   return `${digits}@s.whatsapp.net`;
 }
 
 function resolveTargetJid(rawJid, rawPhone) {
   const pnJid = phoneToJid(rawPhone);
-  if (rawJid) {
-    const r = resolveJid(String(rawJid), pnJid);
-    if (r && !r.endsWith("@lid")) return r;
+  const cleanedRaw = String(rawJid || "").trim();
+  if (cleanedRaw.endsWith("@g.us")) {
+    return jidNormalizedUser(cleanedRaw);
   }
-  return pnJid;
+  if (pnJid) {
+    // Still register any accompanying @lid <-> pn mapping for future sends
+    if (cleanedRaw.endsWith("@lid")) {
+      registerLidMapping(cleanedRaw, pnJid);
+    }
+    return pnJid;
+  }
+  if (cleanedRaw) {
+    if (cleanedRaw.endsWith("@lid")) {
+      const mapped = lidToPnMap.get(jidNormalizedUser(cleanedRaw));
+      return mapped || jidNormalizedUser(cleanedRaw);
+    }
+    const userPart = cleanedRaw.split("@")[0].split(":")[0];
+    const reNorm = phoneToJid(userPart);
+    if (reNorm) return reNorm;
+  }
+  return "";
+}
+
+async function resolveVerifiedTarget(rawJid, rawPhone) {
+  const targetJid = resolveTargetJid(rawJid, rawPhone);
+  if (!targetJid) {
+    return { ok: false, error: "Numéro de téléphone invalide pour WhatsApp (vérifiez l'indicatif pays, ex: +228...)." };
+  }
+  if (targetJid.endsWith("@g.us")) {
+    return { ok: true, jid: targetJid, lid: "" };
+  }
+  if (targetJid.endsWith("@lid")) {
+    return { ok: true, jid: lidToPnMap.get(targetJid) || targetJid, lid: targetJid };
+  }
+  const digits = targetJid.split("@")[0].split(":")[0];
+  let cached = verifiedJidCache.get(digits);
+  const now = Date.now();
+  if (cached && now - cached.ts < 10 * 60 * 1000) {
+    if (!cached.exists) {
+      return { ok: false, error: `Le numéro +${digits} n'est pas enregistré sur WhatsApp. Vérifiez le numéro ou son indicatif pays.` };
+    }
+    return { ok: true, jid: cached.jid || targetJid, lid: cached.lid || pnToLidMap.get(targetJid) || "" };
+  }
+  let fallbackLid = pnToLidMap.get(targetJid) || (String(rawJid || "").endsWith("@lid") ? jidNormalizedUser(String(rawJid)) : "");
+  let resolvedJid = targetJid;
+  if (sock && typeof sock.onWhatsApp === "function") {
+    try {
+      const res = await Promise.race([
+        sock.onWhatsApp(digits),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("onWhatsApp_timeout")), 6000)),
+      ]);
+      if (Array.isArray(res)) {
+        const hit = res.find((r) => r && r.exists);
+        if (!hit) {
+          if (verifiedJidCache.size >= 500) verifiedJidCache.delete(verifiedJidCache.keys().next().value);
+          verifiedJidCache.set(digits, { exists: false, jid: targetJid, lid: "", ts: now });
+          return { ok: false, error: `Le numéro +${digits} n'est pas enregistré sur WhatsApp. Vérifiez le numéro ou son indicatif pays.` };
+        }
+        if (hit.jid) resolvedJid = jidNormalizedUser(hit.jid);
+        if (hit.lid) {
+          fallbackLid = jidNormalizedUser(hit.lid);
+          registerLidMapping(fallbackLid, resolvedJid);
+        }
+        if (verifiedJidCache.size >= 500) verifiedJidCache.delete(verifiedJidCache.keys().next().value);
+        verifiedJidCache.set(digits, { exists: true, jid: resolvedJid, lid: fallbackLid, ts: now });
+      }
+    } catch {}
+  }
+  return { ok: true, jid: resolvedJid, lid: fallbackLid };
+}
+
+function clearRecipientSessions(jids) {
+  try {
+    if (!fs.existsSync(AUTH_DIR)) return 0;
+    const users = new Set();
+    for (const j of jids || []) {
+      const u = String(j || "").split("@")[0].split(":")[0].replace(/\D+/g, "");
+      if (u) users.add(u);
+    }
+    if (!users.size) return 0;
+    let removed = 0;
+    for (const f of fs.readdirSync(AUTH_DIR)) {
+      if (!f.startsWith("session-")) continue;
+      for (const u of users) {
+        if (f.includes(`-${u}.`) || f.includes(`-${u}_`) || f.startsWith(`session-${u}`)) {
+          try {
+            fs.unlinkSync(path.join(AUTH_DIR, f));
+            removed += 1;
+          } catch {}
+          break;
+        }
+      }
+    }
+    return removed;
+  } catch {
+    return 0;
+  }
+}
+
+function isBadRequestError(err) {
+  const msg = String(err?.message || err || "").toLowerCase();
+  const code = Number(err?.output?.statusCode ?? err?.data ?? 0);
+  return msg.includes("bad-request") || msg.includes("bad request") || code === 400;
+}
+
+async function sendWithRecovery(targetInfo, msgPayload, rawContext = {}) {
+  const primaryJid = targetInfo.jid;
+  const fallbackLid = targetInfo.lid || pnToLidMap.get(primaryJid) || "";
+  try {
+    const sent = await sock.sendMessage(primaryJid, msgPayload);
+    return { sent, usedJid: primaryJid };
+  } catch (err1) {
+    const detail1 = {
+      primaryJid,
+      fallbackLid,
+      rawJid: rawContext.rawJid || "",
+      rawPhone: rawContext.rawPhone || "",
+      err: String(err1?.message || err1),
+      statusCode: err1?.output?.statusCode ?? err1?.data ?? null,
+    };
+    syncStats.lastSendError = `${detail1.err} (jid=${primaryJid})`;
+    console.error("[WA-Bridge] sendMessage error:", JSON.stringify(detail1));
+    if (!isBadRequestError(err1)) {
+      throw err1;
+    }
+
+    // Retry 1: try mapped @lid JID if WhatsApp requires LID routing for this contact
+    let lidToTry = fallbackLid;
+    if (!lidToTry && primaryJid.endsWith("@s.whatsapp.net") && typeof sock.onWhatsApp === "function") {
+      try {
+        const res = await sock.onWhatsApp(primaryJid.split("@")[0]);
+        const hit = Array.isArray(res) ? res.find((r) => r && r.exists && r.lid) : null;
+        if (hit?.lid) {
+          lidToTry = jidNormalizedUser(hit.lid);
+          registerLidMapping(lidToTry, primaryJid);
+        }
+      } catch {}
+    }
+    if (lidToTry && lidToTry !== primaryJid) {
+      try {
+        const sent = await sock.sendMessage(lidToTry, msgPayload);
+        return { sent, usedJid: lidToTry };
+      } catch (errLid) {
+        console.error("[WA-Bridge] sendMessage LID retry error:", String(errLid?.message || errLid));
+      }
+    }
+
+    // Retry 2: clear corrupted Signal session files for this recipient only (never creds.json) and retry
+    const cleared = clearRecipientSessions([primaryJid, lidToTry]);
+    if (cleared > 0) {
+      try {
+        const sent = await sock.sendMessage(primaryJid, msgPayload);
+        return { sent, usedJid: primaryJid };
+      } catch (err2) {
+        console.error("[WA-Bridge] sendMessage post-session-clear error:", String(err2?.message || err2));
+        if (lidToTry && lidToTry !== primaryJid) {
+          const sent = await sock.sendMessage(lidToTry, msgPayload);
+          return { sent, usedJid: lidToTry };
+        }
+        throw err2;
+      }
+    }
+    throw err1;
+  }
 }
 
 function saveMediaBuffer(buf, mimetype, prefix = "wa_in") {
@@ -591,7 +771,7 @@ async function startSocket() {
       printQRInTerminal: false,
       browser: Browsers.ubuntu("Chrome"),
       connectTimeoutMs: 25000,
-      defaultQueryTimeoutMs: 25000,
+      defaultQueryTimeoutMs: 60000,
       keepAliveIntervalMs: 25000,
       retryRequestDelayMs: 2000,
       syncFullHistory: !hadExistingCreds,
@@ -901,17 +1081,22 @@ app.post("/send", async (req, res) => {
   }
   const text = String(req.body?.text || "").trim();
   const rawPhone = req.body?.phone || "";
-  const jid = resolveTargetJid(req.body?.jid, rawPhone);
-  if (!jid || !text) {
+  const rawJid = req.body?.jid || "";
+  if (!text || (!rawPhone && !rawJid)) {
     return res.status(400).json({ error: "Numéro de téléphone et message requis." });
   }
+  const target = await resolveVerifiedTarget(rawJid, rawPhone);
+  if (!target.ok) {
+    return res.status(400).json({ error: target.error });
+  }
+  const canonicalJid = target.jid.endsWith("@lid") ? (lidToPnMap.get(target.jid) || target.jid) : target.jid;
   try {
-    const sent = await sock.sendMessage(jid, { text });
+    const { sent } = await sendWithRecovery(target, { text }, { rawJid, rawPhone });
     const ts = Math.floor(Date.now() / 1000);
     const norm = {
       id: sent?.key?.id || `out_${ts}_${Math.random().toString(36).slice(2, 7)}`,
-      jid,
-      phone: jidToPhone(jid),
+      jid: canonicalJid,
+      phone: jidToPhone(canonicalJid) || (extractPrimaryDigits(rawPhone) ? `+${extractPrimaryDigits(rawPhone)}` : ""),
       fromMe: true,
       body: text,
       timestamp: ts,
@@ -921,6 +1106,12 @@ app.post("/send", async (req, res) => {
     await notifyFlask({ event: "messages", messages: [norm] });
     res.json({ ok: true, message: norm });
   } catch (err) {
+    if (isBadRequestError(err)) {
+      const disp = jidToPhone(canonicalJid) || rawPhone || canonicalJid;
+      return res.status(400).json({
+        error: `WhatsApp a refusé l'envoi vers ${disp} (bad-request). Vérifiez le numéro avec indicatif (ex: +228...) ou reconnectez la session si le problème persiste.`,
+      });
+    }
     res.status(500).json({ error: String(err?.message || err) });
   }
 });
@@ -930,27 +1121,32 @@ app.post("/send-media", async (req, res) => {
     return res.status(400).json({ error: "WhatsApp n'est pas connecté. Scannez d'abord le QR Code." });
   }
   const rawPhone = req.body?.phone || "";
-  const jid = resolveTargetJid(req.body?.jid, rawPhone);
+  const rawJid = req.body?.jid || "";
   const b64 = String(req.body?.base64 || "").trim();
   const mimetype = String(req.body?.mimetype || "application/octet-stream").trim();
   const filename = String(req.body?.filename || "fichier").trim();
   const caption = String(req.body?.caption || "").trim();
-  if (!jid || !b64) {
+  if (!b64 || (!rawPhone && !rawJid)) {
     return res.status(400).json({ error: "Destinataire et fichier requis." });
   }
+  const target = await resolveVerifiedTarget(rawJid, rawPhone);
+  if (!target.ok) {
+    return res.status(400).json({ error: target.error });
+  }
+  const canonicalJid = target.jid.endsWith("@lid") ? (lidToPnMap.get(target.jid) || target.jid) : target.jid;
   try {
     const buf = Buffer.from(b64, "base64");
     const msgPayload = mimetype.startsWith("image/")
       ? { image: buf, caption }
       : { document: buf, mimetype, fileName: filename, caption };
-    const sent = await sock.sendMessage(jid, msgPayload);
+    const { sent } = await sendWithRecovery(target, msgPayload, { rawJid, rawPhone });
     const ts = Math.floor(Date.now() / 1000);
     const label = mimetype.startsWith("image/") ? `📷 ${caption || filename}` : `📄 ${filename}${caption ? " — " + caption : ""}`;
     const mediaSaved = saveMediaBuffer(buf, mimetype, "wa_out");
     const norm = {
       id: sent?.key?.id || `outm_${ts}_${Math.random().toString(36).slice(2, 7)}`,
-      jid,
-      phone: jidToPhone(jid),
+      jid: canonicalJid,
+      phone: jidToPhone(canonicalJid) || (extractPrimaryDigits(rawPhone) ? `+${extractPrimaryDigits(rawPhone)}` : ""),
       fromMe: true,
       body: label,
       timestamp: ts,
@@ -961,6 +1157,12 @@ app.post("/send-media", async (req, res) => {
     await notifyFlask({ event: "messages", messages: [norm] });
     res.json({ ok: true, message: norm });
   } catch (err) {
+    if (isBadRequestError(err)) {
+      const disp = jidToPhone(canonicalJid) || rawPhone || canonicalJid;
+      return res.status(400).json({
+        error: `WhatsApp a refusé l'envoi du fichier vers ${disp} (bad-request). Vérifiez le numéro avec indicatif.`,
+      });
+    }
     res.status(500).json({ error: String(err?.message || err) });
   }
 });
