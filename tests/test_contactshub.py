@@ -2694,6 +2694,125 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertGreater(sp_total, 0)
         self.assertEqual(round(pnl_final["summary"]["total_revenue"], 0), round(sp_total, 0))
 
+    def test_37_bootcamp_express_2027_full_integration(self):
+        from unittest.mock import patch
+        import executive_brief
+        import growth_pack
+
+        csrf = self._get_csrf()
+        hdrs = {"X-CSRF-Token": csrf}
+
+        # Normalize rate to 10% for clear commission assertions
+        self.assertEqual(
+            self.client.post("/api/crm/leaderboard/commission", headers=hdrs, json={"commission_pct": 10}).status_code,
+            200,
+        )
+        self.client.post(
+            "/api/crm/team/quick-add",
+            headers=hdrs,
+            json={"username": "rep_bc27", "display_name": "Rep Bootcamp 2027", "role": "commercial"},
+        )
+
+        # 1. Flyer image exists & serves HTTP 200
+        r_flyer = self.client.get("/static/flyers/bootcamp-express-2027.jpg")
+        self.assertEqual(r_flyer.status_code, 200)
+        r_flyer.close()
+
+        # 2. Public Event page /event/bootcamp-express-2027 renders all 5 modules, 4 deliverables, 15 places & duo offer
+        r_evt = self.client.get("/event/bootcamp-express-2027?rep=rep_bc27")
+        self.assertEqual(r_evt.status_code, 200)
+        evt_html = r_evt.get_data(as_text=True)
+        for token in (
+            "Démarrer 2027 avec une Longueur d&#39;Avance",
+            "Module 1 : Bilan de l&#39;année 2026",
+            "Module 5 : Application MSF &amp; Clôture",
+            "Application Exclusive MSF Group",
+            "10 000 FCFA",
+            "15 000 FCFA",
+            "Offre Duo",
+            "15 places restantes",
+            "bootcamp-express-2027.jpg",
+        ):
+            self.assertIn(token, evt_html)
+
+        # 3. Register attendee with Offre Duo (15 000 F) via ?rep=rep_bc27 & confirm payment -> CA + 1 500 F commission!
+        with patch("wa_client.is_bridge_alive", return_value=False), \
+             patch("wa_client.bridge_post", return_value={"ok": False}):
+            r_reg = self.client.post(
+                "/api/events/bootcamp-express-2027/register",
+                json={
+                    "full_name": "Koffi Duo 2027",
+                    "phone": "+22896112233",
+                    "email": "koffi.duo2027@example.com",
+                    "company": "Freelance Remote",
+                    "ticket_tier": "duo",
+                    "payment_method": "TMoney",
+                    "rep": "rep_bc27",
+                },
+            )
+            self.assertEqual(r_reg.status_code, 201)
+            reg_data = r_reg.get_json()
+            self.assertEqual(float(reg_data["ticket_price"]), 15000.0)
+            tcode = reg_data["ticket_code"]
+            reg_id = reg_data["id"]
+
+            r_ticket = self.client.get(f"/event/ticket/{tcode}")
+            self.assertEqual(r_ticket.status_code, 200)
+            self.assertIn("Offre Duo", r_ticket.get_data(as_text=True))
+
+            r_pay = self.client.post(
+                f"/api/events/registrations/{reg_id}/confirm-payment",
+                headers=hdrs,
+                json={"payment_ref": f"TM-{tcode}"},
+            )
+            self.assertEqual(r_pay.status_code, 200)
+
+        lb = executive_brief.compute_sales_leaderboard(1)
+        rep_row = next(r for r in lb["leaderboard"] if r["username"] == "rep_bc27")
+        self.assertEqual(rep_row["vip_tickets_paid"], 1)
+        self.assertEqual(rep_row["revenue_collected"], 15000.0)
+        self.assertEqual(rep_row["commission_earned"], 1500.0)
+
+        # 4. Multi-event /api/events/current lists both bootcamps and allows selecting Bootcamp 2027
+        r_cur = self.client.get("/api/events/current?slug=bootcamp-express-2027")
+        self.assertEqual(r_cur.status_code, 200)
+        cur_data = r_cur.get_json()
+        self.assertEqual(cur_data["event"]["slug"], "bootcamp-express-2027")
+        self.assertEqual(cur_data["event"]["seats_left"], 14)
+        self.assertGreaterEqual(len(cur_data["events"]), 2)
+        self.assertTrue(any(e["slug"] == "bootcamp-express-2027" for e in cur_data["events"]))
+
+        # 5. Official A4 form /f/bootcamp-express-2027 works
+        r_form = self.client.get("/f/bootcamp-express-2027?rep=rep_bc27")
+        self.assertEqual(r_form.status_code, 200)
+        form_html = r_form.get_data(as_text=True)
+        self.assertIn("BC2027", form_html)
+        self.assertIn("19 &amp; Dim. 20 Déc. 2026", form_html)
+
+        # 6. Catalog items + Team Portal Commission table include both Bootcamp 2027 tiers
+        r_cat = self.client.get("/catalogue?rep=rep_bc27")
+        self.assertEqual(r_cat.status_code, 200)
+        cat_html = r_cat.get_data(as_text=True)
+        self.assertIn("Démarrer 2027 avec une Longueur", cat_html)
+        self.assertIn("Offre Duo Spéciale Fêtes", cat_html)
+
+        tok = growth_pack.make_rep_portal_token("rep_bc27", 1)
+        r_portal = self.client.get(f"/mon-equipe/{tok}")
+        self.assertEqual(r_portal.status_code, 200)
+        p_html = r_portal.get_data(as_text=True)
+        self.assertIn("Bootcamp Express", p_html)
+        self.assertIn("+1 000 FCFA", p_html)
+        self.assertIn("+1 500 FCFA", p_html)
+
+        # 7. WhatsApp & Email templates seeded
+        with db.get_conn() as conn:
+            wa_t = conn.execute("SELECT body FROM whatsapp_templates WHERE name LIKE '%Bootcamp Express 2027%'").fetchone()
+            em_t = conn.execute("SELECT subject, body FROM email_templates WHERE name LIKE '%Bootcamp Express 2027%'").fetchone()
+        self.assertIsNotNone(wa_t)
+        self.assertIn("OFFRE DUO SPÉCIALE FÊTES", wa_t["body"])
+        self.assertIsNotNone(em_t)
+        self.assertIn("15 000 FCFA", em_t["body"])
+
 
 if __name__ == "__main__":
     unittest.main()

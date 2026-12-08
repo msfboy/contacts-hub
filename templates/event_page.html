@@ -154,8 +154,8 @@
       <div class="meta-bar">
         <div class="meta-chip">📅 <strong>{{ event.event_time }}</strong></div>
         <div class="meta-chip">📍 <strong>{{ event.location }}</strong></div>
-        <div class="meta-chip">🎓 Étudiants : <strong>{{ "{:,.0f}".format(stu_price).replace(",", " ") }} {{ event.currency }}</strong></div>
-        <div class="meta-chip">💼 Pros : <strong>{{ "{:,.0f}".format(pro_price).replace(",", " ") }} {{ event.currency }}</strong></div>
+        <div class="meta-chip">{{ event.tier1_icon or '🎓' }} {{ event.tier1_short or 'Étudiants' }} : <strong>{{ "{:,.0f}".format(stu_price).replace(",", " ") }} {{ event.currency }}</strong></div>
+        <div class="meta-chip">{{ event.tier2_icon or '💼' }} {{ event.tier2_short or 'Pros' }} : <strong>{{ "{:,.0f}".format(pro_price).replace(",", " ") }} {{ event.currency }}</strong></div>
       </div>
     </header>
 
@@ -176,7 +176,7 @@
         {% endif %}
 
         <div class="card">
-          <h2>📋 Programme (2 Samedis • 6h Pratiques)</h2>
+          <h2>{{ event.program_heading or '📋 Programme (2 Samedis • 6h Pratiques)' }}</h2>
           {% for sp in event.speakers %}
             <div class="speaker">
               <strong>{{ sp.name }}</strong>
@@ -197,12 +197,12 @@
       <div class="card">
         <div class="price-box">
           <div>
-            <div style="font-size:11.5px;text-transform:uppercase;color:#bae6fd;font-weight:700;">Tarif Lancement (<span id="tierLblDisplay">Étudiant</span>)</div>
+            <div style="font-size:11.5px;text-transform:uppercase;color:#bae6fd;font-weight:700;">Tarif Lancement (<span id="tierLblDisplay">{{ event.tier1_short or 'Étudiant' }}</span>)</div>
             <div class="price-big" id="tierPriceDisplay">{{ "{:,.0f}".format(stu_price).replace(",", " ") }} {{ event.currency }}</div>
           </div>
           <div style="text-align:right;font-size:12px;color:#e0f4fc;font-weight:700;line-height:1.6;">
-            🎓 Étudiants : {{ "{:,.0f}".format(stu_price).replace(",", " ") }} F<br/>
-            💼 Pros : <span style="color:#facc15;">{{ "{:,.0f}".format(pro_price).replace(",", " ") }} F</span><br/>
+            {{ event.tier1_icon or '🎓' }} {{ event.tier1_short or 'Étudiants' }} : {{ "{:,.0f}".format(stu_price).replace(",", " ") }} F<br/>
+            {{ event.tier2_icon or '💼' }} {{ event.tier2_short or 'Pros' }} : <span style="color:#facc15;">{{ "{:,.0f}".format(pro_price).replace(",", " ") }} F</span><br/>
             ✅ Pass QR Code immédiat
           </div>
         </div>
@@ -230,10 +230,10 @@
               <input class="input" id="fCompany" placeholder="Ex: Étudiant UL, PME, Cadre…" />
             </div>
             <div class="field">
-              <label>Votre Tarif Lancement *</label>
+              <label>Votre Formule / Tarif *</label>
               <select class="select" id="fTier">
-                <option value="etudiant" selected>🎓 Étudiant — {{ "{:,.0f}".format(stu_price).replace(",", " ") }} {{ event.currency }}</option>
-                <option value="pro">💼 Professionnel / Pro — {{ "{:,.0f}".format(pro_price).replace(",", " ") }} {{ event.currency }}</option>
+                <option value="etudiant" selected>{{ event.tier1_label or '🎓 Étudiant' }} — {{ "{:,.0f}".format(stu_price).replace(",", " ") }} {{ event.currency }}</option>
+                <option value="pro">{{ event.tier2_label or '💼 Professionnel / Pro' }} — {{ "{:,.0f}".format(pro_price).replace(",", " ") }} {{ event.currency }}</option>
               </select>
             </div>
           </div>
@@ -267,11 +267,13 @@
   <script>
     const STU_PRICE = {{ stu_price | int }};
     const PRO_PRICE = {{ pro_price | int }};
+    const TIER1_SHORT = {{ (event.tier1_short or 'Étudiant') | tojson }};
+    const TIER2_SHORT = {{ (event.tier2_short or 'Pro') | tojson }};
     const CURRENCY = {{ (event.currency or 'FCFA') | tojson }};
     function syncTierUi() {
       const tier = document.getElementById("fTier").value;
       const p = tier === "pro" ? PRO_PRICE : STU_PRICE;
-      const lbl = tier === "pro" ? "Pro" : "Étudiant";
+      const lbl = tier === "pro" ? TIER2_SHORT : TIER1_SHORT;
       const fmt = p.toLocaleString("fr-FR").replace(/\u202f|\u00a0/g, " ");
       document.getElementById("tierLblDisplay").textContent = lbl;
       document.getElementById("tierPriceDisplay").textContent = `${fmt} ${CURRENCY}`;

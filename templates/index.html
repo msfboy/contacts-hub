@@ -1442,10 +1442,11 @@
           <div class="card card-accent-gold" style="padding:18px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
               <div>
-                <h3 style="margin:0;">🚀 Bootcamp IA &amp; Anglais (Samedis 12 &amp; 19 Déc. — Étudiants 10 000 F / Pros 25 000 F)</h3>
-                <div class="subtitle" style="margin-top:2px;">Gérez votre Bootcamp (6h pratiques), les tarifs Étudiant / Pro, les validations de paiement et les pass QR Code.</div>
+                <h3 id="evtAdminHeading" style="margin:0;">🚀 Bootcamps &amp; Événements VIP MSF GROUP</h3>
+                <div class="subtitle" id="evtAdminSub" style="margin-top:2px;">Gérez chaque Bootcamp, ses formules tarifaires, les validations de paiement et les pass QR Code.</div>
               </div>
-              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <select id="evtSelectDropdown" class="select input-sm" style="min-width:250px;max-width:340px;" title="Choisir le Bootcamp ou Événement à gérer"></select>
                 <a class="btn btn-primary btn-sm" id="evtPublicLinkBtn" href="/event/bootcamp-ia-anglais" target="_blank" rel="noopener noreferrer">🌐 Page Bootcamp</a>
                 <a class="btn btn-secondary btn-sm" id="evtCheckinLinkBtn" href="/event/bootcamp-ia-anglais/checkin" target="_blank" rel="noopener noreferrer">📱 Scanner Check-In Jour J</a>
                 <a class="btn btn-secondary btn-sm" id="exportVipEventXlsxBtn" href="#">📊 Émargement &amp; Tarifs (Excel)</a>
@@ -1455,9 +1456,10 @@
             <div class="form-grid" style="margin-bottom:10px;">
               <label class="field"><span>Titre de l'événement</span><input type="text" id="evtTitleInput" class="input" /></label>
               <label class="field"><span>Date début</span><input type="date" id="evtDateInput" class="input" /></label>
-              <label class="field"><span>Dates &amp; Horaires</span><input type="text" id="evtTimeInput" class="input" placeholder="Samedis 12 &amp; 19 Décembre • 6h pratiques" /></label>
+              <label class="field"><span>Dates &amp; Horaires</span><input type="text" id="evtTimeInput" class="input" placeholder="Samedi 19 &amp; Dimanche 20 Déc. 2026 • 09h00 – 15h00" /></label>
               <label class="field"><span>Lieu</span><input type="text" id="evtLocationInput" class="input" /></label>
-              <label class="field"><span>Tarif Étudiant (FCFA)</span><input type="number" id="evtPriceInput" class="input" value="10000" /></label>
+              <label class="field"><span id="evtPriceLabel">Tarif 1 (FCFA)</span><input type="number" id="evtPriceInput" class="input" value="10000" /></label>
+              <label class="field"><span id="evtProPriceLabel">Tarif 2 / Pro / Duo (FCFA)</span><input type="number" id="evtProPriceInput" class="input" value="25000" /></label>
               <label class="field"><span>Capacité (places)</span><input type="number" id="evtCapInput" class="input" value="100" /></label>
             </div>
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
@@ -4013,6 +4015,7 @@ Virement</textarea></label>
           <label class="field full"><span>Modèle rapide ou enregistré (optionnel)</span>
             <select id="deTemplateSelect" class="select">
               <option value="">— Rédaction libre —</option>
+              <option value="bootcamp2027">🚀 Bootcamp Express 2027 (19 &amp; 20 Déc.)</option>
               <option value="masterclass">🚀 Invitation Bootcamp IA &amp; Anglais (12 &amp; 19 Déc.)</option>
               <option value="ebook">📱 Offre Librairie (E-Books &amp; Livres Physiques)</option>
               <option value="b2b_audit">⚙️ Proposition Mini-Audit Gratuit PME (Pôle 3)</option>
@@ -4229,6 +4232,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261207-sales-audit-fix"></script>
+  <script src="/static/app.js?v=20261208-bootcamp-2027"></script>
 </body>
 </html>

@@ -4560,11 +4560,37 @@ def api_event_checkin():
 @app.route("/api/events/current", methods=["GET"])
 def api_event_current():
     ws_id = _active_ws_id()
-    ev = events_hub.ensure_default_event(ws_id)
+    events_list = events_hub.list_events(ws_id)
+    req_eid = request.args.get("event_id")
+    req_slug = (request.args.get("slug") or "").strip()
+    ev = None
+    if req_eid:
+        try:
+            eid_int = int(req_eid)
+            ev = next((x for x in events_list if int(x["id"]) == eid_int), None) or events_hub.get_event_by_id(eid_int)
+        except (TypeError, ValueError):
+            ev = None
+    if not ev and req_slug:
+        ev = next((x for x in events_list if (x.get("slug") or "") == req_slug), None) or events_hub.get_event_by_slug(req_slug)
+    if not ev:
+        ev = events_list[0] if events_list else events_hub.ensure_default_event(ws_id)
     regs = events_hub.list_registrations(ev["id"])
     base = _public_base_url(ws_id)
     return jsonify({
         "event": ev,
+        "events": [
+            {
+                "id": x["id"],
+                "slug": x["slug"],
+                "title": x["title"],
+                "event_time": x.get("event_time") or "",
+                "price": x.get("price") or 10000,
+                "pro_price": x.get("pro_price") or 25000,
+                "capacity": x.get("capacity") or 100,
+                "registered_count": x.get("registered_count") or 0,
+            }
+            for x in events_list
+        ],
         "registrations": regs,
         "public_url": f"{base}/event/{ev['slug']}",
         "checkin_url": f"{base}/event/{ev['slug']}/checkin",

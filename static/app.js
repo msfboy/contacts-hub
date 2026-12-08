@@ -7340,44 +7340,66 @@ $("resetForecastBtn")?.addEventListener("click", loadForecastAndAtRisk);
 
 // ---------------- VIP LAUNCH EVENT ADMIN ----------------
 let _currentVipEventId = null;
+let _selectedVipEventId = null;
 
 async function loadVipEventAdmin() {
   const tbody = $("evtRegsTbody");
   if (!tbody) return;
   try {
-    const data = await api("/api/events/current");
+    const qs = _selectedVipEventId ? `?event_id=${encodeURIComponent(_selectedVipEventId)}` : "";
+    const data = await api(`/api/events/current${qs}`);
     const ev = data.event;
     _currentVipEventId = ev.id;
+    _selectedVipEventId = ev.id;
+    const selEv = $("evtSelectDropdown");
+    if (selEv && Array.isArray(data.events)) {
+      selEv.innerHTML = data.events
+        .map((x) => `<option value="${x.id}"${Number(x.id) === Number(ev.id) ? " selected" : ""}>${esc(x.title)} (${x.registered_count || 0}/${x.capacity || 100})</option>`)
+        .join("");
+    }
+    const t1Icon = ev.tier1_icon || "🎓";
+    const t1Name = ev.tier1_short || "Étudiant";
+    const t2Icon = ev.tier2_icon || "💼";
+    const t2Name = ev.tier2_short || "Pro";
+    const p1Val = Number(ev.price || 10000);
+    const p2Val = Number(ev.pro_price || 25000);
+    if ($("evtAdminHeading")) $("evtAdminHeading").textContent = `🚀 ${ev.title || "Bootcamp MSF GROUP"}`;
+    if ($("evtAdminSub")) $("evtAdminSub").textContent = `${ev.event_time || ""} · ${t1Icon} ${t1Name} : ${Math.round(p1Val).toLocaleString("fr-FR")} F · ${t2Icon} ${t2Name} : ${Math.round(p2Val).toLocaleString("fr-FR")} F`;
+    if ($("evtPriceLabel")) $("evtPriceLabel").textContent = `Tarif ${t1Name} (FCFA)`;
+    if ($("evtProPriceLabel")) $("evtProPriceLabel").textContent = `Tarif ${t2Name} (FCFA)`;
+
     if ($("evtTitleInput")) $("evtTitleInput").value = ev.title || "";
     if ($("evtDateInput")) $("evtDateInput").value = ev.event_date || "";
     if ($("evtTimeInput")) $("evtTimeInput").value = ev.event_time || "09:00";
     if ($("evtLocationInput")) $("evtLocationInput").value = ev.location || "";
-    if ($("evtPriceInput")) $("evtPriceInput").value = ev.price || 10000;
+    if ($("evtPriceInput")) $("evtPriceInput").value = p1Val;
+    if ($("evtProPriceInput")) $("evtProPriceInput").value = p2Val;
     if ($("evtCapInput")) $("evtCapInput").value = ev.capacity || 100;
     if ($("evtPublicLinkBtn")) $("evtPublicLinkBtn").href = `/event/${ev.slug}`;
     if ($("evtCheckinLinkBtn")) $("evtCheckinLinkBtn").href = `/event/${ev.slug}/checkin`;
     if ($("exportVipEventXlsxBtn")) $("exportVipEventXlsxBtn").href = `/api/events/${ev.id}/export`;
 
     const tc = ev.tier_counts || {};
-    const tierStats = `🎓 Étudiants : ${tc.etudiant || 0} · 💼 Pros : ${tc.pro || 0}`;
+    const tierStats = `${t1Icon} ${t1Name} : ${tc.etudiant || 0} · ${t2Icon} ${t2Name} : ${tc.pro || 0}`;
     if ($("evtStatsBar")) {
       $("evtStatsBar").textContent = `Inscrits : ${ev.registered_count}/${ev.capacity} · Payés : ${ev.paid_count} (${Math.round(ev.revenue || 0).toLocaleString("fr-FR")} FCFA) · Présents : ${ev.checked_in_count} · ${tierStats}`;
     }
 
     const regs = data.registrations || [];
     if (!regs.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune inscription Bootcamp pour le moment. Partagez votre page !</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune inscription pour cette session pour le moment. Partagez votre page !</td></tr>';
       return;
     }
     tbody.innerHTML = regs
       .map((r) => {
-        const isPro = (r.ticket_tier || "").toLowerCase() === "pro";
-        const tierBadge = isPro ? "💼 Pro (25 000 F)" : "🎓 Étudiant (10 000 F)";
+        const isPro = ["pro", "duo", "offre_duo", "professionnel", "entreprise"].includes((r.ticket_tier || "").toLowerCase());
+        const rPrice = Number(r.ticket_price || (isPro ? p2Val : p1Val));
+        const tierBadge = `${isPro ? t2Icon + " " + t2Name : t1Icon + " " + t1Name} (${Math.round(rPrice).toLocaleString("fr-FR")} F)`;
         return `
         <tr>
           <td><a href="/event/ticket/${esc(r.ticket_code)}" target="_blank"><strong>${esc(r.ticket_code)}</strong></a></td>
           <td><strong>${esc(r.full_name)}</strong><br><span class="subtitle" style="font-size:11.5px;">${esc(r.phone)} ${r.company ? "· " + esc(r.company) : ""}</span></td>
-          <td><span class="badge badge-st-contacted">${tierBadge}</span></td>
+          <td><span class="badge badge-st-contacted">${esc(tierBadge)}</span></td>
           <td>${r.payment_status === "paid" ? '<span class="badge badge-st-client">PAYÉ ✅</span>' : '<span class="badge badge-st-followup">EN ATTENTE</span>'}</td>
           <td>${r.checked_in ? "✅ Présent" : "—"}</td>
           <td>
@@ -7397,6 +7419,7 @@ async function loadVipEventAdmin() {
           });
           toast("Paiement validé + Clé 7 jours gratuits générée et envoyée sur WhatsApp !", "success");
           loadVipEventAdmin();
+          refreshSalesViews();
         } catch (e) {
           toast(e.message, "error");
         }
@@ -7405,6 +7428,10 @@ async function loadVipEventAdmin() {
   } catch (_) { }
 }
 
+$("evtSelectDropdown")?.addEventListener("change", (e) => {
+  _selectedVipEventId = Number(e.target.value) || null;
+  loadVipEventAdmin();
+});
 $("refreshVipEventBtn")?.addEventListener("click", loadVipEventAdmin);
 $("saveVipEventBtn")?.addEventListener("click", async () => {
   if (!_currentVipEventId) return;
@@ -7418,10 +7445,11 @@ $("saveVipEventBtn")?.addEventListener("click", async () => {
         event_time: $("evtTimeInput")?.value,
         location: $("evtLocationInput")?.value,
         price: Number($("evtPriceInput")?.value || 10000),
+        pro_price: Number($("evtProPriceInput")?.value || 15000),
         capacity: Number($("evtCapInput")?.value || 100),
       }),
     });
-    toast("Paramètres de l'événement VIP enregistrés !", "success");
+    toast("Paramètres de l'événement enregistrés !", "success");
     loadVipEventAdmin();
   } catch (e) {
     toast(e.message, "error");
@@ -7453,6 +7481,10 @@ $("remindJ1VipBtn")?.addEventListener("click", async () => {
 // ---------------- DIRECT 1-TO-1 EMAIL MODAL ----------------
 
 const DIRECT_EMAIL_TEMPLATES = {
+  bootcamp2027: {
+    subject: "🚀 Bootcamp Express : Démarrer 2027 avec une Longueur d'Avance (19 & 20 Déc.) — MSF GROUP",
+    body: "Bonjour {prenom},\n\nNe subissez pas 2027 : préparez-la maintenant ! MSF GROUP vous invite au Bootcamp Express (Samedi 19 & Dimanche 20 Décembre 2026 • 09h00 – 15h00, 100 % pratique) à Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé), Lomé.\n\n📋 Programme : Bilan 2026, Plan d'Action 2027 IA (ChatGPT/Gemini), CV international (FR/EN) & LinkedIn Remote Work, Anglais Pro & Installation de l'Application Exclusive MSF Group OFFERTE.\n💰 Participation : 10 000 FCFA · Offre Duo Spéciale Fêtes : 15 000 FCFA pour 2 personnes (-50%). Limité à 15 places.\n🎟️ Réservez ici : https://web-production-fd47a0da.up.railway.app/event/bootcamp-express-2027",
+  },
   masterclass: {
     subject: "🚀 Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) — MSF GROUP",
     body: "Bonjour {prenom},\n\nNous avons le plaisir de vous inviter au Bootcamp IA & Anglais (2 samedis intensifs : 12 & 19 Décembre, 6h pratiques) à Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé.\n\n📋 Programme : ChatGPT/Gemini, présentations pro & Excel avec l'IA, prompts en anglais et Coach Oral IA.\n🎁 Livrables : Assistant IA configuré, CV professionnel en anglais optimisé par l'IA & Attestation MSF GROUP.\n\n💰 Tarif Lancement : Étudiants 10 000 FCFA · Pros 25 000 FCFA\n🎟️ Réservez votre place : https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais",

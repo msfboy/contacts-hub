@@ -87,8 +87,12 @@
         const r = data.registration;
         const cls = data.already_checked_in ? "res-warn" : "res-ok";
         const head = data.already_checked_in ? "⚠️ DÉJÀ SCANNÉ (DOUBLON)" : "✅ ACCÈS BOOTCAMP VALIDÉ !";
-        const tierLbl = (r.ticket_tier || "").toLowerCase() === "pro" ? "💼 Pro" : "🎓 Étudiant";
-        const tPrice = Number(r.ticket_price || ((r.ticket_tier || "").toLowerCase() === "pro" ? 25000 : 10000)).toLocaleString("fr-FR");
+        const TIER1_SHORT = {{ ((event.tier1_icon or '🎓') ~ ' ' ~ (event.tier1_short or 'Étudiant')) | tojson }};
+        const TIER2_SHORT = {{ ((event.tier2_icon or '💼') ~ ' ' ~ (event.tier2_short or 'Pro')) | tojson }};
+        const EV_P1 = {{ (event.price or 10000) | int }};
+        const EV_P2 = {{ (event.pro_price or 25000) | int }};
+        const tierLbl = (r.ticket_tier || "").toLowerCase() === "pro" ? TIER2_SHORT : TIER1_SHORT;
+        const tPrice = Number(r.ticket_price || ((r.ticket_tier || "").toLowerCase() === "pro" ? EV_P2 : EV_P1)).toLocaleString("fr-FR");
         box.innerHTML = `
           <div class="${cls}">
             <div style="font-size:18px;font-weight:900;">${head}</div>

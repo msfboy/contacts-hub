@@ -87,7 +87,8 @@
 </head>
 <body>
   {% set t_price = registration.ticket_price or (event.pro_price if registration.ticket_tier == 'pro' else event.price) or 10000 %}
-  {% set tier_label = 'Pro' if registration.ticket_tier == 'pro' else 'Étudiant' %}
+  {% set tier_label = (event.tier2_short or 'Pro') if registration.ticket_tier == 'pro' else (event.tier1_short or 'Étudiant') %}
+  {% set tier_full = ((event.tier2_icon or '💼') ~ ' ' ~ (event.tier2_short or 'Pro')) if registration.ticket_tier == 'pro' else ((event.tier1_icon or '🎓') ~ ' ' ~ (event.tier1_short or 'Étudiant')) %}
   <div class="toolbar no-print">
     <a class="btn btn-ghost" href="/event/{{ event.slug }}">← Page Bootcamp</a>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -116,8 +117,8 @@
         <div class="kv"><span>Participant</span><strong>{{ registration.full_name }}</strong></div>
         {% if registration.company %}<div class="kv"><span>Organisation / École</span><strong>{{ registration.company }}</strong></div>{% endif %}
         <div class="kv"><span>Dates &amp; Lieu</span><strong>{{ event.event_time }}</strong><br/>{{ event.location }}</div>
-        <div class="kv"><span>Tarif Lancement</span><strong style="color:#006e89;">{{ '💼 Pro' if registration.ticket_tier == 'pro' else '🎓 Étudiant' }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }}</strong></div>
-        <div class="kv"><span>Livrables Inclus</span>Assistant IA configuré · CV anglais IA · Attestation MSF GROUP</div>
+        <div class="kv"><span>Formule / Tarif</span><strong style="color:#006e89;">{{ tier_full }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }}</strong></div>
+        <div class="kv"><span>Livrables Inclus</span>{{ 'App Exclusive MSF Group OFFERTE · Plan 2027 · Pack Carrière FR/EN · Attestation' if 'bootcamp-express-2027' in (event.slug or '') else 'Assistant IA configuré · CV anglais IA · Attestation MSF GROUP' }}</div>
       </div>
       <div class="qr-box">
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={{ registration.ticket_code | urlencode }}" alt="QR Code {{ registration.ticket_code }}" />

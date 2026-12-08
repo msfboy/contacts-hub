@@ -1521,6 +1521,117 @@ def init_db() -> None:
                 "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (cba_tpl_name, cba_email_subject, cba_email_body, now_seed, now_seed),
             )
+
+        # Seed Bootcamp Express 2027 (Sam. 19 & Dim. 20 Déc. 2026) — Training A4 Form + WA & Email Templates
+        if not conn.execute("SELECT id FROM lead_forms WHERE slug = 'bootcamp-express-2027'").fetchone():
+            bc27_cfg = {
+                "org_name": "MSF GROUP",
+                "badge": "Sam. 19 & Dim. 20 Déc. 2026 · 15 Places Limitées",
+                "location": "MSF GROUP — Avédji Limousine, Carrefour Adroukpapé (En face de Monsieur Thé), Lomé",
+                "primary_color": "#006e89",
+                "whatsapp_number": "+228 78 26 10 96",
+                "website": "msfenglishlearningacademy.com",
+                "flyer_url": "/static/flyers/bootcamp-express-2027.jpg",
+                "dossier_prefix": "BC2027",
+                "tuition_fee": "10 000 FCFA (Individuel)",
+                "registration_fee": "Offre Duo : 15 000 FCFA (2 pers.)",
+                "total_fee": "10 000 FCFA",
+                "sessions": [
+                    "👤 Tarif Individuel — 10 000 FCFA (1 place · App MSF offerte + livrables)",
+                    "🎁 Offre Duo Spéciale Fêtes — 15 000 FCFA (2 places, -50% sur la 2ème place)",
+                ],
+                "levels": [
+                    "Étudiant / Jeune Diplômé",
+                    "Salarié / Cadre d'entreprise",
+                    "Entrepreneur / Indépendant",
+                    "Recherche d'opportunités / Remote Work",
+                ],
+                "objectives": [
+                    "1. Faire le bilan complet de votre année 2026 (réussites, blocages, acquis)",
+                    "2. Déterminer vos objectifs précis pour 2027 (pro, financier, personnel)",
+                    "3. Générer un plan d'action 2027 pragmatique avec ChatGPT & Gemini",
+                    "4. Créer CV international (FR/EN), profil LinkedIn & simulations en anglais pro",
+                ],
+                "payment_methods": [
+                    "Mixx by Yas (TMoney)",
+                    "Flooz (Moov Money)",
+                    "Espèces (sur place Avédji)",
+                ],
+                "custom_fields": [],
+            }
+            conn.execute(
+                """
+                INSERT INTO lead_forms (slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
+                VALUES (?, ?, ?, ?, ?, '', 'training', ?, 0, ?)
+                """,
+                (
+                    "bootcamp-express-2027",
+                    "Bootcamp Express : Démarrer 2027 avec une Longueur d'Avance",
+                    "Samedi 19 & Dimanche 20 Décembre 2026 (09h00 – 15h00, 100 % Pratique) · Bilan 2026, Plan d'Action 2027 IA, CV International, Anglais Pro & Application Exclusive MSF Group offerte.",
+                    "✅ Réserver ma place (15 places max)",
+                    "Bootcamp Express 2027, Inscrit Formation",
+                    _json.dumps(bc27_cfg, ensure_ascii=False),
+                    now_seed,
+                ),
+            )
+
+        bc27_tpl_name = "🚀 Bootcamp Express 2027 — Démarrer 2027 (19 & 20 Déc. 2026)"
+        bc27_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "🚀 *NE SUBISSEZ PAS 2027 : PRÉPAREZ-LA MAINTENANT !* 🚀\n"
+            "En un seul week-end intensif avec *MSF GROUP*, faites le bilan de votre année, bâtissez votre stratégie de réussite et repartez équipé des meilleurs outils numériques et linguistiques !\n\n"
+            "🎯 *BOOTCAMP EXPRESS : BILAN, PLAN D'ACTION & COMPÉTENCES 2027*\n"
+            "📅 *Dates : Samedi 19 & Dimanche 20 Décembre 2026 | ⏰ 09h00 – 15h00*\n"
+            "📍 *Lieu :* MSF GROUP — Avédji Limousine, Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n\n"
+            "🛠 *AU PROGRAMME (100 % PRATIQUE) :*\n"
+            "1️⃣ Faire le bilan complet de votre année 2026\n"
+            "2️⃣ Déterminer vos objectifs précis pour 2027\n"
+            "3️⃣ Dresser un plan d'action concret et pragmatique avec l'IA (ChatGPT & Gemini)\n"
+            "4️⃣ Préparer vos fondations : CV international (FR/EN), profil LinkedIn Remote Work & Anglais professionnel\n\n"
+            "🎁 *VOS LIVRABLES OFFERTS À LA FIN :*\n"
+            "📱 L'Application exclusive conçue par MSF Group installée pour suivre vos objectifs 2027 !\n"
+            "📋 Votre Plan d'Action 2027 + CV (FR/EN) + Profil LinkedIn optimisé + Attestation MSF Group\n\n"
+            "💰 *PARTICIPATION : 10 000 FCFA seulement !*\n"
+            "🎁 *OFFRE DUO SPÉCIALE FÊTES : Venez à deux pour 15 000 FCFA (-50 % sur la 2ème place) !*\n"
+            "⚠️ *Places limitées à 15 participants.*\n\n"
+            "🎟️ *Réservez votre place en 1 clic ici :*\n"
+            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-express-2027\n\n"
+            "📲 *WhatsApp / Appel :* +228 78 26 10 96 / +228 71 80 12 64"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (bc27_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (bc27_tpl_name, bc27_wa_body, now_seed),
+            )
+        bc27_email_subject = "🚀 Bootcamp Express : Démarrer 2027 avec une Longueur d'Avance (19 & 20 Déc.) — MSF GROUP"
+        bc27_email_body = (
+            "Bonjour {prenom},\n\n"
+            "Ne laissez pas 2027 commencer sans une feuille de route claire et des outils performants !\n"
+            "MSF GROUP vous invite au Bootcamp Express : Démarrer 2027 avec une Longueur d'Avance — Samedi 19 & Dimanche 20 Décembre 2026 (09h00 – 15h00, 100 % pratique).\n\n"
+            "Programme détaillé (5 modules) :\n"
+            "• Jour 1 (Sam. 19 Déc.) 09h00–10h30 · Module 1 : Bilan complet de l'année 2026\n"
+            "• Jour 1 (Sam. 19 Déc.) 10h30–12h30 · Module 2 : Objectifs & Plan d'Action 2027 avec ChatGPT & Gemini\n"
+            "• Jour 1 (Sam. 19 Déc.) 13h00–15h00 · Module 3 : Fondations Pro & Remote Work (CV international FR/EN & LinkedIn)\n"
+            "• Jour 2 (Dim. 20 Déc.) 09h00–13h00 · Module 4 : Anglais Pro, rédaction d'e-mails & simulations d'entretiens\n"
+            "• Jour 2 (Dim. 20 Déc.) 13h30–15h00 · Module 5 : Installation de l'Application Exclusive MSF Group & Clôture\n\n"
+            "Vos 4 livrables garantis inclus :\n"
+            "- Application Exclusive MSF Group OFFERTE (installée sur votre appareil pour suivre vos objectifs 2027)\n"
+            "- Plan d'Action 2027 complet, structuré et chiffré\n"
+            "- Pack Carrière International (CV FR/EN + Profil LinkedIn IA)\n"
+            "- Attestation de Participation MSF Group\n\n"
+            "Participation : 10 000 FCFA (Individuel) · Offre Duo Spéciale Fêtes : 15 000 FCFA pour 2 personnes (-50% sur la 2ème place).\n"
+            "Places limitées à 15 participants — Venez avec votre smartphone (et ordinateur portable si possible).\n"
+            "Lieu : MSF GROUP — Avédji Limousine, Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n"
+            "Infos / WhatsApp : +228 78 26 10 96 / +228 71 80 12 64\n\n"
+            "Réservez votre place en ligne ici :\n"
+            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-express-2027\n\n"
+            "L'équipe MSF GROUP"
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (bc27_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (bc27_tpl_name, bc27_email_subject, bc27_email_body, now_seed, now_seed),
+            )
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:
             now_s = datetime.now().isoformat(timespec="seconds")

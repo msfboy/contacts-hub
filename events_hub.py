@@ -12,6 +12,8 @@ import wa_client
 DEFAULT_EVENT_SLUG = "lome-digital-ai-summit"
 BOOTCAMP_EVENT_SLUG = "bootcamp-ia-anglais"
 BOOTCAMP_FLYER_URL = "/static/flyers/bootcamp-ia-anglais-dec2026.jpg"
+BOOTCAMP_2027_SLUG = "bootcamp-express-2027"
+BOOTCAMP_2027_FLYER_URL = "/static/flyers/bootcamp-express-2027.jpg"
 BOOTCAMP_PHONES = "+228 78 26 10 96 / +228 71 80 12 64"
 
 
@@ -61,8 +63,102 @@ def _bootcamp_defaults() -> Dict[str, Any]:
     }
 
 
+def _bootcamp_2027_defaults() -> Dict[str, Any]:
+    return {
+        "title": "Bootcamp Express : Démarrer 2027 avec une Longueur d'Avance",
+        "subtitle": "Bilan 2026 • Objectifs & Plan d'Action 2027 • IA Appliquée • Anglais Pro & Remote Work",
+        "event_date": "2026-12-19",
+        "event_time": "Samedi 19 & Dimanche 20 Décembre 2026 • 09h00 – 15h00 (100% Pratique)",
+        "location": "MSF GROUP — Avédji Limousine, Carrefour Adroukpapé (En face de Monsieur Thé), Lomé",
+        "price": 10000.0,
+        "pro_price": 15000.0,
+        "capacity": 15,
+        "flyer_url": BOOTCAMP_2027_FLYER_URL,
+        "contact_phones": BOOTCAMP_PHONES,
+        "speakers": [
+            {
+                "name": "Jour 1 (Sam. 19 Déc.) · 09h00 – 10h30",
+                "role": "Module 1 : Bilan de l'année 2026",
+                "topic": "Diagnostic guidé de vos performances, identification de vos forces et axes d'amélioration.",
+            },
+            {
+                "name": "Jour 1 (Sam. 19 Déc.) · 10h30 – 12h30",
+                "role": "Module 2 : Objectifs & Plan d'Action 2027",
+                "topic": "Définition des objectifs 2027 et génération d'un plan d'action trimestriel pragmatique avec ChatGPT & Gemini.",
+            },
+            {
+                "name": "Jour 1 (Sam. 19 Déc.) · 13h00 – 15h00",
+                "role": "Module 3 : Fondations Pro & Remote Work",
+                "topic": "Atelier pratique : création de votre CV international (Français & Anglais) et optimisation de votre profil LinkedIn.",
+            },
+            {
+                "name": "Jour 2 (Dim. 20 Déc.) · 09h00 – 13h00",
+                "role": "Module 4 : Anglais Pro & Simulations",
+                "topic": "Vocabulaire professionnel, rédaction d'e-mails, pitch de présentation et simulations d'entretiens en anglais.",
+            },
+            {
+                "name": "Jour 2 (Dim. 20 Déc.) · 13h30 – 15h00",
+                "role": "Module 5 : Application MSF & Clôture",
+                "topic": "Installation de l'application conçue par MSF Group, paramétrage de vos objectifs 2027 et remise des livrables.",
+            },
+        ],
+        "perks": [
+            "📱 Application Exclusive MSF Group (OFFERTE) : installée sur votre appareil pour suivre, piloter et mesurer vos objectifs 2027 au quotidien",
+            "📋 Plan d'Action 2027 complet : structuré, chiffré et prêt à être exécuté dès le 1er janvier",
+            "💼 Pack Carrière International : CV moderne Français & Anglais + Profil LinkedIn optimisé par l'IA",
+            "🎓 Attestation de Participation MSF Group : valorisant vos compétences pratiques en IA appliquée et communication professionnelle",
+            "💻 Limité à 15 participants (suivi personnalisé) · Venez avec votre smartphone (et ordinateur portable si possible)",
+        ],
+    }
+
+
+def ensure_bootcamp_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
+    """Ensure the Bootcamp Express 2027 event exists for the workspace."""
+    ws_id = int(workspace_id or 1)
+    slug = BOOTCAMP_2027_SLUG if ws_id == 1 else f"{BOOTCAMP_2027_SLUG}-ws{ws_id}"
+    bc = _bootcamp_2027_defaults()
+    with db.get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM vip_events WHERE slug = ?",
+            (slug,),
+        ).fetchone()
+        if row:
+            return _hydrate_event(dict(row))
+        now = _now()
+        cur = conn.execute(
+            """
+            INSERT INTO vip_events (
+                slug, title, subtitle, event_date, event_time, location,
+                price, pro_price, currency, capacity, flyer_url, contact_phones,
+                speakers_json, perks_json, trial_days, workspace_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                slug,
+                bc["title"],
+                bc["subtitle"],
+                bc["event_date"],
+                bc["event_time"],
+                bc["location"],
+                bc["price"],
+                bc["pro_price"],
+                "FCFA",
+                bc["capacity"],
+                bc["flyer_url"],
+                bc["contact_phones"],
+                json.dumps(bc["speakers"], ensure_ascii=False),
+                json.dumps(bc["perks"], ensure_ascii=False),
+                7,
+                ws_id,
+                now,
+            ),
+        )
+        row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _hydrate_event(dict(row2))
+
+
 def ensure_default_event(workspace_id: int = 1) -> Dict[str, Any]:
-    """Seed or migrate the default MSF GROUP Bootcamp IA & Anglais event."""
+    """Seed or migrate the default MSF GROUP Bootcamp events."""
     bc = _bootcamp_defaults()
     with db.get_conn() as conn:
         row = conn.execute(
@@ -105,39 +201,58 @@ def ensure_default_event(workspace_id: int = 1) -> Dict[str, Any]:
                     ),
                 )
                 row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur_ev["id"],)).fetchone()
-            return _hydrate_event(dict(row))
+            ev_main = _hydrate_event(dict(row))
+        else:
+            now = _now()
+            cur = conn.execute(
+                """
+                INSERT INTO vip_events (
+                    slug, title, subtitle, event_date, event_time, location,
+                    price, pro_price, currency, capacity, flyer_url, contact_phones,
+                    speakers_json, perks_json, trial_days, workspace_id, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    BOOTCAMP_EVENT_SLUG,
+                    bc["title"],
+                    bc["subtitle"],
+                    bc["event_date"],
+                    bc["event_time"],
+                    bc["location"],
+                    bc["price"],
+                    bc["pro_price"],
+                    "FCFA",
+                    100,
+                    bc["flyer_url"],
+                    bc["contact_phones"],
+                    json.dumps(bc["speakers"], ensure_ascii=False),
+                    json.dumps(bc["perks"], ensure_ascii=False),
+                    7,
+                    workspace_id,
+                    now,
+                ),
+            )
+            row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
+            ev_main = _hydrate_event(dict(row2))
+    ensure_bootcamp_2027_event(workspace_id)
+    return ev_main
 
-        now = _now()
-        cur = conn.execute(
-            """
-            INSERT INTO vip_events (
-                slug, title, subtitle, event_date, event_time, location,
-                price, pro_price, currency, capacity, flyer_url, contact_phones,
-                speakers_json, perks_json, trial_days, workspace_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                BOOTCAMP_EVENT_SLUG,
-                bc["title"],
-                bc["subtitle"],
-                bc["event_date"],
-                bc["event_time"],
-                bc["location"],
-                bc["price"],
-                bc["pro_price"],
-                "FCFA",
-                100,
-                bc["flyer_url"],
-                bc["contact_phones"],
-                json.dumps(bc["speakers"], ensure_ascii=False),
-                json.dumps(bc["perks"], ensure_ascii=False),
-                7,
-                workspace_id,
-                now,
-            ),
-        )
-        row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return _hydrate_event(dict(row2))
+
+def list_events(workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = int(workspace_id or 1)
+    ensure_default_event(ws_id)
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM vip_events WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC",
+            (ws_id,),
+        ).fetchall()
+    return [_hydrate_event(dict(r)) for r in rows]
+
+
+def get_event_by_id(event_id: int) -> Optional[Dict[str, Any]]:
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (int(event_id),)).fetchone()
+    return _hydrate_event(dict(row)) if row else None
 
 
 def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
@@ -152,6 +267,23 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
     ev["pro_price"] = float(ev.get("pro_price") or 25000.0)
     ev["flyer_url"] = (ev.get("flyer_url") or "").strip() or BOOTCAMP_FLYER_URL
     ev["contact_phones"] = (ev.get("contact_phones") or "").strip() or BOOTCAMP_PHONES
+    is_2027 = BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower()
+    if is_2027:
+        ev["tier1_short"] = "Individuel"
+        ev["tier1_icon"] = "👤"
+        ev["tier1_label"] = "👤 Tarif Individuel (1 place)"
+        ev["tier2_short"] = "Offre Duo (2 pers.)"
+        ev["tier2_icon"] = "🎁"
+        ev["tier2_label"] = "🎁 Offre Duo Spéciale Fêtes (2 places, -50%)"
+        ev["program_heading"] = "📋 Programme Détaillé (2 Jours • 09h00 – 15h00 • 100 % Pratique)"
+    else:
+        ev["tier1_short"] = "Étudiant"
+        ev["tier1_icon"] = "🎓"
+        ev["tier1_label"] = "🎓 Étudiant"
+        ev["tier2_short"] = "Pro"
+        ev["tier2_icon"] = "💼"
+        ev["tier2_label"] = "💼 Professionnel / Pro"
+        ev["program_heading"] = "📋 Programme (2 Samedis • 6h Pratiques)"
     with db.get_conn() as conn:
         cnt_row = conn.execute(
             """
@@ -219,14 +351,17 @@ def update_event(event_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
     return _hydrate_event(dict(row)) if row else {}
 
 
-def _tier_label(tier: str) -> str:
-    return "Pro" if (tier or "").strip().lower() == "pro" else "Étudiant"
+def _tier_label(tier: str, ev: Optional[Dict[str, Any]] = None) -> str:
+    is_t2 = (tier or "").strip().lower() in ("pro", "duo", "offre_duo", "professionnel", "entreprise")
+    if ev:
+        return ev.get("tier2_short") or "Pro" if is_t2 else ev.get("tier1_short") or "Étudiant"
+    return "Pro" if is_t2 else "Étudiant"
 
 
 def _reg_price(reg: Dict[str, Any], ev: Dict[str, Any]) -> float:
     if reg.get("ticket_price") is not None and float(reg.get("ticket_price") or 0) > 0:
         return float(reg["ticket_price"])
-    if (reg.get("ticket_tier") or "").strip().lower() == "pro":
+    if (reg.get("ticket_tier") or "").strip().lower() in ("pro", "duo", "offre_duo", "professionnel", "entreprise"):
         return float(ev.get("pro_price") or 25000.0)
     return float(ev.get("price") or 10000.0)
 
@@ -243,7 +378,7 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     email = (data.get("email") or "").strip().lower()
     company = (data.get("company") or "").strip()
     raw_tier = (data.get("ticket_tier") or "etudiant").strip().lower()
-    ticket_tier = "pro" if raw_tier in ("pro", "professionnel", "entreprise") else "etudiant"
+    ticket_tier = "pro" if raw_tier in ("pro", "professionnel", "entreprise", "duo", "offre_duo") else "etudiant"
     ticket_price = float(ev.get("pro_price") or 25000.0) if ticket_tier == "pro" else float(ev.get("price") or 10000.0)
     tshirt = (data.get("tshirt_size") or "—").strip().upper()[:8] or "—"
     pay_method = (data.get("payment_method") or "TMoney").strip()
@@ -256,7 +391,8 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
 
     ws_id = int(ev.get("workspace_id") or 1)
     rep_username = db.resolve_rep_username(raw_rep, ws_id)
-    tier_lbl = _tier_label(ticket_tier)
+    tier_lbl = _tier_label(ticket_tier, ev)
+    ev_tag_base = "Bootcamp Express 2027" if BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower() else "Bootcamp IA & Anglais"
 
     synth_email = email if (email and "@" in email) else f"evt.{secrets.token_hex(4)}@event.local"
     db.upsert_contacts(
@@ -271,7 +407,7 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
         }],
         source_type="event",
         source_name=ev["title"],
-        extra_tag=f"Bootcamp IA & Anglais, Tarif {tier_lbl}",
+        extra_tag=f"{ev_tag_base}, Tarif {tier_lbl}",
         workspace_id=ws_id,
     )
 
@@ -334,10 +470,10 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
             return {"ok": False, "error": "Inscription introuvable."}
         reg = dict(row)
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (reg["event_id"],)).fetchone()
-        ev = dict(ev_row) if ev_row else {"title": "Bootcamp IA & Anglais", "price": 10000, "pro_price": 25000, "trial_days": 7, "workspace_id": 1}
+        ev = _hydrate_event(dict(ev_row)) if ev_row else {"slug": BOOTCAMP_EVENT_SLUG, "title": "Bootcamp IA & Anglais", "price": 10000, "pro_price": 25000, "trial_days": 7, "workspace_id": 1}
 
     price = _reg_price(reg, ev)
-    tier_lbl = _tier_label(reg.get("ticket_tier") or "etudiant")
+    tier_lbl = _tier_label(reg.get("ticket_tier") or "etudiant", ev)
     trial_days = int(ev.get("trial_days") or 7)
     trial_key = reg.get("trial_license_key") or ""
     if not trial_key:
@@ -364,7 +500,7 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
             "amount_paid": price,
             "payment_method": reg.get("payment_method") or "TMoney",
             "payment_ref": ref_final,
-            "notes": f"Pass {reg['ticket_code']} · Tarif {tier_lbl} · Samedis 12 & 19 Déc.",
+            "notes": f"Pass {reg['ticket_code']} · Tarif {tier_lbl} · {ev.get('event_time') or ''}",
             "rep_username": rep_username,
             "order_ref": reg["ticket_code"],
             "workspace_id": ws_id,
@@ -390,16 +526,22 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
         )
 
     if reg.get("phone"):
+        is_2027 = BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower()
+        perks_line = (
+            "Application Exclusive MSF Group OFFERTE, Plan d'Action 2027, Pack Carrière FR/EN + Attestation MSF GROUP."
+            if is_2027
+            else "Assistant IA configuré, CV pro en anglais optimisé IA & Attestation MSF GROUP."
+        )
         msg = (
             f"🎟️ *INSCRIPTION CONFIRMÉE — {ev['title']}*\n"
             f"Félicitations {reg['full_name']} !\n"
             f"• N° Pass : *{reg['ticket_code']}*\n"
             f"• Tarif : *{tier_lbl} — PAYÉ ({int(price):,} FCFA)* ✅\n"
-            f"• Dates : *{ev.get('event_time') or 'Samedis 12 & 19 Décembre • 6h pratiques'}*\n"
+            f"• Dates : *{ev.get('event_time') or 'Bootcamp MSF GROUP'}*\n"
             f"• Lieu : {ev.get('location') or 'Avédji Limousine • Carrefour Adroukpapé, Lomé'}\n\n"
-            f"🎁 *Inclus :* Assistant IA configuré, CV pro en anglais optimisé IA & Attestation MSF GROUP.\n"
+            f"🎁 *Inclus :* {perks_line}\n"
             f"🔑 *Bonus Clé SaaS ({trial_days} jours) :* `{trial_key}`\n\n"
-            f"Présentez votre QR Code à l'entrée. À samedi ! 🚀"
+            f"Présentez votre QR Code à l'entrée. À très vite ! 🚀"
         ).replace(",", " ")
         try:
             wa_client.bridge_post("/send", {"phone": reg["phone"], "text": msg}, timeout=10.0)
@@ -485,7 +627,7 @@ def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Di
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
         if not ev_row:
             return {"ok": False, "error": "Événement introuvable."}
-        ev = dict(ev_row)
+        ev = _hydrate_event(dict(ev_row))
         pending = [
             dict(r)
             for r in conn.execute(
@@ -498,19 +640,25 @@ def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Di
 
     sent = 0
     failed = 0
+    is_2027 = BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower()
+    perks_summary = (
+        "Application Exclusive MSF Group OFFERTE, Plan d'Action 2027, CV FR/EN & Attestation"
+        if is_2027
+        else "Assistant IA configuré, CV anglais IA & Attestation MSF GROUP"
+    )
     for r in pending:
         first = (r["full_name"] or "").split(" ")[0] or "Bonjour"
         ticket_url = f"{public_base_url.rstrip('/')}/event/ticket/{r['ticket_code']}" if public_base_url else ""
-        tier_lbl = _tier_label(r.get("ticket_tier") or "etudiant")
+        tier_lbl = _tier_label(r.get("ticket_tier") or "etudiant", ev)
         price_str = f"{int(round(_reg_price(r, ev))):,}".replace(",", " ")
         msg = (
             f"Bonjour {first} 👋\n"
             f"Votre place pour *{ev['title']}* ({ev.get('event_time')}) est pré-réservée !\n\n"
             f"• Pass N° : *{r['ticket_code']}*\n"
             f"• Tarif {tier_lbl} : *{price_str} {ev.get('currency') or 'FCFA'}*\n"
-            f"• Livrables : Assistant IA configuré, CV anglais IA & Attestation MSF GROUP\n"
+            f"• Livrables : {perks_summary}\n"
             + (f"• Votre pass QR Code : {ticket_url}\n\n" if ticket_url else "\n")
-            + "Validez votre règlement dès maintenant pour confirmer définitivement votre place pour les Samedis 12 & 19 Déc. ! 🚀"
+            + f"Validez votre règlement dès maintenant pour confirmer définitivement votre place ({ev.get('event_time')}) ! 🚀"
         )
         res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0)
         if res.get("ok"):
@@ -526,7 +674,7 @@ def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, A
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
         if not ev_row:
             return {"ok": False, "error": "Événement introuvable."}
-        ev = dict(ev_row)
+        ev = _hydrate_event(dict(ev_row))
         confirmed = [
             dict(r)
             for r in conn.execute(
@@ -542,7 +690,7 @@ def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, A
     for r in confirmed:
         first = (r["full_name"] or "").split(" ")[0] or "Bonjour"
         ticket_url = f"{public_base_url.rstrip('/')}/event/ticket/{r['ticket_code']}" if public_base_url else ""
-        tier_lbl = _tier_label(r.get("ticket_tier") or "etudiant")
+        tier_lbl = _tier_label(r.get("ticket_tier") or "etudiant", ev)
         msg = (
             f"📣 *RAPPEL J-1 — {ev['title']}*\n"
             f"Bonjour {first} 👋 Nous avons hâte de vous accueillir !\n\n"
@@ -570,7 +718,7 @@ def export_event_xlsx(event_id: int) -> Optional[bytes]:
         ev_row = conn.execute("SELECT * FROM vip_events WHERE id = ?", (event_id,)).fetchone()
         if not ev_row:
             return None
-        ev = dict(ev_row)
+        ev = _hydrate_event(dict(ev_row))
         regs = [
             dict(r)
             for r in conn.execute(
@@ -603,7 +751,7 @@ def export_event_xlsx(event_id: int) -> Optional[bytes]:
             r.get("phone") or "",
             r.get("email") or "",
             r.get("company") or "",
-            _tier_label(tkey),
+            _tier_label(tkey, ev),
             "PAYÉ" if is_paid else "EN ATTENTE",
             float(r.get("amount_paid") or 0),
             r.get("payment_ref") or "",
@@ -616,8 +764,8 @@ def export_event_xlsx(event_id: int) -> Optional[bytes]:
     s2.append(["Date & Lieu", f"{ev.get('event_time') or ''} · {ev.get('location') or ''}"])
     s2.append([])
     s2.append(["Tarif", "Total Inscrits", "Inscrits Payés Confirmés", "Tarif Unitaire (FCFA)"])
-    s2.append(["Étudiants", counts_all["etudiant"], counts_paid["etudiant"], float(ev.get("price") or 10000)])
-    s2.append(["Pros", counts_all["pro"], counts_paid["pro"], float(ev.get("pro_price") or 25000)])
+    s2.append([ev.get("tier1_short") or "Étudiants", counts_all["etudiant"], counts_paid["etudiant"], float(ev.get("price") or 10000)])
+    s2.append([ev.get("tier2_short") or "Pros", counts_all["pro"], counts_paid["pro"], float(ev.get("pro_price") or 25000)])
     s2.append([
         "TOTAL GÉNÉRAL",
         sum(counts_all.values()),
