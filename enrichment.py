@@ -96,7 +96,7 @@ def _title_word(w: str) -> str:
 
 
 def deduce_name_from_email(email: str, email_type: str) -> Tuple[str, str, str]:
-    if email_type == "generic" or "@" not in email:
+    if email_type in ("generic", "whatsapp", "none", "unknown") or "@" not in email or not db.is_real_email(email):
         return "", "", ""
     local = email.split("@", 1)[0].strip().lower()
     # Remove trailing digits
@@ -111,7 +111,7 @@ def deduce_name_from_email(email: str, email_type: str) -> Tuple[str, str, str]:
 
 
 def deduce_company_and_website(email: str, email_type: str) -> Tuple[str, str]:
-    if email_type != "pro" or "@" not in email:
+    if email_type != "pro" or "@" not in email or not db.is_real_email(email):
         return "", ""
     domain = email.split("@", 1)[1].strip().lower()
     website = f"https://{domain}"
@@ -121,23 +121,13 @@ def deduce_company_and_website(email: str, email_type: str) -> Tuple[str, str]:
     if core in ("co", "com", "org", "net", "gouv", "gov") and len(labels) >= 3:
         core = labels[-3]
     company = " ".join(w.capitalize() for w in re.split(r"[-_]+", core) if w)
+    if company.lower() in db.FAKE_COMPANY_NAMES:
+        return "", ""
     return company, website
 
 
 def normalize_phone(phone: str) -> str:
-    p = (phone or "").strip()
-    if not p:
-        return ""
-    # Preserve leading +
-    has_plus = p.startswith("+") or p.startswith("00")
-    digits = re.sub(r"\D+", "", p)
-    if not digits:
-        return p
-    if p.startswith("00") and len(digits) > 4:
-        return "+" + digits[2:]
-    if has_plus:
-        return "+" + digits
-    return p
+    return db.sanitize_phone(phone)
 
 
 def deduce_country(email: str, phone: str, email_type: str) -> str:
@@ -145,7 +135,7 @@ def deduce_country(email: str, phone: str, email_type: str) -> str:
     for pref, country in PHONE_PREFIX_COUNTRY:
         if norm_p.startswith(pref):
             return country
-    if email_type == "pro" and "@" in email:
+    if email_type == "pro" and "@" in email and db.is_real_email(email):
         tld = email.rsplit(".", 1)[-1].lower()
         if tld in TLD_COUNTRY:
             return TLD_COUNTRY[tld]
@@ -153,12 +143,16 @@ def deduce_country(email: str, phone: str, email_type: str) -> str:
 
 
 def compute_lead_score(contact: Dict[str, Any]) -> int:
-    if (contact.get("status") or "").lower() == "unsubscribed":
+    status = (contact.get("status") or "").lower()
+    if status == "unsubscribed":
         return 0
 
     score = 0
     etype = (contact.get("email_type") or "").lower()
-    if etype == "pro":
+    email = (contact.get("email") or "").strip().lower()
+    if etype in ("whatsapp", "none") or db.is_synthetic_email(email):
+        score += 10
+    elif etype == "pro":
         score += 30
     elif etype == "perso":
         score += 15
@@ -166,16 +160,19 @@ def compute_lead_score(contact: Dict[str, Any]) -> int:
         score += 5
 
     mx = (contact.get("mx_status") or "").lower()
-    if mx == "valid":
-        score += 20
-    elif mx == "invalid":
-        score -= 20
+    if db.is_real_email(email):
+        if mx == "valid":
+            score += 15
+        elif mx == "invalid":
+            score -= 20
 
-    if (contact.get("full_name") or "").strip():
-        score += 12
-    if (contact.get("phone") or "").strip():
-        score += 13
-    if (contact.get("company") or "").strip():
+    fname = (contact.get("full_name") or "").strip()
+    if fname and not db._is_phone_placeholder_name(fname):
+        score += 15
+    if db.sanitize_phone(contact.get("phone") or ""):
+        score += 15
+    comp = (contact.get("company") or "").strip()
+    if comp and comp.lower() not in db.FAKE_COMPANY_NAMES:
         score += 10
 
     role = (contact.get("role") or "").lower()
@@ -184,6 +181,13 @@ def compute_lead_score(contact: Dict[str, Any]) -> int:
             score += 15
         else:
             score += 5
+
+    if status == "client":
+        score += 15
+    elif status in ("replied", "followup"):
+        score += 10
+    elif status == "contacted":
+        score += 5
 
     return max(0, min(100, score))
 
@@ -210,6 +214,15 @@ def run_auto_enrichment() -> Dict[str, Any]:
             phone = normalize_phone(c["phone"] or "")
             country = (c.get("country") or "").strip()
 
+            if company.lower() in db.FAKE_COMPANY_NAMES:
+                company = ""
+            if db._is_fake_website(website):
+                website = ""
+            if db._is_phone_placeholder_name(full):
+                full = ""
+                first = ""
+                last = ""
+
             # Clean ALL CAPS names
             if full and full.isupper() and len(full) > 3:
                 full = full.title()
@@ -226,7 +239,7 @@ def run_auto_enrichment() -> Dict[str, Any]:
                     full = dfull
                     enriched_names += 1
 
-            if etype == "pro":
+            if etype == "pro" and db.is_real_email(email):
                 dcomp, dweb = deduce_company_and_website(email, etype)
                 if not company and dcomp:
                     company = dcomp
@@ -340,7 +353,14 @@ def run_web_enrichment(limit_domains: int = 40) -> Dict[str, Any]:
             """,
             (limit_domains,),
         ).fetchall()
-    domains = [r["dom"] for r in rows if r["dom"] and "." in r["dom"]]
+    domains = [
+        r["dom"]
+        for r in rows
+        if r["dom"]
+        and "." in r["dom"]
+        and not r["dom"].endswith(".local")
+        and r["dom"] not in ("s.whatsapp.net", "c.us", "g.us", "lid", "newsletter")
+    ]
 
     results: Dict[str, Dict[str, str]] = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:

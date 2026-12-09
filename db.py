@@ -140,10 +140,54 @@ def decrypt_secret(stored: str) -> str:
     except Exception:
         return ""
 
+SYNTHETIC_EMAIL_DOMAINS = (
+    "@whatsapp.local", "@booking.local", "@radar.local", "@catalog.local",
+)
+SYNTHETIC_EMAIL_SUFFIXES = (
+    ".local",
+    "@s.whatsapp.net",
+    "@c.us",
+    "@g.us",
+    "@lid",
+    "@newsletter",
+    "@whatsapp.local",
+    "@booking.local",
+    "@radar.local",
+    "@catalog.local",
+)
+INVALID_EMAIL_TLDS = {
+    "local", "csv", "xlsx", "xls", "docx", "doc", "pdf", "db",
+    "png", "jpg", "jpeg", "gif", "svg", "webp", "ico", "txt",
+    "html", "htm", "js", "css", "zip", "json", "mp3", "mp4", "vcf",
+}
+FAKE_COMPANY_NAMES = {
+    "whatsapp", "s.whatsapp", "whatsapp.net", "gmail", "googlemail",
+    "yahoo", "hotmail", "outlook", "live", "msn", "icloud",
+    "orange", "wanadoo", "free", "sfr", "laposte", "gmx", "aol",
+    "protonmail", "proton", "catalog", "booking", "radar",
+}
+GLUED_EMAIL_PROVIDER_DOMAINS = (
+    "yahoo.co.uk", "googlemail.com", "protonmail.com",
+    "hotmail.com", "hotmail.fr", "outlook.com", "outlook.fr",
+    "wanadoo.fr", "laposte.net", "gmail.com", "yahoo.fr", "yahoo.com",
+    "icloud.com", "orange.fr", "proton.me", "yandex.com",
+    "live.com", "live.fr", "free.fr", "ymail.com", "mail.com",
+    "zoho.com", "gmx.com", "gmx.fr", "sfr.fr", "msn.com", "aol.com",
+)
+_CORP_GLUED_DOMAIN_RE = re.compile(
+    r"^([a-z0-9][a-z0-9.\-]*\.(?:com|fr|net|org|tg|ci|bj|sn|ml|bf|cm|ga|ma|tn|dz|be|ch|ca|uk|de|es|it|africa|io|co|biz|info))"
+    r"(?:pccontacts|pcliste|pclisete|pcbase|pcbenin|particuliers|pcentreprise|contacts|liste|base|benin|togo|csv|xlsx)"
+    r"[a-z0-9.\-]*$"
+)
+_EMAIL_SHAPE_RE = re.compile(
+    r"^[a-z0-9._%+\-]+@[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9\-]*[a-z0-9])?)+$"
+)
+
 GENERIC_PREFIXES = {
     "noreply", "no-reply", "no_reply", "donotreply", "do-not-reply",
     "info", "infos", "contact", "contacts", "support", "help", "aide",
-    "admin", "administrator", "administrateur", "webmaster", "postmaster",
+    "admin", "administrator", "administrateur", "adm", "adv", "administration",
+    "webmaster", "postmaster",
     "sales", "commercial", "ventes", "hello", "bonjour", "salut",
     "newsletter", "news", "marketing", "communication", "press", "presse",
     "billing", "facturation", "compta", "comptabilite", "finance",
@@ -158,18 +202,132 @@ PERSONAL_DOMAINS = {
     "live.fr", "msn.com", "icloud.com", "me.com", "mac.com",
     "orange.fr", "wanadoo.fr", "free.fr", "sfr.fr", "neuf.fr", "bbox.fr",
     "laposte.net", "proton.me", "protonmail.com", "gmx.com", "gmx.fr",
-    "aol.com", "yandex.com", "mail.com", "zoho.com",
+    "aol.com", "yandex.com", "mail.com", "zoho.com", "ymail.com",
 }
 
 VALID_STATUSES = {"new", "contacted", "client", "followup", "unsubscribed"}
 
 
+def is_synthetic_email(email: str) -> bool:
+    em = (email or "").strip().lower()
+    return any(em.endswith(s) for s in SYNTHETIC_EMAIL_SUFFIXES)
+
+
+def is_whatsapp_synthetic_email(email: str) -> bool:
+    em = (email or "").strip().lower()
+    return any(em.endswith(s) for s in ("@whatsapp.local", "@s.whatsapp.net", "@c.us", "@g.us", "@lid"))
+
+
+def is_real_email(email: str) -> bool:
+    em = (email or "").strip().lower()
+    if not em or len(em) > 254 or is_synthetic_email(em):
+        return False
+    if not _EMAIL_SHAPE_RE.match(em):
+        return False
+    domain = em.split("@", 1)[1]
+    tld = domain.rsplit(".", 1)[-1]
+    if not (2 <= len(tld) <= 12) or not tld.isalpha():
+        return False
+    if tld in INVALID_EMAIL_TLDS:
+        return False
+    return True
+
+
+def repair_glued_email(email: str) -> str:
+    em = (email or "").strip().lower().strip(".,;:)>]\"' ")
+    if not em or "@" not in em or is_synthetic_email(em):
+        return em
+    local, domain = em.split("@", 1)
+    local = local.strip()
+    domain = domain.strip().strip(".")
+    if not local or not domain:
+        return em
+    # 1. Glued well-known webmail providers (e.g. gmail.compccontacts, yahoo.frpcbenin.csv)
+    for prov in GLUED_EMAIL_PROVIDER_DOMAINS:
+        if domain.startswith(prov) and len(domain) > len(prov) and domain[len(prov)] != ".":
+            clean_prov = "gmail.com" if prov == "googlemail.com" else prov
+            cand = f"{local}@{clean_prov}"
+            if is_real_email(cand):
+                return cand
+    # 2. Trailing file extension glued cleanly after a real TLD (e.g. foo@bar.tg.csv)
+    for ext in (".csv", ".xlsx", ".xls", ".docx", ".pdf", ".txt"):
+        if domain.endswith(ext) and len(domain) > len(ext):
+            cand_dom = domain[: -len(ext)].rstrip(".")
+            cand = f"{local}@{cand_dom}"
+            if is_real_email(cand):
+                return cand
+    # 3. Corporate domains with glued CSV export suffixes (e.g. .tgpccontacts, .frpcliste)
+    m = _CORP_GLUED_DOMAIN_RE.match(domain)
+    if m:
+        cand = f"{local}@{m.group(1)}"
+        if is_real_email(cand):
+            return cand
+    return f"{local}@{domain}"
+
+
+def sanitize_phone(phone: str, default_cc: str = "+228") -> str:
+    raw = str(phone or "").strip()
+    if not raw:
+        return ""
+    # Extract first plausible number when multiple are separated by / , ; | newline
+    parts = [p.strip() for p in re.split(r"[/,;\|\n]+", raw) if re.sub(r"\D+", "", p)]
+    candidates = parts or [raw]
+    cc_clean = re.sub(r"[^\d+]", "", default_cc or "+228")
+    if cc_clean and not cc_clean.startswith("+"):
+        cc_clean = "+" + cc_clean
+    for cand in candidates:
+        digits = re.sub(r"\D+", "", cand)
+        if digits.startswith("00"):
+            digits = digits[2:]
+        # Fix spurious leading '3' glued onto 11-digit Togo/Benin WhatsApp JIDs (12 digits total)
+        if len(digits) == 12 and re.match(r"^3(228[279]\d{7}|229[4569]\d{7})$", digits):
+            digits = digits[1:]
+        if not (8 <= len(digits) <= 15):
+            continue
+        if len(digits) == 8 and digits[0] in "279" and cc_clean:
+            return f"{cc_clean}{digits}"
+        return f"+{digits}"
+    return ""
+
+
+def clean_contact_tags(tags: str) -> str:
+    parts = [re.sub(r"\s+", " ", t.strip()) for t in str(tags or "").split(",") if t.strip()]
+    if not parts:
+        return ""
+    # Deduplicate case-insensitively while preserving order
+    deduped: List[str] = []
+    seen = set()
+    for p in parts:
+        pl = p.lower()
+        if pl not in seen:
+            seen.add(pl)
+            deduped.append(p)
+    # Remove redundant truncated `Groupe: X` when `Groupe WA: X...` exists, and bare `Groupe WA` if specific group exists
+    wa_group_bodies = [t[len("groupe wa:"):].strip().lower() for t in deduped if t.lower().startswith("groupe wa:")]
+    has_named_wa_group = bool(wa_group_bodies)
+    final: List[str] = []
+    for t in deduped:
+        tl = t.lower()
+        if has_named_wa_group and tl == "groupe wa":
+            continue
+        if tl.startswith("groupe:"):
+            body = tl[len("groupe:"):].strip()
+            if body and any(wb.startswith(body) for wb in wa_group_bodies):
+                continue
+        final.append(t)
+    return ", ".join(final)
+
+
 def classify_email(email: str) -> str:
     em = (email or "").strip().lower()
     if "@" not in em:
-        return "unknown"
+        return "none"
+    if is_whatsapp_synthetic_email(em):
+        return "whatsapp"
+    if is_synthetic_email(em) or not is_real_email(em):
+        return "none"
     local, domain = em.split("@", 1)
-    if local in GENERIC_PREFIXES or any(local.startswith(p + ".") or local.startswith(p + "-") for p in ("noreply", "no-reply", "support", "info", "contact")):
+    if local in GENERIC_PREFIXES or any(local.startswith(p + ".") or local.startswith(p + "-") for p in ("noreply", "no-reply", "support", "info", "contact", "adm", "adv", "admin")):
         return "generic"
     if domain in PERSONAL_DOMAINS:
         return "perso"
@@ -2628,7 +2786,7 @@ def upsert_contacts(
 
     with get_conn() as conn:
         for rec in records:
-            email = (rec.get("email") or "").strip().lower()
+            email = repair_glued_email((rec.get("email") or "").strip().lower())
             if not email or "@" not in email:
                 skipped += 1
                 continue
@@ -2636,6 +2794,10 @@ def upsert_contacts(
             first_name = (rec.get("first_name") or "").strip()
             last_name = (rec.get("last_name") or "").strip()
             full_name = (rec.get("full_name") or "").strip()
+            if full_name.isdigit() or re.match(r"^\+\d{7,}$", full_name.replace(" ", "")):
+                full_name = ""
+                first_name = ""
+                last_name = ""
             if not full_name and (first_name or last_name):
                 full_name = f"{first_name} {last_name}".strip()
             elif full_name and not first_name and not last_name:
@@ -2643,15 +2805,17 @@ def upsert_contacts(
                 first_name = parts[0]
                 last_name = parts[1] if len(parts) > 1 else ""
 
-            phone = (rec.get("phone") or "").strip()
+            phone = sanitize_phone(rec.get("phone") or "")
             company = (rec.get("company") or "").strip()
+            if company.lower() in FAKE_COMPANY_NAMES:
+                company = ""
             role = (rec.get("role") or "").strip()
             notes = (rec.get("notes") or "").strip()
             try:
                 deal_value = float(rec.get("deal_value") or 0)
             except (TypeError, ValueError):
                 deal_value = 0.0
-            tags = merge_tags(rec.get("tags") or "", extra_tag)
+            tags = clean_contact_tags(merge_tags(rec.get("tags") or "", extra_tag))
             status = (rec.get("status") or "new").strip().lower()
             if status not in VALID_STATUSES:
                 status = "new"
@@ -2745,6 +2909,40 @@ def upsert_contacts(
     }
 
 
+REAL_EMAIL_SQL = (
+    "TRIM(COALESCE(email, '')) != '' "
+    "AND email LIKE '%@%.%' "
+    "AND LOWER(email) NOT LIKE '%.local' "
+    "AND LOWER(email) NOT LIKE '%@s.whatsapp.net' "
+    "AND LOWER(email) NOT LIKE '%@c.us' "
+    "AND LOWER(email) NOT LIKE '%@g.us' "
+    "AND LOWER(email) NOT LIKE '%@lid' "
+    "AND LOWER(email) NOT LIKE '%@newsletter' "
+    "AND COALESCE(email_type, '') NOT IN ('whatsapp', 'none')"
+)
+
+VALID_WA_SQL = (
+    "(TRIM(COALESCE(phone, '')) != '' "
+    "OR LOWER(COALESCE(source_type, '')) IN ('whatsapp', 'whatsapp_group') "
+    "OR LOWER(email) LIKE '%@whatsapp.local' "
+    "OR LOWER(email) LIKE '%@s.whatsapp.net')"
+)
+
+VALID_NAME_SQL = (
+    "TRIM(COALESCE(full_name, '')) != '' "
+    "AND TRIM(COALESCE(full_name, '')) NOT GLOB '+[0-9]*' "
+    "AND TRIM(COALESCE(full_name, '')) NOT GLOB '[0-9]*'"
+)
+
+CHILD_CONTACT_TABLES = (
+    "contact_activities", "contact_tasks", "email_logs", "sequence_enrollments",
+    "form_submissions", "student_payments", "appointments",
+    "whatsapp_contacts", "whatsapp_messages", "wa_broadcast_recipients", "click_events",
+    "social_messages", "quotes", "event_registrations", "catalog_orders",
+    "privilege_vouchers", "placement_tests", "certificates",
+)
+
+
 def query_contacts(
     q: str = "",
     tag: str = "",
@@ -2756,6 +2954,8 @@ def query_contacts(
     country: str = "",
     min_score: int = 0,
     has_phone: bool = False,
+    channel: str = "",
+    has_name: bool = False,
     workspace_id: Optional[int] = None,
     sort_by: str = "updated_desc",
     page: int = 1,
@@ -2768,6 +2968,18 @@ def query_contacts(
     if workspace_id is not None:
         where.append("COALESCE(workspace_id, 1) = ?")
         params.append(int(workspace_id))
+
+    ch = (channel or "").strip().lower()
+    if ch == "email":
+        where.append(REAL_EMAIL_SQL)
+    elif ch == "whatsapp":
+        where.append(VALID_WA_SQL)
+    elif ch == "both":
+        where.append(REAL_EMAIL_SQL)
+        where.append("TRIM(COALESCE(phone, '')) != ''")
+
+    if has_name:
+        where.append(VALID_NAME_SQL)
 
     if q:
         like = f"%{q.strip()}%"
@@ -2809,13 +3021,13 @@ def query_contacts(
         params.append(int(min_score))
 
     if has_phone:
-        where.append("phone != ''")
+        where.append("TRIM(COALESCE(phone, '')) != ''")
 
     where_sql = f"WHERE {' AND '.join(where)}" if where else ""
 
     order_map = {
-        "score_desc": "lead_score DESC, updated_at DESC",
-        "name_asc": "LOWER(full_name) ASC, email ASC",
+        "score_desc": "lead_score DESC, CASE WHEN TRIM(COALESCE(full_name, '')) != '' THEN 0 ELSE 1 END ASC, updated_at DESC",
+        "name_asc": "CASE WHEN TRIM(COALESCE(full_name, '')) != '' THEN 0 ELSE 1 END ASC, LOWER(full_name) ASC, email ASC",
         "updated_desc": "updated_at DESC, id DESC",
         "tag_asc": "CASE WHEN TRIM(COALESCE(tags, '')) = '' THEN 1 ELSE 0 END ASC, LOWER(tags) ASC, updated_at DESC",
         "tag_desc": "CASE WHEN TRIM(COALESCE(tags, '')) = '' THEN 1 ELSE 0 END ASC, LOWER(tags) DESC, updated_at DESC",
@@ -2845,30 +3057,27 @@ def query_contacts(
 def reclassify_all_contacts() -> int:
     with get_conn() as conn:
         rows = conn.execute("SELECT id, email, email_type FROM contacts").fetchall()
-        updated = 0
+        updates = []
         for r in rows:
             t = classify_email(r["email"])
             if t != r["email_type"]:
-                conn.execute("UPDATE contacts SET email_type = ? WHERE id = ?", (t, r["id"]))
-                updated += 1
-        return updated
-
-
-SYNTHETIC_EMAIL_DOMAINS = ("@whatsapp.local", "@booking.local", "@radar.local")
+                updates.append((t, r["id"]))
+        if updates:
+            conn.executemany("UPDATE contacts SET email_type = ? WHERE id = ?", updates)
+        return len(updates)
 
 
 def _phone_match_key(phone: str) -> str:
     d = re.sub(r"\D+", "", str(phone or ""))
     if d.startswith("00"):
         d = d[2:]
-    if len(d) < 7:
+    if len(d) < 8 or len(d) > 15:
         return ""
     return d[-8:] if len(d) >= 8 else d
 
 
 def _is_synthetic_email(email: str) -> bool:
-    em = (email or "").strip().lower()
-    return any(em.endswith(s) for s in SYNTHETIC_EMAIL_DOMAINS)
+    return is_synthetic_email(email)
 
 
 def _normalize_email_alias(email: str) -> str:
@@ -3051,13 +3260,7 @@ def merge_contacts(primary_id: int, secondary_ids: List[int]) -> Dict[str, Any]:
             pass
 
         # Re-link all child records so no history/payments/orders/messages are orphaned
-        for tbl in (
-            "contact_activities", "contact_tasks", "email_logs", "sequence_enrollments",
-            "form_submissions", "student_payments", "appointments",
-            "whatsapp_contacts", "whatsapp_messages", "wa_broadcast_recipients", "click_events",
-            "social_messages", "quotes", "event_registrations", "catalog_orders",
-            "privilege_vouchers", "placement_tests", "certificates",
-        ):
+        for tbl in CHILD_CONTACT_TABLES:
             try:
                 conn.execute(
                     f"UPDATE {tbl} SET contact_id = ? WHERE contact_id IN ({placeholders})",
@@ -3106,31 +3309,543 @@ def auto_merge_phone_duplicates() -> Dict[str, Any]:
     return auto_merge_duplicates(["phone"])
 
 
+def _is_fake_website(website: str) -> bool:
+    w = (website or "").strip().lower()
+    if not w:
+        return False
+    bad_markers = (
+        ".local", "s.whatsapp.net", "whatsapp.net", "gmail.com", "googlemail.com",
+        "yahoo.", "hotmail.", "outlook.", "live.", "icloud.", "orange.fr",
+        "wanadoo.fr", "pccontacts", "pcliste", "pclisete", "pcbenin", "pcbase",
+    )
+    return any(m in w for m in bad_markers)
+
+
+def _is_phone_placeholder_name(name: str) -> bool:
+    s = re.sub(r"\s+", "", str(name or "").strip())
+    if not s:
+        return False
+    if "@" in s:
+        return True
+    return bool(re.match(r"^\+?\d{6,}$", s))
+
+
+def _row_needs_cleaning(row: Dict[str, Any]) -> bool:
+    em = (row.get("email") or "").strip().lower()
+    etype = (row.get("email_type") or "").strip().lower()
+    phone = (row.get("phone") or "").strip()
+    comp = (row.get("company") or "").strip().lower()
+    web = (row.get("website") or "").strip().lower()
+    fname = (row.get("full_name") or "").strip()
+    if is_whatsapp_synthetic_email(em):
+        if not em.endswith("@whatsapp.local") or etype != "whatsapp" or not sanitize_phone(phone):
+            return True
+    elif not is_synthetic_email(em):
+        if repair_glued_email(em) != em or not is_real_email(em) or etype in ("whatsapp", "none", "unknown", ""):
+            return True
+    if phone and sanitize_phone(phone) != phone:
+        return True
+    if comp in FAKE_COMPANY_NAMES or any(m in comp for m in ("pccontacts", "pcliste", "pcbenin")):
+        return True
+    if _is_fake_website(web):
+        return True
+    if _is_phone_placeholder_name(fname):
+        return True
+    return False
+
+
+_STATUS_RANK = {"unsubscribed": 0, "new": 1, "contacted": 2, "replied": 3, "followup": 4, "client": 5}
+
+
+def deep_clean_contacts_database(
+    workspace_id: Optional[int] = None,
+    dry_run: bool = False,
+) -> Dict[str, Any]:
+    """Purify, split, normalize, and deduplicate all contacts atomically and preserve child history."""
+    import enrichment
+
+    now = datetime.now().isoformat(timespec="seconds")
+    ws_clause = " WHERE COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_params = (int(workspace_id),) if workspace_id is not None else ()
+
+    with get_conn() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(f"SELECT * FROM contacts{ws_clause} ORDER BY id ASC", ws_params).fetchall()
+        ]
+        other_emails_map: Dict[str, int] = {}
+        if workspace_id is not None:
+            for er in conn.execute(
+                "SELECT id, LOWER(email) AS em FROM contacts WHERE COALESCE(workspace_id, 1) != ?",
+                (int(workspace_id),),
+            ).fetchall():
+                other_emails_map[er["em"]] = int(er["id"])
+
+        table_cids: Dict[str, set] = {}
+        protected_ids: set = set()
+        for tbl in CHILD_CONTACT_TABLES:
+            try:
+                cset = {
+                    int(r[0])
+                    for r in conn.execute(
+                        f"SELECT DISTINCT contact_id FROM {tbl} WHERE contact_id IS NOT NULL"
+                    ).fetchall()
+                }
+                table_cids[tbl] = cset
+                protected_ids.update(cset)
+            except sqlite3.OperationalError:
+                table_cids[tbl] = set()
+
+    total_before = len(rows)
+    counters = {
+        "repaired_glued_emails": 0,
+        "converted_wa_jids": 0,
+        "cleaned_invalid_phones": 0,
+        "cleaned_fake_companies": 0,
+        "cleaned_fake_websites": 0,
+        "cleaned_phone_names": 0,
+        "cleaned_tags": 0,
+        "reclassified": 0,
+        "deduced_names": 0,
+        "deduced_countries": 0,
+        "purged_unrecoverable": 0,
+        "merged_duplicates": 0,
+    }
+
+    originals = {int(r["id"]): dict(r) for r in rows}
+    surviving: List[Dict[str, Any]] = []
+    purge_ids: List[int] = []
+
+    # Pass 1: per-row sanitization in memory
+    for r in rows:
+        cid = int(r["id"])
+        is_prot = cid in protected_ids
+        raw_em = (r.get("email") or "").strip().lower()
+        raw_phone = (r.get("phone") or "").strip()
+        phone = sanitize_phone(raw_phone)
+        if raw_phone and not phone:
+            counters["cleaned_invalid_phones"] += 1
+
+        email = raw_em
+        source_type = (r.get("source_type") or "manual").strip()
+
+        # 1A. Handle raw WhatsApp JID emails (e.g. 322892502728@s.whatsapp.net)
+        if any(email.endswith(suf) for suf in ("@s.whatsapp.net", "@c.us", "@lid", "@g.us")):
+            local_digits = re.sub(r"\D+", "", email.split("@", 1)[0])
+            jid_phone = sanitize_phone(local_digits) if not email.endswith("@g.us") else ""
+            if jid_phone:
+                phone = phone or jid_phone
+                canon_digits = re.sub(r"\D+", "", phone)
+                email = f"wa.{canon_digits}@whatsapp.local"
+                if source_type in ("gdrive", "upload", "pc", "manual", ""):
+                    source_type = "whatsapp"
+                counters["converted_wa_jids"] += 1
+            elif phone:
+                canon_digits = re.sub(r"\D+", "", phone)
+                email = f"wa.{canon_digits}@whatsapp.local"
+                if source_type in ("gdrive", "upload", "pc", "manual", ""):
+                    source_type = "whatsapp"
+                counters["converted_wa_jids"] += 1
+            elif not is_prot:
+                purge_ids.append(cid)
+                counters["purged_unrecoverable"] += 1
+                continue
+        elif email.endswith("@whatsapp.local"):
+            wa_digits = re.sub(r"\D+", "", email.split("@", 1)[0])
+            wa_phone = sanitize_phone(wa_digits)
+            phone = phone or wa_phone
+            if phone:
+                canon_digits = re.sub(r"\D+", "", phone)
+                email = f"wa.{canon_digits}@whatsapp.local"
+        elif not is_synthetic_email(email):
+            repaired = repair_glued_email(email)
+            if repaired != email:
+                email = repaired
+                counters["repaired_glued_emails"] += 1
+            if not is_real_email(email):
+                if phone:
+                    canon_digits = re.sub(r"\D+", "", phone)
+                    email = f"wa.{canon_digits}@whatsapp.local"
+                    if source_type in ("gdrive", "upload", "pc", "manual", ""):
+                        source_type = "whatsapp"
+                    counters["converted_wa_jids"] += 1
+                elif not is_prot:
+                    purge_ids.append(cid)
+                    counters["purged_unrecoverable"] += 1
+                    continue
+
+        # Avoid cross-workspace UNIQUE(email) clash when scoped to a single workspace
+        if email != raw_em and email in other_emails_map:
+            email = raw_em
+
+        etype = classify_email(email)
+        if etype != (r.get("email_type") or ""):
+            counters["reclassified"] += 1
+
+        # Company & Website hygiene
+        company = re.sub(r"\s+", " ", (r.get("company") or "").strip())
+        comp_low = company.lower()
+        dom_stem = email.split("@", 1)[1].split(".", 1)[0].lower() if "@" in email else ""
+        if comp_low and (
+            comp_low in FAKE_COMPANY_NAMES
+            or any(m in comp_low for m in ("pccontacts", "pcliste", "pcbenin", "pcbase"))
+            or (etype in ("perso", "whatsapp", "none") and dom_stem and comp_low == dom_stem)
+        ):
+            company = ""
+            counters["cleaned_fake_companies"] += 1
+
+        website = (r.get("website") or "").strip()
+        if _is_fake_website(website):
+            website = ""
+            counters["cleaned_fake_websites"] += 1
+        elif etype == "pro" and not website and is_real_email(email):
+            _, dweb = enrichment.deduce_company_and_website(email, "pro")
+            website = dweb
+
+        if etype == "pro" and not company and is_real_email(email):
+            dcomp, _ = enrichment.deduce_company_and_website(email, "pro")
+            if dcomp and dcomp.lower() not in FAKE_COMPANY_NAMES:
+                company = dcomp
+
+        # Name hygiene
+        first_name = re.sub(r"\s+", " ", (r.get("first_name") or "").strip())
+        last_name = re.sub(r"\s+", " ", (r.get("last_name") or "").strip())
+        full_name = re.sub(r"\s+", " ", (r.get("full_name") or "").strip())
+        if _is_phone_placeholder_name(full_name):
+            full_name = ""
+            counters["cleaned_phone_names"] += 1
+        if _is_phone_placeholder_name(first_name):
+            first_name = ""
+        if _is_phone_placeholder_name(last_name):
+            last_name = ""
+        if full_name.isupper() and len(full_name) > 3:
+            full_name = full_name.title()
+        if first_name.isupper() and len(first_name) > 2:
+            first_name = first_name.title()
+        if last_name.isupper() and len(last_name) > 2:
+            last_name = last_name.title()
+        if not full_name and (first_name or last_name):
+            full_name = f"{first_name} {last_name}".strip()
+        if not full_name and etype in ("pro", "perso") and is_real_email(email):
+            df, dl, dfull = enrichment.deduce_name_from_email(email, etype)
+            if dfull:
+                first_name = first_name or df
+                last_name = last_name or dl
+                full_name = dfull
+                counters["deduced_names"] += 1
+
+        # Country deduction from valid phone or real pro TLD
+        country = (r.get("country") or "").strip()
+        if not country:
+            dc = enrichment.deduce_country(email if is_real_email(email) else "", phone, etype if is_real_email(email) else "none")
+            if dc:
+                country = dc
+                counters["deduced_countries"] += 1
+
+        raw_tags = r.get("tags") or ""
+        tags = clean_contact_tags(raw_tags)
+        if tags != raw_tags:
+            counters["cleaned_tags"] += 1
+
+        mx_status = (r.get("mx_status") or "unchecked").strip().lower()
+        if not is_real_email(email):
+            mx_status = "unchecked"
+
+        r["email"] = email
+        r["email_type"] = etype
+        r["phone"] = phone
+        r["company"] = company
+        r["website"] = website
+        r["first_name"] = first_name
+        r["last_name"] = last_name
+        r["full_name"] = full_name
+        r["country"] = country
+        r["tags"] = tags
+        r["source_type"] = source_type
+        r["mx_status"] = mx_status
+        r["lead_score"] = enrichment.compute_lead_score(r)
+        surviving.append(r)
+
+    # Pass 2: Union-Find deduplication across surviving rows (exact email, gmail alias, same phone within workspace)
+    n = len(surviving)
+    parent = list(range(n))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    seen_email: Dict[str, int] = {}
+    seen_alias: Dict[str, int] = {}
+    seen_phone: Dict[Tuple[int, str], int] = {}
+
+    for idx, r in enumerate(surviving):
+        em = r["email"].lower()
+        if em in seen_email:
+            _union(seen_email[em], idx)
+        else:
+            seen_email[em] = idx
+
+        if is_real_email(em):
+            al = _normalize_email_alias(em)
+            if al:
+                if al in seen_alias:
+                    _union(seen_alias[al], idx)
+                else:
+                    seen_alias[al] = idx
+
+        pkey = _phone_match_key(r.get("phone") or "")
+        if pkey:
+            ws_k = (int(r.get("workspace_id") or 1), pkey)
+            if ws_k in seen_phone:
+                _union(seen_phone[ws_k], idx)
+            else:
+                seen_phone[ws_k] = idx
+
+    groups: Dict[int, List[Dict[str, Any]]] = {}
+    for idx, r in enumerate(surviving):
+        groups.setdefault(_find(idx), []).append(r)
+
+    def _winner_key(c: Dict[str, Any]) -> Tuple[int, int, int, int, int]:
+        real_e = 1 if is_real_email(c.get("email") or "") else 0
+        prot = 1 if int(c["id"]) in protected_ids else 0
+        filled = sum(
+            1
+            for k in ("full_name", "phone", "company", "role", "website", "country", "tags")
+            if (c.get(k) or "").strip()
+        )
+        return (real_e, prot, int(c.get("lead_score") or 0), filled, -int(c["id"]))
+
+    winners: List[Dict[str, Any]] = []
+    relink_pairs: List[Tuple[int, int]] = []  # (loser_id, winner_id)
+    loser_ids: List[int] = []
+
+    for items in groups.values():
+        ordered = sorted(items, key=_winner_key, reverse=True)
+        w = ordered[0]
+        if len(ordered) > 1:
+            counters["merged_duplicates"] += len(ordered) - 1
+            alt_emails: List[str] = []
+            tags = w.get("tags") or ""
+            notes = w.get("notes") or ""
+            best_deal = float(w.get("deal_value") or 0)
+            best_status = (w.get("status") or "new").strip().lower()
+            for o in ordered[1:]:
+                for field in ("first_name", "last_name", "full_name", "phone", "company", "role", "website", "country", "industry", "assigned_to"):
+                    if not (w.get(field) or "").strip() and (o.get(field) or "").strip():
+                        w[field] = o[field]
+                best_deal = max(best_deal, float(o.get("deal_value") or 0))
+                o_st = (o.get("status") or "new").strip().lower()
+                if best_status != "unsubscribed" and o_st != "unsubscribed":
+                    if _STATUS_RANK.get(o_st, 1) > _STATUS_RANK.get(best_status, 1):
+                        best_status = o_st
+                tags = merge_tags(tags, o.get("tags") or "")
+                o_em = (o.get("email") or "").strip().lower()
+                if o_em and o_em != w["email"] and is_real_email(o_em) and o_em not in alt_emails:
+                    alt_emails.append(o_em)
+                if (o.get("notes") or "").strip() and o["notes"] not in notes:
+                    notes = (notes + "\n" + o["notes"]).strip()
+                lid = int(o["id"])
+                loser_ids.append(lid)
+                if lid in protected_ids:
+                    relink_pairs.append((lid, int(w["id"])))
+
+            if alt_emails:
+                extra_note = f"Emails fusionnés : {', '.join(alt_emails)}"
+                if extra_note not in notes:
+                    notes = (notes + "\n" + extra_note).strip()
+            w["tags"] = clean_contact_tags(tags)
+            w["notes"] = notes
+            w["deal_value"] = best_deal
+            w["status"] = best_status
+            w["lead_score"] = enrichment.compute_lead_score(w)
+        winners.append(w)
+
+    # Compute final preview stats
+    email_after = sum(1 for w in winners if is_real_email(w["email"]))
+    wa_after = sum(
+        1
+        for w in winners
+        if (w.get("phone") or "").strip()
+        or (w.get("source_type") or "") in ("whatsapp", "whatsapp_group")
+        or (w.get("email") or "").endswith("@whatsapp.local")
+    )
+    both_after = sum(1 for w in winners if is_real_email(w["email"]) and (w.get("phone") or "").strip())
+
+    # Identify rows whose persisted columns actually changed
+    update_tuples = []
+    for w in winners:
+        cid = int(w["id"])
+        orig = originals[cid]
+        if any(
+            [
+                w["email"] != (orig.get("email") or ""),
+                w["first_name"] != (orig.get("first_name") or ""),
+                w["last_name"] != (orig.get("last_name") or ""),
+                w["full_name"] != (orig.get("full_name") or ""),
+                w["phone"] != (orig.get("phone") or ""),
+                w["company"] != (orig.get("company") or ""),
+                (w.get("website") or "") != (orig.get("website") or ""),
+                (w.get("country") or "") != (orig.get("country") or ""),
+                w["tags"] != (orig.get("tags") or ""),
+                w["notes"] != (orig.get("notes") or ""),
+                w["status"] != (orig.get("status") or ""),
+                w["email_type"] != (orig.get("email_type") or ""),
+                w["mx_status"] != (orig.get("mx_status") or ""),
+                w["source_type"] != (orig.get("source_type") or ""),
+                int(w["lead_score"]) != int(orig.get("lead_score") or 0),
+                float(w.get("deal_value") or 0) != float(orig.get("deal_value") or 0),
+            ]
+        ):
+            update_tuples.append(
+                (
+                    w["email"], w["first_name"], w["last_name"], w["full_name"],
+                    w["phone"], w["company"], w.get("website") or "", w.get("country") or "",
+                    w["tags"], w["notes"], w["status"], w["email_type"], w["mx_status"],
+                    w["source_type"], int(w["lead_score"]), float(w.get("deal_value") or 0),
+                    now, cid,
+                )
+            )
+
+    if not dry_run:
+        with get_conn() as conn:
+            # 1. Relink child tables only for losers that actually appear in those tables
+            if relink_pairs:
+                loser_to_winner = {lid: wid for lid, wid in relink_pairs}
+                for tbl in CHILD_CONTACT_TABLES:
+                    hit_losers = [lid for lid, _ in relink_pairs if lid in table_cids.get(tbl, set())]
+                    if not hit_losers:
+                        continue
+                    if tbl == "sequence_enrollments":
+                        for lid in hit_losers:
+                            wid = loser_to_winner[lid]
+                            try:
+                                conn.execute(
+                                    "DELETE FROM sequence_enrollments WHERE contact_id = ? "
+                                    "AND sequence_id IN (SELECT sequence_id FROM sequence_enrollments WHERE contact_id = ?)",
+                                    (lid, wid),
+                                )
+                            except sqlite3.OperationalError:
+                                pass
+                    for lid in hit_losers:
+                        wid = loser_to_winner[lid]
+                        try:
+                            conn.execute(f"UPDATE {tbl} SET contact_id = ? WHERE contact_id = ?", (wid, lid))
+                        except (sqlite3.OperationalError, sqlite3.IntegrityError):
+                            pass
+
+            # 2. Delete losers & unrecoverable junk BEFORE updates so no UNIQUE(email) collides
+            all_delete_ids = list(dict.fromkeys(loser_ids + purge_ids))
+            for i in range(0, len(all_delete_ids), 450):
+                chunk = all_delete_ids[i : i + 450]
+                ph = ",".join("?" for _ in chunk)
+                conn.execute(f"DELETE FROM contacts WHERE id IN ({ph})", chunk)
+
+            # 3. Apply updates (handle rare email swaps safely via per-row fallback only on IntegrityError)
+            if update_tuples:
+                try:
+                    for i in range(0, len(update_tuples), 500):
+                        conn.executemany(
+                            """
+                            UPDATE contacts SET
+                                email = ?, first_name = ?, last_name = ?, full_name = ?,
+                                phone = ?, company = ?, website = ?, country = ?,
+                                tags = ?, notes = ?, status = ?, email_type = ?, mx_status = ?,
+                                source_type = ?, lead_score = ?, deal_value = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            update_tuples[i : i + 500],
+                        )
+                except sqlite3.IntegrityError:
+                    # Two surviving rows swapped emails; stage changed emails with temp prefix first
+                    conn.execute("SAVEPOINT sp_swap")
+                    for idx_u, row_u in enumerate(update_tuples):
+                        orig_em = originals[row_u[-1]]["email"]
+                        if row_u[0] != orig_em:
+                            conn.execute("UPDATE contacts SET email = ? WHERE id = ?", (f"__tmp_{row_u[-1]}_{idx_u}@tmp.local", row_u[-1]))
+                    conn.executemany(
+                        """
+                        UPDATE contacts SET
+                            email = ?, first_name = ?, last_name = ?, full_name = ?,
+                            phone = ?, company = ?, website = ?, country = ?,
+                            tags = ?, notes = ?, status = ?, email_type = ?, mx_status = ?,
+                            source_type = ?, lead_score = ?, deal_value = ?, updated_at = ?
+                        WHERE id = ?
+                        """,
+                        update_tuples,
+                    )
+                    conn.execute("RELEASE sp_swap")
+
+    return {
+        "ok": True,
+        "dry_run": dry_run,
+        "total_before": total_before,
+        "total_after": len(winners),
+        "email_contacts_after": email_after,
+        "whatsapp_contacts_after": wa_after,
+        "multichannel_after": both_after,
+        "updated_rows": len(update_tuples),
+        **counters,
+    }
+
+
 def get_quality_health() -> Dict[str, Any]:
+    with get_conn() as conn:
+        total = conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
+        invalid_mx = conn.execute("SELECT COUNT(*) FROM contacts WHERE mx_status = 'invalid'").fetchone()[0]
+        email_total = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL}").fetchone()[0]
+        wa_total = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE {VALID_WA_SQL}").fetchone()[0]
+        multi_total = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND TRIM(COALESCE(phone, '')) != ''"
+        ).fetchone()[0]
+        generic_cnt = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND email_type = 'generic'"
+        ).fetchone()[0]
+        missing_phone = conn.execute("SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(phone, '')) = ''").fetchone()[0]
+        missing_name = conn.execute("SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(full_name, '')) = ''").fetchone()[0]
+        s_wa_net_cnt = conn.execute("SELECT COUNT(*) FROM contacts WHERE LOWER(email) LIKE '%@s.whatsapp.net'").fetchone()[0]
+        synth_emails = conn.execute(
+            "SELECT COUNT(*) FROM contacts WHERE LOWER(email) LIKE '%.local' OR LOWER(email) LIKE '%@s.whatsapp.net'"
+        ).fetchone()[0]
+        light_rows = conn.execute(
+            "SELECT email, email_type, phone, company, website, full_name FROM contacts"
+        ).fetchall()
+
+    glued_cnt = 0
+    invalid_phones = 0
+    dirty_cnt = 0
+    for r in light_rows:
+        rd = dict(r)
+        em = (rd["email"] or "").strip().lower()
+        if not is_synthetic_email(em) and repair_glued_email(em) != em:
+            glued_cnt += 1
+        ph = (rd["phone"] or "").strip()
+        if ph and sanitize_phone(ph) != ph:
+            invalid_phones += 1
+        if _row_needs_cleaning(rd):
+            dirty_cnt += 1
+
     groups = find_duplicate_groups()
     phone_dups = sum(1 for g in groups if g["kind"] == "phone")
     name_dups = sum(1 for g in groups if g["kind"] == "name")
     email_dups = sum(1 for g in groups if g["kind"] == "email_norm")
 
-    with get_conn() as conn:
-        total = conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
-        invalid_mx = conn.execute("SELECT COUNT(*) FROM contacts WHERE mx_status = 'invalid'").fetchone()[0]
-        generic_cnt = conn.execute("SELECT COUNT(*) FROM contacts WHERE email_type = 'generic'").fetchone()[0]
-        missing_phone = conn.execute("SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(phone, '')) = ''").fetchone()[0]
-        missing_name = conn.execute("SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(full_name, '')) = ''").fetchone()[0]
-        synth_emails = conn.execute(
-            "SELECT COUNT(*) FROM contacts WHERE email LIKE '%@whatsapp.local' OR email LIKE '%@booking.local' OR email LIKE '%@radar.local'"
-        ).fetchone()[0]
-
     if total == 0:
         health_score = 100
     else:
         penalty = (
-            min(30, phone_dups * 5)
-            + min(15, name_dups * 2)
-            + min(25, int((invalid_mx / max(1, total)) * 100))
-            + min(15, int((generic_cnt / max(1, total)) * 40))
-            + min(15, int((missing_name / max(1, total)) * 30))
+            min(25, phone_dups * 5)
+            + min(10, name_dups * 2)
+            + min(25, int((dirty_cnt / max(1, total)) * 80))
+            + min(20, int((invalid_mx / max(1, total)) * 100))
+            + min(10, int((generic_cnt / max(1, total)) * 40))
+            + min(10, int((missing_name / max(1, total)) * 20))
         )
         health_score = max(0, min(100, 100 - penalty))
 
@@ -3143,6 +3858,13 @@ def get_quality_health() -> Dict[str, Any]:
         "invalid_mx": invalid_mx,
         "generic_emails": generic_cnt,
         "synthetic_emails": synth_emails,
+        "s_whatsapp_net_count": s_wa_net_cnt,
+        "glued_emails_count": glued_cnt,
+        "invalid_phones_count": invalid_phones,
+        "dirty_contacts_count": dirty_cnt,
+        "email_contacts_total": email_total,
+        "whatsapp_contacts_total": wa_total,
+        "multichannel_count": multi_total,
         "missing_phone": missing_phone,
         "missing_name": missing_name,
     }
@@ -3151,10 +3873,6 @@ def get_quality_health() -> Dict[str, Any]:
 def normalize_contacts_data(default_country_code: str = "+228") -> Dict[str, Any]:
     now = datetime.now().isoformat(timespec="seconds")
     updated = 0
-    cc = re.sub(r"[^\d+]", "", default_country_code or "+228")
-    if cc and not cc.startswith("+"):
-        cc = "+" + cc
-
     with get_conn() as conn:
         rows = [dict(r) for r in conn.execute("SELECT id, first_name, last_name, full_name, phone, tags FROM contacts").fetchall()]
         updates = []
@@ -3162,6 +3880,8 @@ def normalize_contacts_data(default_country_code: str = "+228") -> Dict[str, Any
             fn = re.sub(r"\s+", " ", (r["first_name"] or "").strip())
             ln = re.sub(r"\s+", " ", (r["last_name"] or "").strip())
             full = re.sub(r"\s+", " ", (r["full_name"] or "").strip())
+            if _is_phone_placeholder_name(full):
+                full = ""
             if full.isupper() and len(full) > 3:
                 full = full.title()
             if fn.isupper() and len(fn) > 2:
@@ -3170,17 +3890,8 @@ def normalize_contacts_data(default_country_code: str = "+228") -> Dict[str, Any
                 ln = ln.title()
 
             raw_phone = (r["phone"] or "").strip()
-            norm_phone = raw_phone
-            if raw_phone:
-                digits = re.sub(r"\D+", "", raw_phone)
-                if digits.startswith("00"):
-                    digits = digits[2:]
-                if len(digits) == 8 and cc:
-                    norm_phone = f"{cc}{digits}"
-                elif len(digits) >= 7:
-                    norm_phone = f"+{digits}"
-
-            norm_tags = merge_tags(r["tags"] or "", "")
+            norm_phone = sanitize_phone(raw_phone, default_cc=default_country_code or "+228")
+            norm_tags = clean_contact_tags(r["tags"] or "")
 
             if (fn, ln, full, norm_phone, norm_tags) != (
                 r["first_name"] or "", r["last_name"] or "", r["full_name"] or "",
@@ -3220,6 +3931,30 @@ def get_stats(workspace_id: Optional[int] = None) -> Dict[str, Any]:
 
     with get_conn() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM contacts{ws_clause}", ws_params).fetchone()[0]
+        email_contacts_total = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL}{ws_and}", ws_params
+        ).fetchone()[0]
+        email_pro_count = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND email_type = 'pro'{ws_and}", ws_params
+        ).fetchone()[0]
+        email_perso_count = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND email_type = 'perso'{ws_and}", ws_params
+        ).fetchone()[0]
+        email_generic_count = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND email_type = 'generic'{ws_and}", ws_params
+        ).fetchone()[0]
+        whatsapp_contacts_total = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {VALID_WA_SQL}{ws_and}", ws_params
+        ).fetchone()[0]
+        multichannel_count = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND TRIM(COALESCE(phone, '')) != ''{ws_and}",
+            ws_params,
+        ).fetchone()[0]
+        whatsapp_only_count = conn.execute(
+            f"SELECT COUNT(*) FROM contacts WHERE {VALID_WA_SQL} AND NOT ({REAL_EMAIL_SQL}){ws_and}",
+            ws_params,
+        ).fetchone()[0]
+
         by_source = {
             r["source_type"]: r["cnt"]
             for r in conn.execute(
@@ -3262,7 +3997,10 @@ def get_stats(workspace_id: Optional[int] = None) -> Dict[str, Any]:
                 ws_params,
             ).fetchall()
         }
-        emails = [r["email"] for r in conn.execute(f"SELECT email FROM contacts{ws_clause}", ws_params).fetchall()]
+        light_rows = conn.execute(
+            f"SELECT email, email_type, phone, company, website, full_name FROM contacts{ws_clause}",
+            ws_params,
+        ).fetchall()
         tags_rows = [
             r["tags"]
             for r in conn.execute(f"SELECT tags FROM contacts WHERE tags != ''{ws_and}", ws_params).fetchall()
@@ -3285,10 +4023,15 @@ def get_stats(workspace_id: Optional[int] = None) -> Dict[str, Any]:
         ]
 
     domain_counts: Dict[str, int] = {}
-    for e in emails:
-        if "@" in e:
-            d = e.split("@", 1)[1].lower()
+    dirty_contacts_count = 0
+    for row in light_rows:
+        rd = dict(row)
+        e = (rd["email"] or "").strip().lower()
+        if is_real_email(e) and "@" in e:
+            d = e.split("@", 1)[1]
             domain_counts[d] = domain_counts.get(d, 0) + 1
+        if _row_needs_cleaning(rd):
+            dirty_contacts_count += 1
 
     tag_counts: Dict[str, int] = {}
     for ts in tags_rows:
@@ -3302,6 +4045,14 @@ def get_stats(workspace_id: Optional[int] = None) -> Dict[str, Any]:
 
     return {
         "total_contacts": total,
+        "email_contacts_total": int(email_contacts_total or 0),
+        "email_pro_count": int(email_pro_count or 0),
+        "email_perso_count": int(email_perso_count or 0),
+        "email_generic_count": int(email_generic_count or 0),
+        "whatsapp_contacts_total": int(whatsapp_contacts_total or 0),
+        "whatsapp_only_count": int(whatsapp_only_count or 0),
+        "multichannel_count": int(multichannel_count or 0),
+        "dirty_contacts_count": int(dirty_contacts_count),
         "unique_domains": len(domain_counts),
         "imports_count": imports_count,
         "by_source": by_source,

@@ -1,6 +1,8 @@
 const state = {
   page: 1,
   perPage: 50,
+  contactChannel: "email",
+  hasNameOnly: false,
   contacts: [],
   selectedContactIds: new Set(),
   driveLoaded: false,
@@ -377,11 +379,51 @@ document.querySelectorAll(".subtab").forEach((btn) => {
 async function loadStats() {
   try {
     const s = await api("/api/stats");
-    $("statTotal").textContent = s.total_contacts;
-    $("navTotalBadge").textContent = s.total_contacts;
-    $("statPro").textContent = s.by_email_type.pro || 0;
-    $("statGdrive").textContent = s.by_source.gdrive || 0;
-    $("statLocal").textContent = (s.by_source.pc || 0) + (s.by_source.upload || 0);
+    const totalAll = Number(s.total_contacts || 0);
+    const emailTotal = Number(s.email_contacts_total ?? totalAll);
+    const emailPro = Number(s.email_pro_count ?? s.by_email_type?.pro ?? 0);
+    const emailPerso = Number(s.email_perso_count ?? s.by_email_type?.perso ?? 0);
+    const waTotal = Number(s.whatsapp_contacts_total ?? 0);
+    const waOnly = Number(s.whatsapp_only_count ?? 0);
+    const bothTotal = Number(s.multichannel_count ?? 0);
+    const dirtyCnt = Number(s.dirty_contacts_count ?? 0);
+
+    if ($("navTotalBadge")) $("navTotalBadge").textContent = emailTotal.toLocaleString("fr-FR");
+    if ($("chCountEmail")) $("chCountEmail").textContent = emailTotal.toLocaleString("fr-FR");
+    if ($("chCountWa")) $("chCountWa").textContent = waTotal.toLocaleString("fr-FR");
+    if ($("chCountBoth")) $("chCountBoth").textContent = bothTotal.toLocaleString("fr-FR");
+    if ($("chCountAll")) $("chCountAll").textContent = totalAll.toLocaleString("fr-FR");
+
+    if ($("statTotal")) $("statTotal").textContent = totalAll.toLocaleString("fr-FR");
+    if ($("statPro")) $("statPro").textContent = emailPro.toLocaleString("fr-FR");
+    if ($("statGdrive")) $("statGdrive").textContent = Number(s.by_source?.gdrive || 0).toLocaleString("fr-FR");
+    if ($("statLocal")) $("statLocal").textContent = Number((s.by_source?.pc || 0) + (s.by_source?.upload || 0)).toLocaleString("fr-FR");
+
+    if ($("statEmailTotal")) $("statEmailTotal").textContent = emailTotal.toLocaleString("fr-FR");
+    if ($("statEmailSub")) $("statEmailSub").textContent = `${emailPro.toLocaleString("fr-FR")} Pro · ${emailPerso.toLocaleString("fr-FR")} Perso`;
+    if ($("statWaTotal")) $("statWaTotal").textContent = waTotal.toLocaleString("fr-FR");
+    if ($("statWaSub")) $("statWaSub").textContent = `${waOnly.toLocaleString("fr-FR")} WA seuls · ${bothTotal.toLocaleString("fr-FR")} Multi-canal`;
+    if ($("statBothTotal")) $("statBothTotal").textContent = bothTotal.toLocaleString("fr-FR");
+
+    const estHealth = dirtyCnt === 0 ? 100 : Math.max(12, Math.round(100 - Math.min(75, (dirtyCnt / Math.max(1, totalAll)) * 120)));
+    if ($("statHealthScore")) {
+      $("statHealthScore").textContent = `${estHealth}%`;
+      $("statHealthScore").style.color = estHealth >= 90 ? "#15803d" : estHealth >= 65 ? "#d97706" : "#dc2626";
+    }
+    if ($("statHealthSub")) {
+      $("statHealthSub").textContent = dirtyCnt === 0
+        ? "✅ Base certifiée sans anomalie"
+        : `${dirtyCnt.toLocaleString("fr-FR")} anomalie(s) à purifier`;
+    }
+    const dirtyBadge = $("dirtyBadgeCount");
+    if (dirtyBadge) {
+      if (dirtyCnt > 0) {
+        dirtyBadge.textContent = dirtyCnt.toLocaleString("fr-FR");
+        dirtyBadge.classList.remove("hidden");
+      } else {
+        dirtyBadge.classList.add("hidden");
+      }
+    }
 
     const tagOpts =
       '<option value="">Tous les tags</option>' +
@@ -874,15 +916,170 @@ $("backupDriveBtn").addEventListener("click", async () => {
 
 let nlHasPhone = false;
 
+function isRealEmailClient(email) {
+  const em = String(email || "").trim().toLowerCase();
+  if (!em || !em.includes("@")) return false;
+  if (
+    em.endsWith(".local") ||
+    em.endsWith("@s.whatsapp.net") ||
+    em.endsWith("@c.us") ||
+    em.endsWith("@g.us") ||
+    em.endsWith("@lid") ||
+    em.endsWith("@newsletter")
+  ) return false;
+  const dom = em.split("@")[1] || "";
+  if (!dom.includes(".")) return false;
+  const tld = dom.split(".").pop() || "";
+  if (["csv", "xlsx", "xls", "docx", "doc", "pdf", "db", "png", "jpg", "jpeg", "local"].includes(tld)) return false;
+  return true;
+}
+
+function formatPhonePretty(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  const d = s.replace(/\D+/g, "");
+  if (!d) return s;
+  if (/^(228|229|226|223|221|227)\d{8}$/.test(d)) {
+    const cc = d.slice(0, 3);
+    const rest = d.slice(3);
+    return `+${cc} ${rest.slice(0, 2)} ${rest.slice(2, 4)} ${rest.slice(4, 6)} ${rest.slice(6, 8)}`;
+  }
+  if (/^225\d{10}$/.test(d)) {
+    const rest = d.slice(3);
+    return `+225 ${rest.slice(0, 2)} ${rest.slice(2, 4)} ${rest.slice(4, 6)} ${rest.slice(6, 8)} ${rest.slice(8, 10)}`;
+  }
+  if (/^33\d{9}$/.test(d)) {
+    return `+33 ${d[2]} ${d.slice(3, 5)} ${d.slice(5, 7)} ${d.slice(7, 9)} ${d.slice(9, 11)}`;
+  }
+  if (/^1\d{10}$/.test(d)) {
+    return `+1 (${d.slice(1, 4)}) ${d.slice(4, 7)}-${d.slice(7, 11)}`;
+  }
+  return `+${d}`;
+}
+
+function countryFlag(country, phone) {
+  const c = String(country || "").trim().toLowerCase();
+  const byName = {
+    "togo": "🇹🇬", "bénin": "🇧🇯", "benin": "🇧🇯", "côte d'ivoire": "🇨🇮", "cote d'ivoire": "🇨🇮",
+    "sénégal": "🇸🇳", "senegal": "🇸🇳", "mali": "🇲🇱", "burkina faso": "🇧🇫", "cameroun": "🇨🇲",
+    "gabon": "🇬🇦", "congo": "🇨🇬", "rd congo": "🇨🇩", "france": "🇫🇷", "canada": "🇨🇦",
+    "usa / canada": "🇺🇸", "états-unis": "🇺🇸", "belgique": "🇧🇪", "suisse": "🇨🇭",
+    "maroc": "🇲🇦", "tunisie": "🇹🇳", "algérie": "🇩🇿", "royaume-uni": "🇬🇧", "allemagne": "🇩🇪",
+    "italie": "🇮🇹", "espagne": "🇪🇸", "luxembourg": "🇱🇺", "émirats arabes unis": "🇦🇪",
+  };
+  if (byName[c]) return byName[c];
+  const d = String(phone || "").replace(/\D+/g, "");
+  if (d.startsWith("228")) return "🇹🇬";
+  if (d.startsWith("229")) return "🇧🇯";
+  if (d.startsWith("225")) return "🇨🇮";
+  if (d.startsWith("221")) return "🇸🇳";
+  if (d.startsWith("223")) return "🇲🇱";
+  if (d.startsWith("226")) return "🇧🇫";
+  if (d.startsWith("237")) return "🇨🇲";
+  if (d.startsWith("241")) return "🇬🇦";
+  if (d.startsWith("33")) return "🇫🇷";
+  if (d.startsWith("1")) return "🇺🇸";
+  return "";
+}
+
+function renderCompactTags(rawTags) {
+  const rawList = String(rawTags || "").split(",").map((t) => t.trim()).filter(Boolean);
+  if (!rawList.length) return '<span style="color:#cbd5e1">—</span>';
+  const hasNamedWa = rawList.some((t) => t.toLowerCase().startsWith("groupe wa:"));
+  const cleaned = [];
+  const seen = new Set();
+  for (const t of rawList) {
+    const low = t.toLowerCase();
+    if (hasNamedWa && low === "groupe wa") continue;
+    if (!seen.has(low)) {
+      seen.add(low);
+      cleaned.push(t);
+    }
+  }
+  const shown = cleaned.slice(0, 2);
+  const rest = cleaned.slice(2);
+  let html = shown.map((clean) => {
+    const shortTxt = clean.length > 26 ? clean.slice(0, 24) + "…" : clean;
+    return `<span class="badge badge-tag clickable-tag" data-tag="${esc(clean)}" style="cursor:pointer;" title="${esc(clean)} — Cliquer pour filtrer">${esc(shortTxt)}</span>`;
+  }).join("");
+  if (rest.length) {
+    html += ` <span class="badge tag-overflow-pill" title="${esc(cleaned.join(" · "))}">+${rest.length}</span>`;
+  }
+  return html;
+}
+
+function updateChannelChrome() {
+  const ch = state.contactChannel || "email";
+  document.querySelectorAll("#contactChannelSwitcher .channel-tab").forEach((btn) => {
+    const active = btn.dataset.channel === ch;
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-selected", active ? "true" : "false");
+  });
+  const isWa = ch === "whatsapp";
+  $("filterEmailType")?.classList.toggle("hidden", isWa);
+  $("filterMx")?.classList.toggle("hidden", isWa);
+  $("filterDomain")?.classList.toggle("hidden", isWa);
+  if ($("copyEmailsBtn")) {
+    $("copyEmailsBtn").textContent = isWa ? "📋 Copier numéros WA" : "📋 Copier emails";
+    $("copyEmailsBtn").title = isWa
+      ? "Copier tous les numéros WhatsApp éligibles"
+      : "Copier les emails éligibles (hors désinscrits)";
+  }
+  const thead = $("contactsThead");
+  const modeKey = isWa ? "wa" : "email";
+  if (thead && thead.dataset.renderedChannel !== modeKey) {
+    thead.dataset.renderedChannel = modeKey;
+    if (isWa) {
+      thead.innerHTML = `
+        <tr>
+          <th class="col-check"><input type="checkbox" id="selectAllContacts" /></th>
+          <th>Contact</th>
+          <th>Numéro WhatsApp &amp; Pays</th>
+          <th>Email associé</th>
+          <th>Groupes &amp; Tags</th>
+          <th>Statut</th>
+          <th class="col-actions">Actions</th>
+        </tr>`;
+    } else {
+      thead.innerHTML = `
+        <tr>
+          <th class="col-check"><input type="checkbox" id="selectAllContacts" /></th>
+          <th>Identité</th>
+          <th>Adresse Email</th>
+          <th>Organisation &amp; Pays</th>
+          <th>Score &amp; Statut</th>
+          <th>Tags</th>
+          <th class="col-actions">Actions</th>
+        </tr>`;
+    }
+    const selAll = $("selectAllContacts");
+    if (selAll) {
+      selAll.addEventListener("change", (e) => {
+        document.querySelectorAll(".contact-check").forEach((cb) => {
+          cb.checked = e.target.checked;
+          const id = Number(cb.dataset.id);
+          if (cb.checked) state.selectedContactIds.add(id);
+          else state.selectedContactIds.delete(id);
+        });
+        updateBulkBar();
+      });
+    }
+  }
+}
+
 function getFilterParams() {
   const params = new URLSearchParams();
+  params.set("channel", state.contactChannel || "email");
+  if (state.hasNameOnly) params.set("has_name", "1");
   if ($("searchInput").value.trim()) params.set("q", $("searchInput").value.trim());
   if ($("filterStatus").value) params.set("status", $("filterStatus").value);
-  if ($("filterEmailType").value) params.set("email_type", $("filterEmailType").value);
-  if ($("filterMx").value) params.set("mx_status", $("filterMx").value);
+  if (state.contactChannel !== "whatsapp") {
+    if ($("filterEmailType").value) params.set("email_type", $("filterEmailType").value);
+    if ($("filterMx").value) params.set("mx_status", $("filterMx").value);
+    if ($("filterDomain").value) params.set("domain", $("filterDomain").value);
+  }
   if ($("filterSource").value) params.set("source_type", $("filterSource").value);
   if ($("filterTag").value) params.set("tag", $("filterTag").value);
-  if ($("filterDomain").value) params.set("domain", $("filterDomain").value);
   if ($("filterCountry").value) params.set("country", $("filterCountry").value);
   if (Number($("filterMinScore").value) > 0) params.set("min_score", $("filterMinScore").value);
   if ($("sortBy").value) params.set("sort_by", $("sortBy").value);
@@ -933,68 +1130,126 @@ function statusBadge(st) {
 }
 
 async function loadContacts() {
+  updateChannelChrome();
+  const ch = state.contactChannel || "email";
+  const isWaView = ch === "whatsapp";
   const params = getFilterParams();
   params.set("page", state.page);
   params.set("per_page", state.perPage);
 
   try {
     const data = await api(`/api/contacts?${params.toString()}`);
-    state.contacts = data.items;
+    state.contacts = data.items || [];
     state.selectedContactIds.clear();
     updateBulkBar();
-    $("selectAllContacts").checked = false;
+    if ($("selectAllContacts")) $("selectAllContacts").checked = false;
 
     const tbody = $("contactsTbody");
-    if (!data.items.length) {
+    if (!state.contacts.length) {
       tbody.innerHTML =
-        '<tr><td colspan="9" class="empty-cell">Aucun contact trouvé avec ces filtres.</td></tr>';
+        '<tr><td colspan="7" class="empty-cell">Aucun contact trouvé dans cette vue. Essayez de réinitialiser les filtres.</td></tr>';
     } else {
-      tbody.innerHTML = data.items
+      tbody.innerHTML = state.contacts
         .map((c) => {
-          const initials = (c.full_name || c.email || "?").slice(0, 2).toUpperCase();
-          const tagsHtml = c.tags
-            ? c.tags
-              .split(",")
-              .map((t) => {
-                const clean = t.trim();
-                return `<span class="badge badge-tag clickable-tag" data-tag="${esc(clean)}" style="cursor:pointer;" title="Cliquer pour filtrer par ce tag">${esc(clean)}</span>`;
-              })
-              .join("")
-            : '<span style="color:#cbd5e1">—</span>';
-          const webLink = c.website
-            ? `<a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer" style="font-size:11.5px;color:#4f46e5;text-decoration:none;">🌐</a>`
+          const hasRealEm = isRealEmailClient(c.email);
+          const rawName = (c.full_name || "").trim();
+          const hasHumanName = Boolean(rawName && !/^\+?\d[\d\s\-]{5,}$/.test(rawName));
+          const displayName = hasHumanName
+            ? rawName
+            : isWaView
+              ? "Contact WhatsApp"
+              : "Sans nom";
+          const initials = hasHumanName
+            ? rawName.split(/\s+/).slice(0, 2).map((w) => w[0] || "").join("").toUpperCase() || "?"
+            : isWaView ? "WA" : (c.email || "?").slice(0, 2).toUpperCase();
+          const avatarCls = c.status === "client"
+            ? "avatar avatar-vip"
+            : isWaView || !hasRealEm
+              ? "avatar avatar-wa"
+              : c.email_type === "pro"
+                ? "avatar avatar-pro"
+                : "avatar";
+
+          const flag = countryFlag(c.country, c.phone);
+          const prettyPhone = formatPhonePretty(c.phone);
+          const tagsHtml = renderCompactTags(c.tags);
+          const webLink = c.website && !String(c.website).includes(".local") && !String(c.website).includes("whatsapp.net")
+            ? `<a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer" title="${esc(c.website)}" style="font-size:11.5px;color:#4f46e5;text-decoration:none;margin-left:4px;">🌐</a>`
             : "";
+
+          if (isWaView) {
+            return `
+              <tr>
+                <td class="col-check"><input type="checkbox" class="contact-check" data-id="${c.id}" /></td>
+                <td>
+                  <div class="contact-cell">
+                    <div class="${avatarCls}">${esc(initials)}</div>
+                    <div>
+                      <div class="contact-name" style="${hasHumanName ? "" : "color:#64748b;font-weight:500;"}">${esc(displayName)}</div>
+                      <div class="contact-role">${esc(c.company || c.role || "") || sourceBadge(c.source_type)}</div>
+                    </div>
+                  </div>
+                </td>
+                <td>
+                  ${prettyPhone
+                    ? `<button type="button" class="wa-phone-pill wa-copy-phone" data-copy="${esc(c.phone)}" title="Cliquer pour copier ${esc(prettyPhone)}">💬 ${esc(prettyPhone)}</button>`
+                    : '<span style="color:#94a3b8;">—</span>'}
+                  ${c.country ? `<div class="contact-role" style="margin-top:3px;">${flag} ${esc(c.country)}</div>` : ""}
+                </td>
+                <td>
+                  ${hasRealEm
+                    ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div><div>${emailTypeBadge(c.email_type)}</div>`
+                    : '<span class="contact-role" style="color:#94a3b8;">WhatsApp uniquement</span>'}
+                </td>
+                <td>${tagsHtml}</td>
+                <td>
+                  <div>${statusBadge(c.status)}</div>
+                  <div style="margin-top:3px;">${scoreBadge(c.lead_score)}</div>
+                </td>
+                <td class="col-actions">
+                  ${c.phone ? `<button class="icon-btn" data-wa="${c.id}" title="Envoyer message WhatsApp">💬</button>` : ""}
+                  ${c.phone ? `<button class="icon-btn" data-call="${c.id}" title="Appeler ${esc(prettyPhone)}">📞</button>` : ""}
+                  <button class="icon-btn" data-prof="${c.id}" title="Fiche 360° &amp; Historique">👁</button>
+                  <button class="icon-btn" data-edit="${c.id}" title="Modifier">✎</button>
+                  <button class="icon-btn danger" data-del="${c.id}" title="Supprimer">🗑</button>
+                </td>
+              </tr>
+            `;
+          }
+
           return `
             <tr>
               <td class="col-check"><input type="checkbox" class="contact-check" data-id="${c.id}" /></td>
               <td>
                 <div class="contact-cell">
-                  <div class="avatar">${esc(initials)}</div>
+                  <div class="${avatarCls}">${esc(initials)}</div>
                   <div>
-                    <div class="contact-name">${esc(c.full_name || "Sans nom")}</div>
-                    ${c.role ? `<div class="contact-role">${esc(c.role)}</div>` : ""}
+                    <div class="contact-name" style="${hasHumanName ? "" : "color:#64748b;font-weight:500;"}">${esc(displayName)}</div>
+                    <div class="contact-role">${esc(c.role || "")}${!c.role && prettyPhone ? `${flag ? flag + " " : ""}${esc(prettyPhone)}` : ""}</div>
                   </div>
                 </div>
               </td>
               <td>
-                <div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div>
-                <div>${emailTypeBadge(c.email_type)}${mxBadge(c.mx_status)}</div>
+                ${hasRealEm
+                  ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div>
+                     <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px;">${emailTypeBadge(c.email_type)}${mxBadge(c.mx_status)}</div>`
+                  : `<div style="color:#64748b;font-size:12px;">💬 ${esc(prettyPhone || "Contact WhatsApp")}</div>`}
               </td>
-              <td>${scoreBadge(c.lead_score)}</td>
-              <td>${statusBadge(c.status)}</td>
               <td>
-                <div>${esc(c.company || "—")} ${webLink} ${c.industry ? `<span class="badge badge-manual">${esc(c.industry)}</span>` : ""}</div>
-                <div class="contact-role">${[c.country, c.phone].filter(Boolean).map(esc).join(" · ") || ""}</div>
+                <div><strong>${esc(c.company || "—")}</strong>${webLink} ${c.industry ? `<span class="badge badge-manual">${esc(c.industry)}</span>` : ""}</div>
+                <div class="contact-role">${[c.country ? `${flag ? flag + " " : ""}${c.country}` : "", (c.role && prettyPhone) ? prettyPhone : ""].filter(Boolean).map(esc).join(" · ") || ""}</div>
               </td>
-              <td>${tagsHtml}</td>
               <td>
-                ${sourceBadge(c.source_type)}
-                <span class="source-detail" title="${esc(c.source_detail)}">${esc(c.source_detail)}</span>
+                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">${scoreBadge(c.lead_score)}${statusBadge(c.status)}</div>
+              </td>
+              <td>
+                <div>${tagsHtml}</div>
+                <div class="contact-role" style="margin-top:2px;">${sourceBadge(c.source_type)}</div>
               </td>
               <td class="col-actions">
-                ${c.phone ? `<button class="icon-btn" data-call="${c.id}" title="Appeler ${esc(c.phone)}">📞</button>` : ""}
+                ${hasRealEm ? `<button class="icon-btn" data-direct-mail="${c.id}" title="Envoyer un email direct à ${esc(c.email)}">✉️</button>` : ""}
                 ${c.phone ? `<button class="icon-btn" data-wa="${c.id}" title="Contacter sur WhatsApp">💬</button>` : ""}
-                <button class="icon-btn" data-prof="${c.id}" title="Fiche 360° & Rappels">👁</button>
+                <button class="icon-btn" data-prof="${c.id}" title="Fiche 360° &amp; Rappels">👁</button>
                 <button class="icon-btn" data-edit="${c.id}" title="Modifier">✎</button>
                 <button class="icon-btn danger" data-del="${c.id}" title="Supprimer">🗑</button>
               </td>
@@ -1005,7 +1260,7 @@ async function loadContacts() {
     }
 
     $("paginationBar").innerHTML = `
-      <span>Affichage de ${data.items.length} sur ${data.total} contact(s) — Page ${data.page} / ${data.pages}</span>
+      <span>Affichage de ${state.contacts.length} sur ${Number(data.total || 0).toLocaleString("fr-FR")} contact(s) — Page ${data.page} / ${data.pages}</span>
       <div class="pagination-btns">
         <button class="btn btn-secondary btn-sm" id="prevPageBtn" ${data.page <= 1 ? "disabled" : ""}>← Précédent</button>
         <button class="btn btn-secondary btn-sm" id="nextPageBtn" ${data.page >= data.pages ? "disabled" : ""}>Suivant →</button>
@@ -1026,6 +1281,18 @@ async function loadContacts() {
       a.addEventListener("click", () => {
         navigator.clipboard.writeText(a.dataset.copy);
         toast(`Email copié : ${a.dataset.copy}`, "success");
+      });
+    });
+    tbody.querySelectorAll(".wa-copy-phone").forEach((b) => {
+      b.addEventListener("click", () => {
+        navigator.clipboard.writeText(b.dataset.copy);
+        toast(`Numéro WhatsApp copié : ${b.dataset.copy}`, "success");
+      });
+    });
+    tbody.querySelectorAll("[data-direct-mail]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const c = state.contacts.find((x) => x.id === Number(btn.dataset.directMail));
+        if (c && typeof openDirectEmailModal === "function") openDirectEmailModal(c);
       });
     });
     tbody.querySelectorAll("[data-call]").forEach((btn) => {
@@ -1065,7 +1332,7 @@ function updateBulkBar() {
   $("bulkBar").classList.toggle("hidden", n === 0);
 }
 
-$("selectAllContacts").addEventListener("change", (e) => {
+$("selectAllContacts")?.addEventListener("change", (e) => {
   document.querySelectorAll(".contact-check").forEach((cb) => {
     cb.checked = e.target.checked;
     const id = Number(cb.dataset.id);
@@ -1136,10 +1403,29 @@ $("searchInput").addEventListener("input", () => {
   $(id).addEventListener("change", () => { state.page = 1; loadContacts(); });
 });
 $("resetFiltersBtn").addEventListener("click", () => {
-  ["searchInput", "nlSearchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => ($(id).value = ""));
+  ["searchInput", "nlSearchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => {
+    if ($(id)) $(id).value = "";
+  });
   $("filterMinScore").value = "0";
   nlHasPhone = false;
+  state.hasNameOnly = false;
+  $("filterHasNameBtn")?.classList.remove("active");
   $("nlBadges").classList.add("hidden");
+  state.page = 1;
+  loadContacts();
+});
+
+document.querySelectorAll("#contactChannelSwitcher .channel-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.contactChannel = btn.dataset.channel || "email";
+    state.page = 1;
+    loadContacts();
+  });
+});
+
+$("filterHasNameBtn")?.addEventListener("click", () => {
+  state.hasNameOnly = !state.hasNameOnly;
+  $("filterHasNameBtn").classList.toggle("active", state.hasNameOnly);
   state.page = 1;
   loadContacts();
 });
@@ -1159,6 +1445,9 @@ async function runNaturalSearch(promptText) {
     ["searchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => ($(id).value = ""));
     $("filterMinScore").value = "0";
     nlHasPhone = Boolean(f.has_phone);
+    if (f.email_type || f.mx_status || f.domain) {
+      state.contactChannel = nlHasPhone ? "both" : "email";
+    }
 
     if (f.q) $("searchInput").value = f.q;
     if (f.email_type) $("filterEmailType").value = f.email_type;
@@ -1186,16 +1475,32 @@ async function runNaturalSearch(promptText) {
 
 $("nlSearchBtn").addEventListener("click", () => runNaturalSearch());
 $("nlSearchInput").addEventListener("keydown", (e) => { if (e.key === "Enter") runNaturalSearch(); });
-document.querySelectorAll(".chip-btn").forEach((btn) => {
+document.querySelectorAll(".chip-btn[data-nl]").forEach((btn) => {
   btn.addEventListener("click", () => runNaturalSearch(btn.dataset.nl));
 });
 
 $("copyEmailsBtn").addEventListener("click", async () => {
   try {
+    if (state.contactChannel === "whatsapp") {
+      let phones = [];
+      if (state.selectedContactIds.size > 0) {
+        phones = state.contacts
+          .filter((c) => state.selectedContactIds.has(c.id) && c.status !== "unsubscribed" && c.phone)
+          .map((c) => c.phone);
+      } else {
+        const data = await api(`/api/contacts/phones?${getFilterParams().toString()}`);
+        phones = data.phones || [];
+      }
+      if (!phones.length) return toast("Aucun numéro WhatsApp éligible à copier.", "error");
+      await navigator.clipboard.writeText(phones.join("\n"));
+      toast(`${phones.length} numéro(s) WhatsApp copié(s) !`, "success");
+      return;
+    }
+
     let emails = [];
     if (state.selectedContactIds.size > 0) {
       emails = state.contacts
-        .filter((c) => state.selectedContactIds.has(c.id) && c.status !== "unsubscribed")
+        .filter((c) => state.selectedContactIds.has(c.id) && c.status !== "unsubscribed" && isRealEmailClient(c.email))
         .map((c) => c.email);
     } else {
       const data = await api(`/api/contacts/emails?${getFilterParams().toString()}`);
@@ -1203,7 +1508,7 @@ $("copyEmailsBtn").addEventListener("click", async () => {
     }
     if (!emails.length) return toast("Aucun email éligible à copier.", "error");
     await navigator.clipboard.writeText(emails.join(", "));
-    toast(`${emails.length} email(s) copié(s) !`, "success");
+    toast(`${emails.length} email(s) réel(s) copié(s) !`, "success");
   } catch (e) {
     toast(e.message, "error");
   }
@@ -1238,7 +1543,7 @@ function openEditModal(id) {
   if (!c) return;
   $("modalTitle").textContent = "Modifier le contact";
   $("editContactId").value = c.id;
-  $("fEmail").value = c.email || "";
+  $("fEmail").value = isRealEmailClient(c.email) ? c.email : "";
   $("fStatus").value = c.status || "new";
   $("fFirstName").value = c.first_name || "";
   $("fLastName").value = c.last_name || "";
@@ -1548,6 +1853,67 @@ $("normalizeBaseBtn")?.addEventListener("click", async () => {
     btn.disabled = false;
   }
 });
+
+async function executeDeepClean(previewOnly = false) {
+  const btns = [$("openDeepCleanBtn"), $("runDeepCleanBtn"), $("runDeepCleanPreviewBtn")].filter(Boolean);
+  btns.forEach((b) => (b.disabled = true));
+  try {
+    const prev = await api("/api/quality/deep-clean", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dry_run: true }),
+    });
+    const summaryText = [
+      `• Emails collés réparés : ${prev.repaired_glued_emails || 0}`,
+      `• Identifiants @s.whatsapp.net convertis en WhatsApp : ${prev.converted_wa_jids || 0}`,
+      `• Numéros invalides (>15 chiffres) nettoyés : ${prev.cleaned_invalid_phones || 0}`,
+      `• Fausses entreprises ("Gmail", "Whatsapp") vidées : ${prev.cleaned_fake_companies || 0}`,
+      `• Tags WhatsApp redondants nettoyés : ${prev.cleaned_tags || 0}`,
+      `• Doublons fusionnés (historique 100% conservé) : ${prev.merged_duplicates || 0}`,
+      `• Résidus inexploitables purgés : ${prev.purged_unrecoverable || 0}`,
+      `→ Résultat estimé : ${prev.total_before} → ${prev.total_after} contacts (${prev.email_contacts_after} Emails · ${prev.whatsapp_contacts_after} WhatsApp)`,
+    ].join("\n");
+
+    const box = $("deepCleanReportBox");
+    if (box) {
+      box.classList.remove("hidden");
+      box.innerHTML = summaryText.split("\n").map((l) => `<div>${esc(l)}</div>`).join("");
+    }
+    if (previewOnly) {
+      toast("Audit de purification prêt !", "info");
+      return;
+    }
+    if (!confirm(`Lancer la purification complète de la base ?\n\n${summaryText}`)) {
+      return;
+    }
+    const res = await api("/api/quality/deep-clean", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ dry_run: false }),
+    });
+    const doneHtml = [
+      `<strong>✅ Base purifiée avec succès !</strong>`,
+      `• Emails collés réparés : <strong>${res.repaired_glued_emails || 0}</strong> · JIDs WhatsApp convertis : <strong>${res.converted_wa_jids || 0}</strong>`,
+      `• Faux numéros / entreprises / tags nettoyés : <strong>${(res.cleaned_invalid_phones || 0) + (res.cleaned_fake_companies || 0) + (res.cleaned_tags || 0)}</strong> · Doublons fusionnés : <strong>${res.merged_duplicates || 0}</strong>`,
+      `• Base finale : <strong>${res.total_after}</strong> fiches uniques (<strong>${res.email_contacts_after}</strong> Emails propres · <strong>${res.whatsapp_contacts_after}</strong> WhatsApp · <strong>${res.multichannel_after}</strong> Multi-canal)`,
+    ].join("<br>");
+    if (box) {
+      box.classList.remove("hidden");
+      box.innerHTML = doneHtml;
+    }
+    toast(`Base purifiée : ${res.email_contacts_after} Emails propres · ${res.whatsapp_contacts_after} WhatsApp !`, "success");
+    await refreshAll();
+    if ($("tab-quality")?.classList.contains("active")) loadDuplicates();
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    btns.forEach((b) => (b.disabled = false));
+  }
+}
+
+$("openDeepCleanBtn")?.addEventListener("click", () => executeDeepClean(false));
+$("runDeepCleanBtn")?.addEventListener("click", () => executeDeepClean(false));
+$("runDeepCleanPreviewBtn")?.addEventListener("click", () => executeDeepClean(true));
 
 $("purgeInvalidMxBtn")?.addEventListener("click", async () => {
   if (!confirm("Supprimer définitivement tous les contacts dont le domaine MX est invalide ?")) return;
@@ -7686,10 +8052,8 @@ $("deContactSearch")?.addEventListener("input", () => {
   }
   _deSearchTimer = setTimeout(async () => {
     try {
-      const data = await api(`/api/contacts?q=${encodeURIComponent(q)}&per_page=12`);
-      const rows = (data.items || []).filter(
-        (c) => (c.email || "").includes("@") && !(c.email || "").toLowerCase().endsWith(".local")
-      );
+      const data = await api(`/api/contacts?channel=email&q=${encodeURIComponent(q)}&per_page=12`);
+      const rows = (data.items || []).filter((c) => isRealEmailClient(c.email));
       if (!box) return;
       box.innerHTML = rows.length
         ? rows

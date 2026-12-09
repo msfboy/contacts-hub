@@ -52,13 +52,15 @@ def verify_contacts_mx(contact_ids: Optional[List[int]] = None, limit: int = 500
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT id, email FROM contacts WHERE mx_status = 'unchecked' LIMIT ?",
+                f"SELECT id, email FROM contacts WHERE mx_status = 'unchecked' AND {db.REAL_EMAIL_SQL} LIMIT ?",
                 (limit,),
             ).fetchall()
             if not rows:
                 rows = conn.execute(
-                    "SELECT id, email FROM contacts LIMIT ?", (limit,)
+                    f"SELECT id, email FROM contacts WHERE {db.REAL_EMAIL_SQL} LIMIT ?", (limit,)
                 ).fetchall()
+
+    rows = [r for r in rows if db.is_real_email(r["email"])]
 
     domains = sorted(
         {

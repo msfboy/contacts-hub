@@ -2969,6 +2969,125 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertIn("Port SMTP 587 bloqué", str(ctx.exception))
             self.assertIn("Envoi Cloud HTTPS", str(ctx.exception))
 
+    def test_40_presidential_contacts_hygiene_and_channel_separation(self):
+        # 1. Core sanitization helpers
+        self.assertTrue(db.is_real_email("koffi.mensah@entreprise.tg"))
+        self.assertFalse(db.is_real_email("wa.22892502728@whatsapp.local"))
+        self.assertFalse(db.is_real_email("322892502728@s.whatsapp.net"))
+        self.assertFalse(db.is_real_email("cmd.8290be13@catalog.local"))
+        self.assertFalse(db.is_real_email("foo@gmail.compccontacts"))
+
+        self.assertEqual(db.repair_glued_email("yannick.agboka@gmail.compccontacts"), "yannick.agboka@gmail.com")
+        self.assertEqual(db.repair_glued_email("espoir@yahoo.frpcbenin.csv"), "espoir@yahoo.fr")
+        self.assertEqual(db.repair_glued_email("a.b@society.tgpcliste"), "a.b@society.tg")
+
+        self.assertEqual(db.sanitize_phone("+9194272598891380"), "")
+        self.assertEqual(db.sanitize_phone("322892502728"), "+22892502728")
+        self.assertEqual(db.sanitize_phone("90 12 34 56 / 99 00 11 22"), "+22890123456")
+
+        cleaned_tags = db.clean_contact_tags("Groupe WA, Groupe: FASEG DG YAY, Groupe WA: FASEG DG YAYRA, VIP, vip")
+        self.assertEqual(cleaned_tags, "Groupe WA: FASEG DG YAYRA, VIP")
+
+        self.assertEqual(db.classify_email("wa.22892502728@whatsapp.local"), "whatsapp")
+        self.assertEqual(db.classify_email("322892502728@s.whatsapp.net"), "whatsapp")
+        self.assertEqual(db.classify_email("koffi@msfgroup-togo.com"), "pro")
+        self.assertEqual(db.classify_email("koffi@gmail.com"), "perso")
+
+        # 2. Seed dirty database records + child activity
+        now = "2026-12-09T15:00:00"
+        with db.get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO contacts (email, first_name, last_name, full_name, phone, company, website, tags, source_type, email_type, lead_score, workspace_id, created_at, updated_at)
+                VALUES ('pres.test@gmail.compccontacts', 'Pres', 'Test', 'Pres Test', '+9194272598891380', 'Gmail', 'https://gmail.compccontacts', 'ancienne, VIP', 'gdrive', 'pro', 60, 1, ?, ?)
+                """,
+                (now, now),
+            )
+            c_glued_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            conn.execute(
+                """
+                INSERT INTO contacts (email, first_name, last_name, full_name, phone, company, tags, source_type, email_type, lead_score, workspace_id, created_at, updated_at)
+                VALUES ('wa.22892990011@whatsapp.local', '+22892990011', '', '+22892990011', '+22892990011', '', 'Groupe WA, Groupe: CLUB ANGLAIS, Groupe WA: CLUB ANGLAIS LOME', 'whatsapp_group', 'unknown', 65, 1, ?, ?)
+                """,
+                (now, now),
+            )
+            c_wa_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+            conn.execute(
+                """
+                INSERT INTO contacts (email, first_name, last_name, full_name, phone, company, tags, source_type, email_type, lead_score, workspace_id, created_at, updated_at)
+                VALUES ('322892502728@s.whatsapp.net', '', '', '', '', 'Whatsapp', '', 'gdrive', 'pro', 50, 1, ?, ?)
+                """,
+                (now, now),
+            )
+            conn.execute(
+                """
+                INSERT INTO contacts (email, first_name, last_name, full_name, phone, company, tags, source_type, email_type, lead_score, workspace_id, created_at, updated_at)
+                VALUES ('pres.test@gmail.com', 'Pres', 'Test', 'Pres Test', '+228 92 99 00 11', '', 'Client VIP', 'manual', 'perso', 40, 1, ?, ?)
+                """,
+                (now, now),
+            )
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', 'Historique WA important', ?)",
+                (c_wa_id, now),
+            )
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', 'Historique glued', ?)",
+                (c_glued_id, now),
+            )
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+        r_prev = self.client.post("/api/quality/deep-clean", headers=hdrs, json={"dry_run": True})
+        self.assertEqual(r_prev.status_code, 200)
+        prev = r_prev.get_json()
+        self.assertTrue(prev["dry_run"])
+        self.assertGreaterEqual(prev["repaired_glued_emails"], 1)
+        self.assertGreaterEqual(prev["converted_wa_jids"], 1)
+        self.assertGreaterEqual(prev["cleaned_invalid_phones"], 1)
+        self.assertGreaterEqual(prev["merged_duplicates"], 2)
+
+        r_clean = self.client.post("/api/quality/deep-clean", headers=hdrs, json={"dry_run": False})
+        self.assertEqual(r_clean.status_code, 200)
+        res = r_clean.get_json()
+        self.assertFalse(res["dry_run"])
+
+        with db.get_conn() as conn:
+            winner = conn.execute("SELECT * FROM contacts WHERE email = 'pres.test@gmail.com'").fetchone()
+            self.assertIsNotNone(winner)
+            self.assertEqual(winner["phone"], "+22892990011")
+            self.assertEqual(winner["company"], "")
+            self.assertEqual(winner["website"], "")
+            self.assertIn("Groupe WA: CLUB ANGLAIS LOME", winner["tags"])
+            self.assertIn("VIP", winner["tags"])
+            act_cnt = conn.execute(
+                "SELECT COUNT(*) FROM contact_activities WHERE contact_id = ?", (winner["id"],)
+            ).fetchone()[0]
+            self.assertGreaterEqual(act_cnt, 2)
+
+            wa_conv = conn.execute("SELECT * FROM contacts WHERE email = 'wa.22892502728@whatsapp.local'").fetchone()
+            self.assertIsNotNone(wa_conv)
+            self.assertEqual(wa_conv["phone"], "+22892502728")
+            self.assertEqual(wa_conv["email_type"], "whatsapp")
+            self.assertEqual(wa_conv["company"], "")
+
+        # 3. Verify channel separation APIs & exports
+        em_items, _ = db.query_contacts(channel="email", workspace_id=1, all_rows=True)
+        for item in em_items:
+            self.assertTrue(db.is_real_email(item["email"]), f"Synthetic email leaked into email channel: {item['email']}")
+
+        r_emails = self.client.get("/api/contacts/emails")
+        self.assertEqual(r_emails.status_code, 200)
+        self.assertNotIn("wa.22892502728@whatsapp.local", r_emails.get_json()["emails"])
+
+        r_phones = self.client.get("/api/contacts/phones")
+        self.assertEqual(r_phones.status_code, 200)
+        self.assertIn("+22892502728", r_phones.get_json()["phones"])
+
+        r_xlsx_wa = self.client.get("/api/export?format=xlsx&channel=whatsapp")
+        self.assertEqual(r_xlsx_wa.status_code, 200)
+        self.assertIn("contacts_whatsapp_", r_xlsx_wa.headers.get("Content-Disposition", ""))
+        r_xlsx_wa.close()
+
 
 if __name__ == "__main__":
     unittest.main()

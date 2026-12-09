@@ -766,12 +766,19 @@ def api_list_contacts():
 
 @app.route("/api/contacts", methods=["POST"])
 def api_add_contact():
-    data = request.get_json(force=True, silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
+    data = dict(request.get_json(force=True, silent=True) or {})
+    phone = db.sanitize_phone(data.get("phone") or "")
+    email = db.repair_glued_email((data.get("email") or "").strip().lower())
+    if not email and phone:
+        canon_digits = re.sub(r"\D+", "", phone)
+        if canon_digits:
+            email = f"wa.{canon_digits}@whatsapp.local"
     if not email or "@" not in email:
-        return jsonify({"error": "Adresse email invalide."}), 400
+        return jsonify({"error": "Adresse email ou numéro WhatsApp valide requis."}), 400
+    data["email"] = email
+    if phone:
+        data["phone"] = phone
 
-    phone = (data.get("phone") or "").strip()
     ws_id = _current_workspace_id()
     if phone and not data.get("force"):
         dup = db.find_contact_by_phone(phone, workspace_id=ws_id)
@@ -781,11 +788,12 @@ def api_add_contact():
                 "duplicate_contact": dup,
             }), 409
 
+    src_type = "whatsapp" if db.is_whatsapp_synthetic_email(email) else "manual"
     res = db.upsert_contacts(
         records=[data],
-        source_type="manual",
+        source_type=src_type,
         source_name="Ajout manuel",
-        extra_tag="",
+        extra_tag="WhatsApp" if src_type == "whatsapp" else "",
         workspace_id=ws_id,
     )
     return jsonify(res), 201
@@ -794,13 +802,21 @@ def api_add_contact():
 @app.route("/api/contacts/<int:contact_id>", methods=["PUT"])
 def api_update_contact(contact_id: int):
     data = request.get_json(force=True, silent=True) or {}
-    email = (data.get("email") or "").strip().lower()
+    phone = db.sanitize_phone(data.get("phone") or "")
+    email = db.repair_glued_email((data.get("email") or "").strip().lower())
+    if not email and phone:
+        canon_digits = re.sub(r"\D+", "", phone)
+        if canon_digits:
+            email = f"wa.{canon_digits}@whatsapp.local"
     if not email or "@" not in email:
-        return jsonify({"error": "Adresse email invalide."}), 400
+        return jsonify({"error": "Adresse email ou numéro WhatsApp valide requis."}), 400
 
     first_name = (data.get("first_name") or "").strip()
     last_name = (data.get("last_name") or "").strip()
     full_name = (data.get("full_name") or "").strip() or f"{first_name} {last_name}".strip()
+    company = (data.get("company") or "").strip()
+    if company.lower() in db.FAKE_COMPANY_NAMES:
+        company = ""
     status = (data.get("status") or "new").strip().lower()
     if status not in db.VALID_STATUSES:
         status = "new"
@@ -823,10 +839,10 @@ def api_update_contact(contact_id: int):
                 """,
                 (
                     email, first_name, last_name, full_name,
-                    (data.get("phone") or "").strip(),
-                    (data.get("company") or "").strip(),
+                    phone,
+                    company,
                     (data.get("role") or "").strip(),
-                    db.normalize_tags(data.get("tags") or ""),
+                    db.clean_contact_tags(data.get("tags") or ""),
                     (data.get("notes") or "").strip(),
                     status, deal_value, email_type, now, contact_id,
                 ),
@@ -1007,6 +1023,29 @@ def api_quality_purge():
     return jsonify(res)
 
 
+@app.route("/api/quality/deep-clean", methods=["POST"])
+def api_quality_deep_clean():
+    if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"error": "Accès réservé aux administrateurs."}), 403
+    data = request.get_json(silent=True) or {}
+    dry_run = bool(data.get("dry_run", False))
+    res = db.deep_clean_contacts_database(
+        workspace_id=_current_workspace_id(),
+        dry_run=dry_run,
+    )
+    if not dry_run:
+        _log_audit(
+            "quality_deep_clean",
+            (
+                f"Purification base : {res.get('repaired_glued_emails', 0)} emails réparés, "
+                f"{res.get('converted_wa_jids', 0)} WA JIDs convertis, "
+                f"{res.get('merged_duplicates', 0)} doublons fusionnés, "
+                f"{res.get('purged_unrecoverable', 0)} résidus purgés"
+            ),
+        )
+    return jsonify(res)
+
+
 @app.route("/api/quality/merge", methods=["POST"])
 def api_merge_duplicates():
     data = request.get_json(force=True, silent=True) or {}
@@ -1039,44 +1078,161 @@ def _filter_args() -> Dict[str, Any]:
         "country": request.args.get("country", ""),
         "min_score": min_score,
         "has_phone": request.args.get("has_phone", "").lower() in ("1", "true", "yes"),
+        "channel": request.args.get("channel", "").strip().lower(),
+        "has_name": request.args.get("has_name", "").lower() in ("1", "true", "yes"),
     }
 
 
 @app.route("/api/contacts/emails", methods=["GET"])
 def api_contacts_emails():
-    items, _ = db.query_contacts(**_filter_args(), all_rows=True)
-    emails = [c["email"] for c in items if c.get("email") and c.get("status") != "unsubscribed"]
+    flt = _filter_args()
+    flt["channel"] = "email"
+    items, _ = db.query_contacts(**flt, workspace_id=_current_workspace_id(), all_rows=True)
+    emails = [
+        c["email"]
+        for c in items
+        if c.get("email") and db.is_real_email(c["email"]) and c.get("status") != "unsubscribed"
+    ]
     return jsonify({"count": len(emails), "emails": emails})
+
+
+@app.route("/api/contacts/phones", methods=["GET"])
+def api_contacts_phones():
+    flt = _filter_args()
+    if flt.get("channel") not in ("whatsapp", "both"):
+        flt["channel"] = "whatsapp"
+    items, _ = db.query_contacts(**flt, workspace_id=_current_workspace_id(), all_rows=True)
+    phones: List[str] = []
+    seen = set()
+    for c in items:
+        if c.get("status") == "unsubscribed":
+            continue
+        p = db.sanitize_phone(c.get("phone") or "")
+        if p and p not in seen:
+            seen.add(p)
+            phones.append(p)
+    return jsonify({"count": len(phones), "phones": phones})
+
+
+def _export_real_email(raw_email: str) -> str:
+    em = (raw_email or "").strip().lower()
+    return em if db.is_real_email(em) else ""
+
+
+_STATUS_EXPORT_LABELS = {
+    "new": "Nouveau",
+    "contacted": "Contacté",
+    "replied": "A répondu",
+    "followup": "À relancer",
+    "client": "Client",
+    "unsubscribed": "Désinscrit",
+}
 
 
 @app.route("/api/export", methods=["GET"])
 def api_export():
     fmt = request.args.get("format", "csv").lower()
-    items, _ = db.query_contacts(**_filter_args(), all_rows=True)
+    flt = _filter_args()
+    channel = flt.get("channel") or "all"
+    items, _ = db.query_contacts(**flt, workspace_id=_current_workspace_id(), all_rows=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M")
+    ch_slug = {
+        "email": "emails",
+        "whatsapp": "whatsapp",
+        "both": "multicanal",
+    }.get(channel, "complet")
 
     if fmt == "xlsx":
+        from openpyxl.styles import Alignment, Font, PatternFill
+        from openpyxl.utils import get_column_letter
+
         wb = openpyxl.Workbook()
         ws = wb.active
-        ws.title = "Contacts"
-        ws.append([
-            "Email", "Nom complet", "Prénom", "Nom", "Téléphone",
-            "Entreprise", "Poste", "Statut", "Type", "MX", "Tags", "Source", "Notes"
-        ])
-        for c in items:
-            ws.append([
-                c["email"], c["full_name"], c["first_name"], c["last_name"],
-                c["phone"], c["company"], c["role"], c["status"],
-                c["email_type"], c["mx_status"], c["tags"],
-                c["source_detail"] or c["source_type"], c["notes"]
-            ])
+        ws.title = {
+            "email": "Base Emails",
+            "whatsapp": "Base WhatsApp",
+            "both": "Multi-canal 360",
+        }.get(channel, "Répertoire Contacts")
+
+        if channel == "whatsapp":
+            headers = [
+                "Nom complet", "Numéro WhatsApp", "Pays", "Email réel",
+                "Entreprise", "Statut CRM", "Groupes & Tags", "Source", "Notes",
+            ]
+        else:
+            headers = [
+                "Nom complet", "Prénom", "Nom", "Adresse Email", "Type", "MX",
+                "Entreprise", "Poste", "Pays", "Téléphone", "Statut CRM",
+                "Score", "Tags", "Source",
+            ]
+
+        ws.append(headers)
+        hdr_fill = PatternFill(start_color="0F172A", end_color="0F172A", fill_type="solid")
+        hdr_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
+        zebra_fill = PatternFill(start_color="F8FAFC", end_color="F8FAFC", fill_type="solid")
+        ws.row_dimensions[1].height = 26
+        for col_idx in range(1, len(headers) + 1):
+            cell = ws.cell(row=1, column=col_idx)
+            cell.fill = hdr_fill
+            cell.font = hdr_font
+            cell.alignment = Alignment(vertical="center", horizontal="left")
+
+        for r_idx, c in enumerate(items, start=2):
+            st_lbl = _STATUS_EXPORT_LABELS.get(c.get("status") or "new", c.get("status") or "")
+            real_em = _export_real_email(c.get("email") or "")
+            src_lbl = c.get("source_detail") or c.get("source_type") or ""
+            if channel == "whatsapp":
+                row_vals = [
+                    c.get("full_name") or "",
+                    c.get("phone") or "",
+                    c.get("country") or "",
+                    real_em,
+                    c.get("company") or "",
+                    st_lbl,
+                    c.get("tags") or "",
+                    src_lbl,
+                    c.get("notes") or "",
+                ]
+            else:
+                row_vals = [
+                    c.get("full_name") or "",
+                    c.get("first_name") or "",
+                    c.get("last_name") or "",
+                    real_em,
+                    c.get("email_type") or "",
+                    c.get("mx_status") or "",
+                    c.get("company") or "",
+                    c.get("role") or "",
+                    c.get("country") or "",
+                    c.get("phone") or "",
+                    st_lbl,
+                    int(c.get("lead_score") or 0),
+                    c.get("tags") or "",
+                    src_lbl,
+                ]
+            ws.append(row_vals)
+            if r_idx % 2 == 0:
+                for col_idx in range(1, len(headers) + 1):
+                    ws.cell(row=r_idx, column=col_idx).fill = zebra_fill
+
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{max(1, len(items) + 1)}"
+        for col_idx in range(1, len(headers) + 1):
+            col_letter = get_column_letter(col_idx)
+            max_len = len(headers[col_idx - 1])
+            for row_i in range(2, min(len(items) + 2, 250)):
+                v = ws.cell(row=row_i, column=col_idx).value
+                if v is not None:
+                    max_len = max(max_len, len(str(v)))
+            ws.column_dimensions[col_letter].width = min(44, max(12, max_len + 3))
+
         buf = io.BytesIO()
         wb.save(buf)
         buf.seek(0)
         return send_file(
             buf,
             as_attachment=True,
-            download_name=f"contacts_{stamp}.xlsx",
+            download_name=f"contacts_{ch_slug}_{stamp}.xlsx",
             mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         )
 
@@ -1085,23 +1241,25 @@ def api_export():
         for c in items:
             lines.append("BEGIN:VCARD")
             lines.append("VERSION:3.0")
-            if c["full_name"]:
+            if c.get("full_name"):
                 lines.append(f"FN:{c['full_name']}")
-            lines.append(f"N:{c['last_name']};{c['first_name']};;;")
-            lines.append(f"EMAIL;TYPE=INTERNET:{c['email']}")
-            if c["phone"]:
+            lines.append(f"N:{c.get('last_name','')};{c.get('first_name','')};;;")
+            real_em = _export_real_email(c.get("email") or "")
+            if real_em:
+                lines.append(f"EMAIL;TYPE=INTERNET:{real_em}")
+            if c.get("phone"):
                 lines.append(f"TEL:{c['phone']}")
-            if c["company"]:
+            if c.get("company"):
                 lines.append(f"ORG:{c['company']}")
-            if c["role"]:
+            if c.get("role"):
                 lines.append(f"TITLE:{c['role']}")
-            if c["notes"]:
+            if c.get("notes"):
                 lines.append(f"NOTE:{c['notes']}")
             lines.append("END:VCARD")
         return Response(
             "\r\n".join(lines),
             mimetype="text/vcard; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="contacts_{stamp}.vcf"'},
+            headers={"Content-Disposition": f'attachment; filename="contacts_{ch_slug}_{stamp}.vcf"'},
         )
 
     out = io.StringIO()
@@ -1114,18 +1272,19 @@ def api_export():
         ])
         for c in items:
             writer.writerow([
-                c["full_name"], c["first_name"], c["last_name"], c["email"],
+                c["full_name"], c["first_name"], c["last_name"], _export_real_email(c["email"]),
                 c["phone"], c["company"], c["role"], c["tags"], c["notes"]
             ])
-        fname = f"google_contacts_{stamp}.csv"
+        fname = f"google_contacts_{ch_slug}_{stamp}.csv"
     elif fmt == "brevo":
         writer = csv.writer(out, delimiter=";")
         writer.writerow(["EMAIL", "PRENOM", "NOM", "SMS", "ENTREPRISE", "TAGS"])
         for c in items:
-            if c["status"] == "unsubscribed":
+            real_em = _export_real_email(c["email"])
+            if c["status"] == "unsubscribed" or not real_em:
                 continue
             writer.writerow([
-                c["email"], c["first_name"], c["last_name"],
+                real_em, c["first_name"], c["last_name"],
                 c["phone"], c["company"], c["tags"]
             ])
         fname = f"brevo_contacts_{stamp}.csv"
@@ -1133,10 +1292,11 @@ def api_export():
         writer = csv.writer(out, delimiter=",")
         writer.writerow(["Email Address", "First Name", "Last Name", "Phone Number", "Company", "Tags"])
         for c in items:
-            if c["status"] == "unsubscribed":
+            real_em = _export_real_email(c["email"])
+            if c["status"] == "unsubscribed" or not real_em:
                 continue
             writer.writerow([
-                c["email"], c["first_name"], c["last_name"],
+                real_em, c["first_name"], c["last_name"],
                 c["phone"], c["company"], c["tags"]
             ])
         fname = f"mailchimp_contacts_{stamp}.csv"
@@ -1144,16 +1304,16 @@ def api_export():
         writer = csv.writer(out, delimiter=";")
         writer.writerow([
             "Email", "Nom complet", "Prénom", "Nom", "Téléphone",
-            "Entreprise", "Poste", "Statut", "Type", "MX", "Tags", "Source", "Notes"
+            "Entreprise", "Poste", "Pays", "Statut", "Type", "MX", "Tags", "Source", "Notes"
         ])
         for c in items:
             writer.writerow([
-                c["email"], c["full_name"], c["first_name"], c["last_name"],
-                c["phone"], c["company"], c["role"], c["status"],
-                c["email_type"], c["mx_status"], c["tags"],
+                _export_real_email(c["email"]), c["full_name"], c["first_name"], c["last_name"],
+                c["phone"], c["company"], c["role"], c.get("country") or "",
+                c["status"], c["email_type"], c["mx_status"], c["tags"],
                 c["source_detail"] or c["source_type"], c["notes"]
             ])
-        fname = f"contacts_{stamp}.csv"
+        fname = f"contacts_{ch_slug}_{stamp}.csv"
 
     csv_bytes = ("\ufeff" + out.getvalue()).encode("utf-8")
     return Response(
@@ -1770,9 +1930,13 @@ def api_send_campaign():
         return jsonify({"error": "Configurez d'abord votre envoi email (HTTPS Cloud ou SMTP)."}), 400
 
     contacts, _ = db.query_contacts(
-        tag=tag, status=status, email_type=email_type, all_rows=True
+        tag=tag, status=status, email_type=email_type, channel="email",
+        workspace_id=_current_workspace_id(), all_rows=True
     )
-    contacts = [c for c in contacts if c["status"] != "unsubscribed"][:max_recipients]
+    contacts = [
+        c for c in contacts
+        if c["status"] != "unsubscribed" and db.is_real_email(c.get("email") or "")
+    ][:max_recipients]
     if not contacts:
         return jsonify({"error": "Aucun contact éligible trouvé avec ces filtres."}), 400
 
@@ -2151,9 +2315,13 @@ def api_enroll_sequence(sid: int):
     max_count = min(500, max(1, int(data.get("max_count") or 50)))
 
     contacts, _ = db.query_contacts(
-        tag=tag, status=status, email_type=email_type, min_score=min_score, all_rows=True
+        tag=tag, status=status, email_type=email_type, min_score=min_score,
+        channel="email", workspace_id=_current_workspace_id(), all_rows=True
     )
-    eligible = [c for c in contacts if c["status"] != "unsubscribed"][:max_count]
+    eligible = [
+        c for c in contacts
+        if c["status"] != "unsubscribed" and db.is_real_email(c.get("email") or "")
+    ][:max_count]
     now = datetime.now().isoformat(timespec="seconds")
     enrolled = 0
 

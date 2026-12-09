@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261204-typo-duo" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261209-presidential-contacts" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -178,16 +178,19 @@
       <section class="tab-panel" id="tab-contacts">
         <header class="page-header">
           <div>
-            <h1>Tous vos contacts email</h1>
-            <p class="subtitle">Base centralisée avec statuts CRM, classification Pro/Perso, vérification MX et dédoublonnage.</p>
+            <h1>Répertoire Contacts — Base Officielle</h1>
+            <p class="subtitle">Séparation nette entre Base Emails et Base WhatsApp · Données certifiées, normalisées et prêtes pour vos campagnes.</p>
           </div>
           <div class="header-actions">
-            <button class="btn btn-secondary" id="copyEmailsBtn" title="Copier les emails éligibles (hors désinscrits)">📋 Copier emails</button>
+            <button type="button" class="btn btn-secondary" id="openDeepCleanBtn" title="Auditer et purifier toute la base (emails collés, @s.whatsapp.net, numéros invalides, doublons)">
+              ✨ Purifier la base <span class="badge hidden" id="dirtyBadgeCount" style="margin-left:4px;background:#fef3c7;color:#92400e;">0</span>
+            </button>
+            <button type="button" class="btn btn-secondary" id="copyEmailsBtn" title="Copier les emails éligibles (hors désinscrits)">📋 Copier emails</button>
             <div class="dropdown">
               <button class="btn btn-secondary" id="exportMenuBtn">⬇ Exporter ▾</button>
               <div class="dropdown-menu" id="exportMenu">
+                <a href="#" data-export="xlsx">Excel Exécutif (.xlsx)</a>
                 <a href="#" data-export="csv">CSV standard (.csv)</a>
-                <a href="#" data-export="xlsx">Excel (.xlsx)</a>
                 <a href="#" data-export="vcf">vCard (.vcf)</a>
                 <div class="dropdown-divider"></div>
                 <a href="#" data-export="google_contacts">Google Contacts (.csv)</a>
@@ -199,23 +202,51 @@
           </div>
         </header>
 
-        <!-- Stats -->
-        <div class="stats-grid">
-          <div class="stat-card">
-            <div class="stat-label">Total contacts</div>
-            <div class="stat-value" id="statTotal">0</div>
+        <!-- Channel Separation Switcher -->
+        <div class="channel-switcher" id="contactChannelSwitcher" role="tablist" aria-label="Séparation des canaux">
+          <button type="button" class="channel-tab active" data-channel="email" role="tab" aria-selected="true">
+            <span class="ch-icon">✉️</span>
+            <span class="ch-label">Base Emails</span>
+            <span class="channel-pill-count" id="chCountEmail">0</span>
+          </button>
+          <button type="button" class="channel-tab" data-channel="whatsapp" role="tab" aria-selected="false">
+            <span class="ch-icon">💬</span>
+            <span class="ch-label">Base WhatsApp</span>
+            <span class="channel-pill-count" id="chCountWa">0</span>
+          </button>
+          <button type="button" class="channel-tab" data-channel="both" role="tab" aria-selected="false">
+            <span class="ch-icon">🔗</span>
+            <span class="ch-label">Multi-canal 360°</span>
+            <span class="channel-pill-count" id="chCountBoth">0</span>
+          </button>
+          <button type="button" class="channel-tab" data-channel="all" role="tab" aria-selected="false">
+            <span class="ch-icon">📊</span>
+            <span class="ch-label">Archive complète</span>
+            <span class="channel-pill-count" id="chCountAll">0</span>
+          </button>
+        </div>
+
+        <!-- Presidential Executive KPIs -->
+        <div class="stats-grid exec-kpi-grid">
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">✉️ Base Emails Propres</div>
+            <div class="stat-value" id="statEmailTotal">0</div>
+            <div class="exec-kpi-sub" id="statEmailSub">0 Pro · 0 Perso</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">Emails Pro</div>
-            <div class="stat-value" id="statPro">0</div>
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">💬 Base WhatsApp</div>
+            <div class="stat-value" id="statWaTotal">0</div>
+            <div class="exec-kpi-sub" id="statWaSub">0 WA seuls · 0 Multi-canal</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">Depuis Google Drive</div>
-            <div class="stat-value" id="statGdrive">0</div>
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">🔗 Leads Multi-canal</div>
+            <div class="stat-value" id="statBothTotal">0</div>
+            <div class="exec-kpi-sub">Email + WhatsApp vérifiés</div>
           </div>
-          <div class="stat-card">
-            <div class="stat-label">Depuis Ordinateur</div>
-            <div class="stat-value" id="statLocal">0</div>
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">🛡️ Propreté Base</div>
+            <div class="stat-value" id="statHealthScore">—</div>
+            <div class="exec-kpi-sub" id="statHealthSub">Analyse en cours…</div>
           </div>
         </div>
 
@@ -232,17 +263,18 @@
             <button class="chip-btn" data-nl="emails pro en France">🇫🇷 Pro en France</button>
             <button class="chip-btn" data-nl="emails pro en Côte d'Ivoire">🇨🇮 Pro Côte d'Ivoire</button>
             <button class="chip-btn" data-nl="emails génériques">🤖 Génériques</button>
+            <button type="button" class="chip-btn chip-toggle" id="filterHasNameBtn" title="Afficher uniquement les fiches avec un vrai nom identifié">👤 Nom renseigné uniquement</button>
           </div>
           <div id="nlBadges" class="nl-badges hidden"></div>
         </div>
 
         <!-- Filters -->
         <div class="toolbar card">
-          <input type="text" id="searchInput" class="input search-input" placeholder="Filtrer par mot-clé (email, nom, entreprise, secteur, tag)…" />
+          <input type="text" id="searchInput" class="input search-input" placeholder="Filtrer par mot-clé (email, nom, entreprise, numéro, tag)…" />
           <select id="sortBy" class="select">
             <option value="score_desc">Tri : Meilleur score</option>
-            <option value="updated_desc">Tri : Plus récents</option>
             <option value="name_asc">Tri : Nom A→Z</option>
+            <option value="updated_desc">Tri : Plus récents</option>
             <option value="tag_asc">Tri : Tag A→Z</option>
             <option value="tag_desc">Tri : Tag Z→A</option>
           </select>
@@ -322,24 +354,22 @@
         </div>
 
         <!-- Table -->
-        <div class="card table-card">
+        <div class="card table-card exec-table-card">
           <div class="table-wrap">
-            <table class="data-table">
-              <thead>
+            <table class="data-table exec-contacts-table">
+              <thead id="contactsThead">
                 <tr>
                   <th class="col-check"><input type="checkbox" id="selectAllContacts" /></th>
-                  <th>Contact</th>
-                  <th>Email & Qualité</th>
-                  <th>Score</th>
-                  <th>Statut</th>
-                  <th>Entreprise / Pays / Tél</th>
+                  <th>Identité</th>
+                  <th>Adresse Email</th>
+                  <th>Organisation &amp; Pays</th>
+                  <th>Score &amp; Statut</th>
                   <th>Tags</th>
-                  <th>Source</th>
                   <th class="col-actions">Actions</th>
                 </tr>
               </thead>
               <tbody id="contactsTbody">
-                <tr><td colspan="8" class="empty-cell">Chargement…</td></tr>
+                <tr><td colspan="7" class="empty-cell">Chargement…</td></tr>
               </tbody>
             </table>
           </div>
@@ -651,7 +681,21 @@
 
         <!-- SUBTAB 2: HOT SIGNALS & TRACKED LINKS -->
         <div class="subtab-panel" id="subtab-conv-links">
-          <div class="quality-grid">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">🏛️ Purification Profonde &amp; Hygiène Présidentielle</h3>
+              <p class="subtitle" style="margin:0;">Répare les emails collés (<code>@gmail.compccontacts</code>), convertit les identifiants <code>@s.whatsapp.net</code> en vrais contacts WhatsApp, supprime les faux numéros/entreprises, dédoublonne les tags et fusionne tous les doublons en préservant 100 % des paiements et historiques.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="runDeepCleanPreviewBtn">🔍 Prévisualiser l'audit</button>
+              <button type="button" class="btn btn-primary" id="runDeepCleanBtn">✨ Lancer la purification complète</button>
+            </div>
+          </div>
+          <div id="deepCleanReportBox" class="info-box hidden" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="quality-grid">
             <div class="card quality-card">
               <h3>🔗 Créer un lien tracké (Tarifs, Brochure, Inscription)</h3>
               <p class="subtitle">Chaque clic d'un prospect booste automatiquement son score (+30 pts) et déclenche une alerte Prospect Chaud.</p>
@@ -708,7 +752,21 @@
 
         <!-- SUBTAB 4: B2B PROSPECTING, COPYWRITING & CLOSING -->
         <div class="subtab-panel" id="subtab-conv-b2b">
-          <div class="quality-grid">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">🏛️ Purification Profonde &amp; Hygiène Présidentielle</h3>
+              <p class="subtitle" style="margin:0;">Répare les emails collés (<code>@gmail.compccontacts</code>), convertit les identifiants <code>@s.whatsapp.net</code> en vrais contacts WhatsApp, supprime les faux numéros/entreprises, dédoublonne les tags et fusionne tous les doublons en préservant 100 % des paiements et historiques.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="runDeepCleanPreviewBtn">🔍 Prévisualiser l'audit</button>
+              <button type="button" class="btn btn-primary" id="runDeepCleanBtn">✨ Lancer la purification complète</button>
+            </div>
+          </div>
+          <div id="deepCleanReportBox" class="info-box hidden" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="quality-grid">
             <!-- B2B Web Extractor -->
             <div class="card quality-card">
               <h3>🌐 Extracteur B2B (Sites Web → Emails & Tél)</h3>
@@ -2595,6 +2653,20 @@ Virement</textarea></label>
           <div class="card kpi-card"><div class="kpi-label">MX Invalides / Génériques</div><div class="kpi-value" id="qualInvalidMx">0</div></div>
         </div>
 
+        <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">🏛️ Purification Profonde &amp; Hygiène Présidentielle</h3>
+              <p class="subtitle" style="margin:0;">Répare les emails collés (<code>@gmail.compccontacts</code>), convertit les identifiants <code>@s.whatsapp.net</code> en vrais contacts WhatsApp, supprime les faux numéros/entreprises, dédoublonne les tags et fusionne tous les doublons en préservant 100 % des paiements et historiques.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="runDeepCleanPreviewBtn">🔍 Prévisualiser l'audit</button>
+              <button type="button" class="btn btn-primary" id="runDeepCleanBtn">✨ Lancer la purification complète</button>
+            </div>
+          </div>
+          <div id="deepCleanReportBox" class="info-box hidden" style="margin-top:12px;"></div>
+        </div>
+
         <div class="quality-grid">
           <div class="card quality-card">
             <h3>🧠 Auto-Enrichissement & Lead Scoring (0–100)</h3>
@@ -2883,6 +2955,20 @@ Virement</textarea></label>
           </div>
         </header>
 
+        <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">🏛️ Purification Profonde &amp; Hygiène Présidentielle</h3>
+              <p class="subtitle" style="margin:0;">Répare les emails collés (<code>@gmail.compccontacts</code>), convertit les identifiants <code>@s.whatsapp.net</code> en vrais contacts WhatsApp, supprime les faux numéros/entreprises, dédoublonne les tags et fusionne tous les doublons en préservant 100 % des paiements et historiques.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="runDeepCleanPreviewBtn">🔍 Prévisualiser l'audit</button>
+              <button type="button" class="btn btn-primary" id="runDeepCleanBtn">✨ Lancer la purification complète</button>
+            </div>
+          </div>
+          <div id="deepCleanReportBox" class="info-box hidden" style="margin-top:12px;"></div>
+        </div>
+
         <div class="quality-grid">
           <!-- IMAP Email Connector -->
           <div class="card quality-card">
@@ -3159,7 +3245,21 @@ Virement</textarea></label>
 
         <!-- SUBTAB 3: DELIVERABILITY & MULTI-SMTP -->
         <div class="subtab-panel" id="subtab-em-deliverability">
-          <div class="quality-grid">
+          <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">🏛️ Purification Profonde &amp; Hygiène Présidentielle</h3>
+              <p class="subtitle" style="margin:0;">Répare les emails collés (<code>@gmail.compccontacts</code>), convertit les identifiants <code>@s.whatsapp.net</code> en vrais contacts WhatsApp, supprime les faux numéros/entreprises, dédoublonne les tags et fusionne tous les doublons en préservant 100 % des paiements et historiques.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="runDeepCleanPreviewBtn">🔍 Prévisualiser l'audit</button>
+              <button type="button" class="btn btn-primary" id="runDeepCleanBtn">✨ Lancer la purification complète</button>
+            </div>
+          </div>
+          <div id="deepCleanReportBox" class="info-box hidden" style="margin-top:12px;"></div>
+        </div>
+
+        <div class="quality-grid">
             <div class="card quality-card">
               <h3>🛡 Vérificateur DNS (SPF / DMARC / MX)</h3>
               <p class="subtitle">Vérifiez la réputation technique de votre domaine d'envoi pour éviter le dossier Spam.</p>
@@ -3831,6 +3931,20 @@ Virement</textarea></label>
           </div>
         </div>
 
+        <div class="card card-accent-gold" style="padding:18px;margin-bottom:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+            <div>
+              <h3 style="margin:0 0 4px;">🏛️ Purification Profonde &amp; Hygiène Présidentielle</h3>
+              <p class="subtitle" style="margin:0;">Répare les emails collés (<code>@gmail.compccontacts</code>), convertit les identifiants <code>@s.whatsapp.net</code> en vrais contacts WhatsApp, supprime les faux numéros/entreprises, dédoublonne les tags et fusionne tous les doublons en préservant 100 % des paiements et historiques.</p>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="runDeepCleanPreviewBtn">🔍 Prévisualiser l'audit</button>
+              <button type="button" class="btn btn-primary" id="runDeepCleanBtn">✨ Lancer la purification complète</button>
+            </div>
+          </div>
+          <div id="deepCleanReportBox" class="info-box hidden" style="margin-top:12px;"></div>
+        </div>
+
         <div class="quality-grid">
           <!-- Auth & Users -->
           <div class="card quality-card">
@@ -3916,8 +4030,8 @@ Virement</textarea></label>
         <input type="hidden" id="editContactId" />
         <div class="form-grid">
           <label class="field">
-            <span>Email *</span>
-            <input type="email" id="fEmail" class="input" required placeholder="prenom.nom@entreprise.com" />
+            <span>Email (ou vide si WhatsApp seul)</span>
+            <input type="text" id="fEmail" class="input" placeholder="prenom.nom@entreprise.com" />
           </label>
           <label class="field">
             <span>Statut CRM</span>
@@ -4267,6 +4381,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261209-email-https-railway"></script>
+  <script src="/static/app.js?v=20261209-presidential-contacts"></script>
 </body>
 </html>

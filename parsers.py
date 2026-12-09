@@ -109,30 +109,28 @@ def _map_columns(headers: List[Any]) -> Dict[str, int]:
 
 
 def _is_valid_email(email: str) -> bool:
-    em = email.strip().lower()
-    if "@" not in em or len(em) > 254:
-        return False
-    domain = em.rsplit("@", 1)[1]
-    if "." not in domain:
-        return False
-    tld = domain.rsplit(".", 1)[1]
-    if tld in INVALID_TLDS:
-        return False
-    return True
+    import db
+    return db.is_real_email(db.repair_glued_email(email))
+
+
+def _clean_extracted_email(email: str) -> str:
+    import db
+    em = db.repair_glued_email(email)
+    return em if db.is_real_email(em) else ""
 
 
 def _extract_emails_from_text(text: str) -> List[Dict[str, str]]:
     found: Dict[str, Dict[str, str]] = {}
     for name, email in NAMED_EMAIL_REGEX.findall(text):
-        em = email.strip().lower()
-        if not _is_valid_email(em):
+        em = _clean_extracted_email(email)
+        if not em:
             continue
         clean_name = name.strip(" \t\r\n-:;,|\"'")
         found[em] = {"email": em, "full_name": clean_name}
 
     for email in EMAIL_REGEX.findall(text):
-        em = email.strip().lower()
-        if not _is_valid_email(em):
+        em = _clean_extracted_email(email)
+        if not em:
             continue
         if em not in found:
             found[em] = {"email": em}
@@ -178,11 +176,12 @@ def _rows_to_contacts(rows: List[List[Any]]) -> List[Dict[str, str]]:
                 return ""
 
             for em in emails:
-                if not _is_valid_email(em):
+                cleaned_em = _clean_extracted_email(em)
+                if not cleaned_em:
                     continue
                 contacts.append(
                     {
-                        "email": em.lower(),
+                        "email": cleaned_em,
                         "first_name": _get("first_name"),
                         "last_name": _get("last_name"),
                         "full_name": _get("full_name"),
@@ -200,13 +199,13 @@ def _rows_to_contacts(rows: List[List[Any]]) -> List[Dict[str, str]]:
             if not cells:
                 continue
             row_text = " | ".join(cells)
-            emails = [e for e in EMAIL_REGEX.findall(row_text) if _is_valid_email(e)]
+            emails = [ce for ce in (_clean_extracted_email(e) for e in EMAIL_REGEX.findall(row_text)) if ce]
             if not emails:
                 continue
             non_email_cells = [c for c in cells if not EMAIL_REGEX.search(c)]
             guessed_name = non_email_cells[0] if non_email_cells and len(non_email_cells[0]) <= 60 else ""
             for em in emails:
-                contacts.append({"email": em.lower(), "full_name": guessed_name})
+                contacts.append({"email": em, "full_name": guessed_name})
 
     return contacts
 
