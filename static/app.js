@@ -186,6 +186,7 @@ function switchTab(tab) {
   if (tab === "booking") loadBookingHub();
   if (tab === "dashboard") { loadDashboard(); loadExecutiveBrief(); loadSalesLeaderboard(); loadCommissionLedger(); loadGeoMap(); loadForecastAndAtRisk(); }
   if (tab === "codir") loadCodirHub();
+  if (tab === "future-lab") loadFutureLabHub();
   if (tab === "pilotage-exec") loadPilotageExecHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
@@ -10897,4 +10898,708 @@ $("cbaSettingsForm")?.addEventListener("submit", async (e) => {
   } catch (err) {
     toast(err.message, "error");
   }
+});
+
+// ==============================================================================
+// CENTRE FUTURISTE IA & JARVIS MSF GLOBAL COPILOT
+// ==============================================================================
+
+let _futureActiveSub = "radar";
+let _radarChart = null;
+let _wiChart = null;
+let _wiTimer = null;
+let _jarvisVoiceOn = false;
+let _jarvisRec = null;
+
+function switchFutureSubtab(sub) {
+  _futureActiveSub = sub || "radar";
+  document.querySelectorAll("#futureSubtabs .subtab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.futureSub === _futureActiveSub);
+  });
+  ["radar", "agent", "abm", "whatif"].forEach((s) => {
+    $(`future-sub-${s}`)?.classList.toggle("active", s === _futureActiveSub);
+  });
+  if (_futureActiveSub === "radar") loadFutureRadar();
+  if (_futureActiveSub === "agent") loadFutureWaAgent();
+  if (_futureActiveSub === "abm") loadFutureAbm();
+  if (_futureActiveSub === "whatif") loadFutureWhatIf();
+}
+
+document.querySelectorAll("#futureSubtabs .subtab-btn").forEach((b) => {
+  b.addEventListener("click", () => switchFutureSubtab(b.dataset.futureSub));
+});
+
+$("futureRefreshBtn")?.addEventListener("click", () => switchFutureSubtab(_futureActiveSub));
+$("futureOpenJarvisBtn")?.addEventListener("click", () => toggleJarvisDrawer(true));
+
+async function loadFutureLabHub() {
+  switchFutureSubtab(_futureActiveSub || "radar");
+}
+
+async function loadFutureRadar() {
+  try {
+    const data = await api("/api/future/intent-radar?limit=40");
+    const s = data.summary || {};
+    if ($("radarHotCount")) $("radarHotCount").textContent = String(s.hot_count || 0);
+    if ($("radarWarmCount")) $("radarWarmCount").textContent = String(s.warm_count || 0);
+    if ($("radarSignals7d")) $("radarSignals7d").textContent = String(s.total_signals_7d || 0);
+    if ($("radarPeakHour")) $("radarPeakHour").textContent = s.peak_hour || "10h00";
+    if ($("radarAvgProbSub")) $("radarAvgProbSub").textContent = `Probabilité moy. : ${s.avg_closing_prob || 0}%`;
+
+    const tbody = $("radarProspectsTbody");
+    const rows = data.prospects || [];
+    if (tbody) {
+      tbody.innerHTML = rows.length
+        ? rows
+            .map((p) => {
+              const barColor = p.closing_prob >= 70 ? "#dc2626" : p.closing_prob >= 45 ? "#d97706" : "#2563eb";
+              const nba = p.next_best_action || {};
+              return `
+                <tr>
+                  <td>
+                    <div style="font-weight:700;">${esc(p.full_name)} ${p.company ? `<span class="badge badge-manual">${esc(p.company)}</span>` : ""}</div>
+                    <div class="subtitle" style="font-size:11.5px;">${esc(p.trigger_signal || "")}</div>
+                  </td>
+                  <td>
+                    <strong style="color:${barColor};">${p.closing_prob}%</strong>
+                    <div class="prob-bar-wrap"><div class="prob-bar-fill" style="width:${p.closing_prob}%;background:${barColor};"></div></div>
+                  </td>
+                  <td>
+                    <span class="badge ${p.best_channel === "whatsapp" ? "badge-st-client" : "badge-pro"}">${p.best_channel === "whatsapp" ? "💬 WhatsApp" : "✉️ Email"}</span>
+                    <div class="subtitle" style="font-size:11px;margin-top:2px;">⏰ ${esc(p.best_window || "09h–12h")}</div>
+                  </td>
+                  <td style="white-space:nowrap;">
+                    ${p.phone ? `<button type="button" class="btn btn-primary btn-sm radar-wa-btn" data-id="${p.id}" title="${esc(nba.label || "")}">💬 WhatsApp</button>` : ""}
+                    ${p.email ? `<button type="button" class="btn btn-secondary btn-sm radar-em-btn" data-id="${p.id}" title="Email Direct">✉️</button>` : ""}
+                    <button type="button" class="icon-btn radar-prof-btn" data-id="${p.id}" title="Fiche 360°">👁</button>
+                  </td>
+                </tr>
+              `;
+            })
+            .join("")
+        : '<tr><td colspan="4" class="empty-cell">Aucun signal comportemental disponible pour le moment.</td></tr>';
+
+      tbody.querySelectorAll(".radar-wa-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const p = rows.find((x) => x.id === Number(b.dataset.id));
+          if (p) openWhatsAppForContact({ id: p.id, full_name: p.full_name, phone: p.phone, email: p.email });
+        });
+      });
+      tbody.querySelectorAll(".radar-em-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          const p = rows.find((x) => x.id === Number(b.dataset.id));
+          if (p && typeof openDirectEmailModal === "function") openDirectEmailModal({ id: p.id, full_name: p.full_name, email: p.email, company: p.company });
+        });
+      });
+      tbody.querySelectorAll(".radar-prof-btn").forEach((b) => {
+        b.addEventListener("click", () => openProfileModal(Number(b.dataset.id)));
+      });
+    }
+
+    const feed = $("radarPulseFeed");
+    const pulse = data.live_pulse || [];
+    if (feed) {
+      feed.innerHTML = pulse.length
+        ? pulse
+            .map(
+              (ev) => `
+            <div class="pulse-item">
+              <span style="font-size:16px;">${ev.icon || "⚡"}</span>
+              <div style="flex:1;min-width:0;">
+                <div style="font-weight:600;">${esc(ev.who)}</div>
+                <div class="subtitle" style="font-size:11.5px;">${esc(ev.detail)}</div>
+              </div>
+              <span class="subtitle" style="font-size:10.5px;white-space:nowrap;">${esc(String(ev.at || "").slice(5, 16).replace("T", " "))}</span>
+            </div>
+          `
+            )
+            .join("")
+        : '<div class="empty-cell">Aucune activité comportementale récente.</div>';
+    }
+
+    const canvas = $("radarHeatmapChart");
+    if (canvas && typeof Chart !== "undefined") {
+      const hm = data.hourly_heatmap || [];
+      if (_radarChart) _radarChart.destroy();
+      _radarChart = new Chart(canvas.getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: hm.map((x) => x.hour),
+          datasets: [{
+            label: "Signaux détectés",
+            data: hm.map((x) => x.count),
+            backgroundColor: "rgba(37, 99, 235, 0.78)",
+            borderRadius: 6,
+          }],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: { legend: { display: false } },
+          scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+        },
+      });
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+// ---------------- AGENT WHATSAPP 24/7 ----------------
+
+async function loadFutureWaAgent() {
+  try {
+    const data = await api("/api/future/wa-agent");
+    const cfg = data.config || {};
+    if ($("fwaEnabled")) $("fwaEnabled").checked = Boolean(cfg.enabled);
+    if ($("fwaMode")) $("fwaMode").value = cfg.mode || "copilot";
+    if ($("fwaHours")) $("fwaHours").value = cfg.hours || "24_7";
+    if ($("fwaRep")) $("fwaRep").value = cfg.rep_username || "";
+    if ($("fwaEscalation")) $("fwaEscalation").value = cfg.escalation_keywords || "";
+
+    const cnt = data.counts || {};
+    if ($("fwaCountsSub")) {
+      $("fwaCountsSub").textContent = `${cnt.draft || 0} brouillon(s) en attente · ${cnt.handoff || 0} escalade(s) humaine(s) · ${cnt.sent || 0} envoyé(s)`;
+    }
+
+    const container = $("fwaLogsContainer");
+    const logs = data.logs || [];
+    if (container) {
+      container.innerHTML = logs.length
+        ? logs
+            .map((l) => {
+              const isHandoff = l.status === "handoff";
+              const isPending = l.status === "draft" || l.status === "handoff";
+              const badgeCls = isHandoff ? "badge-mx-invalid" : l.status === "sent" ? "badge-st-client" : l.status === "draft" ? "badge-tag" : "badge-manual";
+              return `
+                <div class="fwa-log-card ${isHandoff ? "is-handoff" : ""}">
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                    <div>
+                      <strong>${esc(l.crm_name || l.push_name || l.phone)}</strong>
+                      <span class="subtitle" style="margin-left:6px;">${esc(l.phone)} · Intention : <strong>${esc(l.detected_intent)}</strong> (${l.confidence || 0}%)</span>
+                    </div>
+                    <span class="badge ${badgeCls}">${esc(String(l.status || "").toUpperCase())}</span>
+                  </div>
+                  <div style="padding:8px 10px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;margin-bottom:8px;">
+                    <strong>Message reçu :</strong> ${esc(l.incoming_text)}
+                  </div>
+                  ${isPending
+                    ? `<textarea class="input fwa-reply-edit" data-id="${l.id}" rows="3" style="font-size:12.5px;margin-bottom:8px;">${esc(l.reply_text)}</textarea>
+                       <div style="display:flex;gap:8px;justify-content:flex-end;">
+                         <button type="button" class="btn btn-ghost btn-sm fwa-dismiss-btn" data-id="${l.id}">✕ Ignorer</button>
+                         <button type="button" class="btn btn-primary btn-sm fwa-approve-btn" data-id="${l.id}">✅ Approuver &amp; Envoyer sur WhatsApp</button>
+                       </div>`
+                    : `<div class="subtitle" style="font-size:12px;"><strong>Réponse traitée :</strong> ${esc(l.reply_text)}</div>`}
+                </div>
+              `;
+            })
+            .join("")
+        : '<div class="empty-cell">Aucune conversation enregistrée par l\'Agent 24/7 pour le moment. Utilisez le Simulateur Live ci-dessus ou activez l\'Agent !</div>';
+
+      container.querySelectorAll(".fwa-approve-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const id = Number(btn.dataset.id);
+          const ta = container.querySelector(`.fwa-reply-edit[data-id="${id}"]`);
+          btn.disabled = true;
+          try {
+            await api(`/api/future/wa-agent/drafts/${id}/approve`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ reply_text: ta ? ta.value : undefined }),
+            });
+            toast("Réponse envoyée sur WhatsApp !", "success");
+            loadFutureWaAgent();
+          } catch (e) {
+            toast(e.message, "error");
+            btn.disabled = false;
+          }
+        });
+      });
+      container.querySelectorAll(".fwa-dismiss-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          await api(`/api/future/wa-agent/drafts/${btn.dataset.id}/dismiss`, { method: "POST" });
+          loadFutureWaAgent();
+        });
+      });
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("fwaSaveBtn")?.addEventListener("click", async () => {
+  try {
+    await api("/api/future/wa-agent/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: Boolean($("fwaEnabled")?.checked),
+        mode: $("fwaMode")?.value || "copilot",
+        hours: $("fwaHours")?.value || "24_7",
+        rep_username: ($("fwaRep")?.value || "").trim(),
+        escalation_keywords: ($("fwaEscalation")?.value || "").trim(),
+      }),
+    });
+    toast("Configuration Agent WhatsApp 24/7 enregistrée !", "success");
+    loadFutureWaAgent();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+$("fwaRefreshBtn")?.addEventListener("click", loadFutureWaAgent);
+
+document.querySelectorAll(".fwa-sample").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if ($("fwaSimInput")) $("fwaSimInput").value = btn.dataset.msg || "";
+    $("fwaSimBtn")?.click();
+  });
+});
+
+$("fwaSimBtn")?.addEventListener("click", async () => {
+  const msg = ($("fwaSimInput")?.value || "").trim();
+  if (!msg) return toast("Écrivez un message prospect à simuler.", "error");
+  try {
+    const res = await api("/api/future/wa-agent/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: msg, push_name: "Koffi" }),
+    });
+    const out = $("fwaSimOutput");
+    if (out) {
+      out.classList.remove("hidden");
+      out.innerHTML =
+        `<strong>Intention :</strong> ${esc(res.intent)} (${res.confidence}%) · ${res.needs_handoff ? '<span style="color:#dc2626;font-weight:700;">🚨 ESCALADE HUMAINE</span>' : '<span style="color:#15803d;font-weight:700;">🤖 Réponse auto prête</span>'}\n\n` +
+        esc(res.reply || "");
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
+
+// ---------------- GRANDS COMPTES B2B (ABM) ----------------
+
+async function loadFutureAbm() {
+  const minC = Number($("abmMinSelect")?.value || 2);
+  const q = ($("abmSearchInput")?.value || "").trim();
+  try {
+    const data = await api(`/api/future/abm?min_contacts=${minC}&q=${encodeURIComponent(q)}&limit=50`);
+    if ($("abmSummarySub")) {
+      $("abmSummarySub").textContent = `${data.total_accounts || 0} entreprise(s) B2B regroupant ${(data.total_pro_contacts_in_accounts || 0).toLocaleString("fr-FR")} contacts Pro · Potentiel estimé Top 50 : ${Math.round(Number(data.total_estimated_b2b_pipeline || 0)).toLocaleString("fr-FR")} FCFA`;
+    }
+    const tbody = $("abmAccountsTbody");
+    const accs = data.accounts || [];
+    if (tbody) {
+      tbody.innerHTML = accs.length
+        ? accs
+            .map(
+              (a) => `
+            <tr>
+              <td>
+                <div style="font-weight:700;">🏢 ${esc(a.company_name)} ${a.abm_tagged ? '<span class="badge badge-st-client">ABM Actif</span>' : ""}</div>
+                <div class="subtitle" style="font-size:11.5px;">@${esc(a.domain)} <a href="${esc(safeUrl(a.website))}" target="_blank" rel="noopener noreferrer">🌐</a></div>
+              </td>
+              <td><strong>${a.contacts_count}</strong></td>
+              <td><span class="subtitle">${a.decision_makers_count} décideur(s) · ${a.with_phone_count} tél</span></td>
+              <td>
+                <div>${countryFlag(a.country, "")} ${esc(a.country || "International")}</div>
+                <div class="subtitle" style="font-size:11px;">${esc(a.industry || "")}</div>
+              </td>
+              <td>
+                <strong>${a.access_power}/100</strong>
+                <div class="prob-bar-wrap"><div class="prob-bar-fill" style="width:${a.access_power}%;background:#6366f1;"></div></div>
+              </td>
+              <td style="font-weight:700;color:#059669;">${Math.round(a.estimated_b2b_value).toLocaleString("fr-FR")} F</td>
+              <td style="white-space:nowrap;">
+                <button type="button" class="btn btn-secondary btn-sm abm-detail-btn" data-dom="${esc(a.domain)}">👁 Organigramme</button>
+                <button type="button" class="btn btn-secondary btn-sm abm-tag-btn" data-dom="${esc(a.domain)}">🎯 Taguer</button>
+                <button type="button" class="btn btn-primary btn-sm abm-pitch-btn" data-dom="${esc(a.domain)}">📄 Pitch B2B</button>
+              </td>
+            </tr>
+          `
+            )
+            .join("")
+        : '<tr><td colspan="7" class="empty-cell">Aucune entreprise B2B détectée avec ce seuil.</td></tr>';
+
+      tbody.querySelectorAll(".abm-detail-btn").forEach((btn) => {
+        btn.addEventListener("click", () => openAbmDetailModal(btn.dataset.dom));
+      });
+      tbody.querySelectorAll(".abm-tag-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            const res = await api(`/api/future/abm/${encodeURIComponent(btn.dataset.dom)}/tag`, { method: "POST" });
+            toast(`Tag "${res.tag}" + Segment appliqué à ${res.contacts_tagged} contact(s) !`, "success");
+            loadFutureAbm();
+          } catch (e) { toast(e.message, "error"); }
+        });
+      });
+      tbody.querySelectorAll(".abm-pitch-btn").forEach((btn) => {
+        btn.addEventListener("click", () => openAbmPitchModal(btn.dataset.dom));
+      });
+    }
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+async function openAbmDetailModal(domain) {
+  try {
+    const res = await api(`/api/future/abm/${encodeURIComponent(domain)}`);
+    $("abmModalTitle").textContent = `🏢 ${res.company_name} (@${res.domain}) — ${res.contacts_count} contact(s)`;
+    $("abmModalBody").innerHTML = `
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Contact</th><th>Email</th><th>Téléphone</th><th>Statut &amp; Score</th><th>Actions</th></tr></thead>
+          <tbody>
+            ${(res.contacts || [])
+              .map(
+                (c) => `
+              <tr>
+                <td><strong>${esc(c.full_name || "Contact Pro")}</strong><div class="subtitle" style="font-size:11px;">${esc(c.role || "")}</div></td>
+                <td>${esc(c.email)}</td>
+                <td>${esc(formatPhonePretty(c.phone) || "—")}</td>
+                <td>${scoreBadge(c.lead_score)} ${statusBadge(c.status)}</td>
+                <td>
+                  <button type="button" class="icon-btn abm-c-mail" data-em="${esc(c.email)}" data-nm="${esc(c.full_name)}">✉️</button>
+                  <button type="button" class="icon-btn abm-c-prof" data-id="${c.id}">👁</button>
+                </td>
+              </tr>`
+              )
+              .join("")}
+          </tbody>
+        </table>
+      </div>`;
+    $("abmModal").classList.remove("hidden");
+    $("abmModalBody").querySelectorAll(".abm-c-mail").forEach((b) => {
+      b.addEventListener("click", () => {
+        $("abmModal").classList.add("hidden");
+        if (typeof openDirectEmailModal === "function") openDirectEmailModal({ email: b.dataset.em, full_name: b.dataset.nm });
+      });
+    });
+    $("abmModalBody").querySelectorAll(".abm-c-prof").forEach((b) => {
+      b.addEventListener("click", () => {
+        $("abmModal").classList.add("hidden");
+        openProfileModal(Number(b.dataset.id));
+      });
+    });
+  } catch (e) { toast(e.message, "error"); }
+}
+
+async function openAbmPitchModal(domain) {
+  try {
+    const res = await api(`/api/future/abm/${encodeURIComponent(domain)}/pitch`, { method: "POST" });
+    $("abmModalTitle").textContent = `📄 Pitch B2B Prêt à Envoyer — ${res.company_name}`;
+    $("abmModalBody").innerHTML = `
+      <div style="margin-bottom:10px;">
+        <strong>Objet Email :</strong>
+        <input type="text" id="abmPitchSubj" class="input" value="${esc(res.subject)}" style="margin-top:4px;" />
+      </div>
+      <div style="margin-bottom:10px;">
+        <strong>Email Exécutif :</strong>
+        <textarea id="abmPitchEmail" class="input" rows="8" style="margin-top:4px;">${esc(res.email_body)}</textarea>
+      </div>
+      <div style="margin-bottom:12px;">
+        <strong>Message d'approche WhatsApp :</strong>
+        <textarea id="abmPitchWa" class="input" rows="4" style="margin-top:4px;">${esc(res.whatsapp_body)}</textarea>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;">
+        <button type="button" class="btn btn-secondary" id="abmCopyWaPitchBtn">📋 Copier WhatsApp</button>
+        <button type="button" class="btn btn-secondary" id="abmCopyEmailPitchBtn">📋 Copier Email</button>
+        ${res.primary_contact ? `<button type="button" class="btn btn-primary" id="abmSendDirectPitchBtn">✉️ Ouvrir Email Direct (${esc(res.primary_contact.email)})</button>` : ""}
+      </div>
+    `;
+    $("abmModal").classList.remove("hidden");
+    $("abmCopyWaPitchBtn")?.addEventListener("click", () => {
+      navigator.clipboard.writeText($("abmPitchWa").value);
+      toast("Message WhatsApp B2B copié !", "success");
+    });
+    $("abmCopyEmailPitchBtn")?.addEventListener("click", () => {
+      navigator.clipboard.writeText($("abmPitchSubj").value + "\n\n" + $("abmPitchEmail").value);
+      toast("Email exécutif B2B copié !", "success");
+    });
+    $("abmSendDirectPitchBtn")?.addEventListener("click", () => {
+      const subj = $("abmPitchSubj").value;
+      const body = $("abmPitchEmail").value;
+      $("abmModal").classList.add("hidden");
+      if (typeof openDirectEmailModal === "function") {
+        openDirectEmailModal(res.primary_contact);
+        setTimeout(() => {
+          if ($("deSubject")) $("deSubject").value = subj;
+          if ($("deBody")) $("deBody").value = body;
+        }, 120);
+      }
+    });
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("closeAbmModalBtn")?.addEventListener("click", () => $("abmModal")?.classList.add("hidden"));
+$("abmRefreshBtn")?.addEventListener("click", loadFutureAbm);
+$("abmMinSelect")?.addEventListener("change", loadFutureAbm);
+$("abmSearchInput")?.addEventListener("keydown", (e) => { if (e.key === "Enter") loadFutureAbm(); });
+
+// ---------------- SIMULATEUR WHAT-IF 90 JOURS ----------------
+
+const _WI_OFFER_DEFAULTS = {
+  bootcamp: { price: 10000, comm: 10 },
+  bootcamp_duo: { price: 15000, comm: 10 },
+  formation: { price: 35000, comm: 15 },
+  ebook: { price: 5000, comm: 15 },
+  b2b: { price: 350000, comm: 10 },
+};
+
+function _whatIfPayload() {
+  return {
+    offer_key: $("wiOfferKey")?.value || "bootcamp",
+    unit_price: Number($("wiPrice")?.value || 10000),
+    commission_rate: Number($("wiCommRate")?.value || 10),
+    wa_per_week: Number($("wiWaRange")?.value || 250),
+    wa_conv_pct: Number($("wiWaConv")?.value || 3.5),
+    email_per_week: Number($("wiEmailRange")?.value || 600),
+    email_conv_pct: Number($("wiEmailConv")?.value || 1.2),
+  };
+}
+
+async function loadFutureWhatIf() {
+  if ($("wiWaLbl")) $("wiWaLbl").textContent = $("wiWaRange")?.value || "250";
+  if ($("wiWaConvLbl")) $("wiWaConvLbl").textContent = `${$("wiWaConv")?.value || "3.5"}%`;
+  if ($("wiEmailLbl")) $("wiEmailLbl").textContent = $("wiEmailRange")?.value || "600";
+  if ($("wiEmailConvLbl")) $("wiEmailConvLbl").textContent = `${$("wiEmailConv")?.value || "1.2"}%`;
+  try {
+    const res = await api("/api/future/whatif/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(_whatIfPayload()),
+    });
+    const c = res.ceilings || {};
+    const p = res.projection_90d || {};
+    if ($("whatifCeilingsSub")) {
+      $("whatifCeilingsSub").textContent = `Capacité réelle actuelle : ${(c.email_contacts_total || 0).toLocaleString("fr-FR")} Emails (${(c.email_pro_count || 0).toLocaleString("fr-FR")} Pro) · ${(c.whatsapp_contacts_total || 0).toLocaleString("fr-FR")} WhatsApp`;
+    }
+    if ($("wiWaRange") && c.whatsapp_contacts_total) $("wiWaRange").max = String(Math.max(500, Math.min(4000, c.whatsapp_contacts_total)));
+    if ($("wiEmailRange") && c.email_contacts_total) $("wiEmailRange").max = String(Math.max(1000, Math.min(8000, c.email_contacts_total)));
+
+    if ($("wiTotalRev")) $("wiTotalRev").textContent = `${Number(p.total_revenue || 0).toLocaleString("fr-FR")} F`;
+    if ($("wiTotalSalesSub")) $("wiTotalSalesSub").textContent = `${p.total_sales || 0} vente(s) · ${p.wa_sales || 0} WA + ${p.email_sales || 0} Email`;
+    if ($("wiNetMargin")) $("wiNetMargin").textContent = `${Number(p.net_margin || 0).toLocaleString("fr-FR")} F`;
+    if ($("wiCommSub")) $("wiCommSub").textContent = `Commissions équipe : ${Number(p.team_commissions || 0).toLocaleString("fr-FR")} F`;
+
+    const canvas = $("wiChart");
+    if (canvas && typeof Chart !== "undefined") {
+      const curve = p.monthly_curve || [];
+      if (_wiChart) _wiChart.destroy();
+      _wiChart = new Chart(canvas.getContext("2d"), {
+        type: "bar",
+        data: {
+          labels: curve.map((m) => m.label),
+          datasets: [
+            {
+              label: "CA Mensuel (FCFA)",
+              data: curve.map((m) => m.revenue),
+              backgroundColor: "rgba(16, 185, 129, 0.78)",
+              borderRadius: 6,
+            },
+            {
+              label: "CA Cumulé (FCFA)",
+              data: curve.map((m) => m.cumulative),
+              type: "line",
+              borderColor: "#1d4ed8",
+              backgroundColor: "rgba(29, 78, 216, 0.1)",
+              tension: 0.3,
+              fill: true,
+            },
+          ],
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true } },
+        },
+      });
+    }
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("wiOfferKey")?.addEventListener("change", () => {
+  const d = _WI_OFFER_DEFAULTS[$("wiOfferKey").value];
+  if (d) {
+    if ($("wiPrice")) $("wiPrice").value = d.price;
+    if ($("wiCommRate")) $("wiCommRate").value = d.comm;
+  }
+  loadFutureWhatIf();
+});
+["wiPrice", "wiCommRate", "wiWaRange", "wiWaConv", "wiEmailRange", "wiEmailConv"].forEach((id) => {
+  $(id)?.addEventListener("input", () => {
+    clearTimeout(_wiTimer);
+    _wiTimer = setTimeout(loadFutureWhatIf, 120);
+  });
+});
+
+$("wiCommitBtn")?.addEventListener("click", async () => {
+  try {
+    const res = await api("/api/future/whatif/commit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(_whatIfPayload()),
+    });
+    toast(`🚀 Plan 90j transformé en ${res.tasks_created} tâche(s) dans Pipeline → Tâches !`, "success");
+  } catch (e) { toast(e.message, "error"); }
+});
+
+// ---------------- JARVIS MSF GLOBAL VOICE & TEXT COPILOT ----------------
+
+function toggleJarvisDrawer(forceOpen = null) {
+  const dr = $("jarvisDrawer");
+  if (!dr) return;
+  const shouldOpen = forceOpen !== null ? forceOpen : dr.classList.contains("hidden");
+  dr.classList.toggle("hidden", !shouldOpen);
+  if (shouldOpen) {
+    const stream = $("jarvisStream");
+    if (stream && !stream.children.length) {
+      runJarvisPrompt("");
+    }
+    setTimeout(() => $("jarvisInput")?.focus(), 80);
+  }
+}
+
+$("jarvisFabBtn")?.addEventListener("click", () => toggleJarvisDrawer());
+$("jarvisCloseBtn")?.addEventListener("click", () => toggleJarvisDrawer(false));
+document.addEventListener("keydown", (e) => {
+  if (e.altKey && (e.key === "j" || e.key === "J")) {
+    e.preventDefault();
+    toggleJarvisDrawer();
+  }
+});
+
+$("jarvisVoiceToggle")?.addEventListener("click", () => {
+  _jarvisVoiceOn = !_jarvisVoiceOn;
+  if ($("jarvisVoiceToggle")) $("jarvisVoiceToggle").textContent = _jarvisVoiceOn ? "🔊" : "🔇";
+  if (!_jarvisVoiceOn && window.speechSynthesis) window.speechSynthesis.cancel();
+  toast(_jarvisVoiceOn ? "Voix JARVIS activée" : "Voix JARVIS coupée", "info");
+});
+
+function speakJarvisText(txt) {
+  if (!_jarvisVoiceOn || !window.speechSynthesis || !txt) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utt = new SpeechSynthesisUtterance(txt);
+    utt.lang = "fr-FR";
+    utt.rate = 1.04;
+    window.speechSynthesis.speak(utt);
+  } catch (_) { }
+}
+
+async function runJarvisPrompt(promptText) {
+  const stream = $("jarvisStream");
+  if (!stream) return;
+  const cleanPrompt = String(promptText || "").trim();
+  if (cleanPrompt) {
+    const uDiv = document.createElement("div");
+    uDiv.className = "jarvis-msg-user";
+    uDiv.textContent = cleanPrompt;
+    stream.appendChild(uDiv);
+  }
+  try {
+    const res = await api("/api/future/jarvis", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ prompt: cleanPrompt }),
+    });
+    const bot = document.createElement("div");
+    bot.className = "jarvis-msg-bot";
+    let html = `<div style="font-weight:700;color:#38bdf8;margin-bottom:4px;">${esc(res.title || "JARVIS MSF")}</div>`;
+    html += `<div>${esc(res.spoken_text || "")}</div>`;
+    if ((res.kpis || []).length) {
+      html += '<div class="jarvis-kpi-strip">' + res.kpis.map((k) => `<div class="jarvis-kpi-box"><div class="lbl">${esc(k.label)}</div><div class="val">${esc(k.value)}</div></div>`).join("") + "</div>";
+    }
+    if ((res.contacts || []).length) {
+      html += res.contacts.map((c) => `
+        <div class="jarvis-contact-row">
+          <div style="min-width:0;flex:1;">
+            <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.full_name || c.email || c.phone)}</div>
+            <div style="font-size:11px;color:#94a3b8;">${esc(c.company || c.country || "")} ${c.closing_prob ? `· ${c.closing_prob}%` : ""}</div>
+          </div>
+          <div style="display:flex;gap:4px;">
+            ${c.phone ? `<button type="button" class="icon-btn j-wa" data-id="${c.id}" data-nm="${esc(c.full_name || "")}" data-ph="${esc(c.phone || "")}" data-em="${esc(c.email || "")}">💬</button>` : ""}
+            <button type="button" class="icon-btn j-prof" data-id="${c.id}">👁</button>
+          </div>
+        </div>`).join("");
+    }
+    if ((res.abm_accounts || []).length) {
+      html += res.abm_accounts.map((a) => `
+        <div class="jarvis-contact-row">
+          <div><strong>${esc(a.company_name)}</strong> <span style="color:#94a3b8;font-size:11px;">(@${esc(a.domain)})</span></div>
+          <span class="badge badge-pro">${a.contacts_count} contacts</span>
+        </div>`).join("");
+    }
+    bot.innerHTML = html;
+    stream.appendChild(bot);
+    stream.scrollTop = stream.scrollHeight;
+
+    bot.querySelectorAll(".j-wa").forEach((b) => {
+      b.addEventListener("click", () => openWhatsAppForContact({ id: Number(b.dataset.id), full_name: b.dataset.nm, phone: b.dataset.ph, email: b.dataset.em }));
+    });
+    bot.querySelectorAll(".j-prof").forEach((b) => {
+      b.addEventListener("click", () => openProfileModal(Number(b.dataset.id)));
+    });
+
+    if (res.ui_action) {
+      if (res.ui_action.type === "switch_tab" && res.ui_action.tab) switchTab(res.ui_action.tab);
+      if (res.ui_action.type === "open_future_subtab" && res.ui_action.subtab) {
+        _futureActiveSub = res.ui_action.subtab;
+        switchTab("future-lab");
+      }
+    }
+    speakJarvisText(res.spoken_text || "");
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+$("jarvisForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const inp = $("jarvisInput");
+  const txt = (inp?.value || "").trim();
+  if (!txt) return;
+  inp.value = "";
+  runJarvisPrompt(txt);
+});
+
+document.querySelectorAll(".jarvis-qchip").forEach((b) => {
+  b.addEventListener("click", () => runJarvisPrompt(b.dataset.jprompt));
+});
+
+$("jarvisMicBtn")?.addEventListener("click", () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    return toast("Reconnaissance vocale non supportée sur ce navigateur — tapez votre commande.", "info");
+  }
+  const micBtn = $("jarvisMicBtn");
+  if (_jarvisRec) {
+    try { _jarvisRec.stop(); } catch (_) { }
+    _jarvisRec = null;
+    micBtn?.classList.remove("listening");
+    return;
+  }
+  _jarvisVoiceOn = true;
+  if ($("jarvisVoiceToggle")) $("jarvisVoiceToggle").textContent = "🔊";
+  const rec = new SR();
+  rec.lang = "fr-FR";
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  _jarvisRec = rec;
+  micBtn?.classList.add("listening");
+  if ($("jarvisStatusText")) $("jarvisStatusText").textContent = "🎙️ J'écoute votre commande…";
+  rec.onresult = (ev) => {
+    const transcript = ev.results?.[0]?.[0]?.transcript || "";
+    if (transcript) runJarvisPrompt(transcript);
+  };
+  rec.onerror = () => {
+    toast("Micro indisponible ou permission refusée.", "error");
+  };
+  rec.onend = () => {
+    _jarvisRec = null;
+    micBtn?.classList.remove("listening");
+    if ($("jarvisStatusText")) $("jarvisStatusText").textContent = "IA Connectée en direct à vos 20 499 contacts";
+  };
+  rec.start();
 });

@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261209-presidential-contacts" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261209-future-lab-jarvis" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -55,6 +55,11 @@
         <button class="nav-item" data-tab="codir">
           <span class="nav-icon">🏛️</span>
           <span>Salle CODIR 3D</span>
+        </button>
+        <button class="nav-item" data-tab="future-lab">
+          <span class="nav-icon">🛸</span>
+          <span>Centre Futuriste IA</span>
+          <span class="badge" style="margin-left:auto;background:linear-gradient(135deg,#6366f1,#06b6d4);color:#fff;font-size:9px;">IA</span>
         </button>
         <button class="nav-item" data-tab="pilotage-exec">
           <span class="nav-icon">🧭</span>
@@ -173,6 +178,269 @@
           <button type="button" class="btn btn-primary btn-sm" id="topbarAddContactBtn">+ Contact</button>
         </div>
       </div>
+
+      <!-- TAB: CENTRE FUTURISTE IA (JARVIS, RADAR D'INTENTION, AGENT WA 24/7, ABM & WHAT-IF) -->
+      <section class="tab-panel" id="tab-future-lab">
+        <header class="page-header">
+          <div>
+            <h1>🛸 Centre d'Intelligence Futuriste MSF GROUP</h1>
+            <p class="subtitle">Radar prédictif de closing, Agent WhatsApp autonome 24h/24, Grands Comptes B2B (ABM) et Simulateur financier temps réel — 100 % branchés sur vos données réelles.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" id="futureOpenJarvisBtn">🎙️ Parler à JARVIS (Alt+J)</button>
+            <button type="button" class="btn btn-primary" id="futureRefreshBtn">↻ Actualiser l'IA</button>
+          </div>
+        </header>
+
+        <div class="subtabs future-subtabs" id="futureSubtabs">
+          <button type="button" class="subtab-btn active" data-future-sub="radar">🧬 Radar d'Intention Live</button>
+          <button type="button" class="subtab-btn" data-future-sub="agent">🤖 Agent WhatsApp 24/7</button>
+          <button type="button" class="subtab-btn" data-future-sub="abm">🏢 Grands Comptes B2B (ABM)</button>
+          <button type="button" class="subtab-btn" data-future-sub="whatif">🔮 Simulateur What-If 90j</button>
+        </div>
+
+        <!-- SUBTAB 1: RADAR D'INTENTION LIVE -->
+        <div class="subtab-panel active" id="future-sub-radar">
+          <div class="stats-grid exec-kpi-grid" style="margin-bottom:14px;">
+            <div class="stat-card exec-kpi-card">
+              <div class="stat-label">🔥 Prospects Brûlants (≥ 70%)</div>
+              <div class="stat-value" id="radarHotCount" style="color:#dc2626;">0</div>
+              <div class="exec-kpi-sub">Prêts à closer cette semaine</div>
+            </div>
+            <div class="stat-card exec-kpi-card">
+              <div class="stat-label">⚡ Prospects Tièdes (45–69%)</div>
+              <div class="stat-value" id="radarWarmCount" style="color:#d97706;">0</div>
+              <div class="exec-kpi-sub">À réchauffer en 1 clic</div>
+            </div>
+            <div class="stat-card exec-kpi-card">
+              <div class="stat-label">📡 Signaux Captés (7j)</div>
+              <div class="stat-value" id="radarSignals7d" style="color:#2563eb;">0</div>
+              <div class="exec-kpi-sub">Ouvertures, clics, WA, formulaires</div>
+            </div>
+            <div class="stat-card exec-kpi-card">
+              <div class="stat-label">⏰ Heure Pic d'Engagement</div>
+              <div class="stat-value" id="radarPeakHour" style="color:#059669;">10h00</div>
+              <div class="exec-kpi-sub" id="radarAvgProbSub">Probabilité moy. : 0%</div>
+            </div>
+          </div>
+
+          <div class="future-grid-2">
+            <div class="card" style="padding:16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;">🎯 Classement Prédictif « Qui Closer Maintenant ? »</h3>
+                <span class="subtitle" style="font-size:11.5px;">Score calculé sur ouvertures, réponses WA, commandes &amp; profil</span>
+              </div>
+              <div class="table-wrap" style="max-height:460px;overflow:auto;">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Prospect &amp; Signal</th>
+                      <th>Probabilité</th>
+                      <th>Meilleur Canal &amp; Heure</th>
+                      <th>Action IA</th>
+                    </tr>
+                  </thead>
+                  <tbody id="radarProspectsTbody">
+                    <tr><td colspan="4" class="empty-cell">Analyse des signaux temps réel…</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="card" style="padding:16px;">
+                <h3 style="margin:0 0 8px;">📊 Créneaux Horaires Réels d'Activité</h3>
+                <div style="height:175px;position:relative;"><canvas id="radarHeatmapChart"></canvas></div>
+              </div>
+              <div class="card" style="padding:16px;flex:1;">
+                <h3 style="margin:0 0 8px;">🔴 Flux Comportemental Live</h3>
+                <div id="radarPulseFeed" style="max-height:245px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;">
+                  <div class="empty-cell">Aucun signal récent enregistré.</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 2: AGENT WHATSAPP AUTONOME 24/7 -->
+        <div class="subtab-panel" id="future-sub-agent">
+          <div class="future-grid-2">
+            <div class="card card-accent-primary" style="padding:18px;">
+              <h3 style="margin:0 0 6px;">🤖 Paramètres de l'Agent WhatsApp 24/7</h3>
+              <p class="subtitle" style="margin:0 0 12px;">Connaît en direct vos tarifs (Bootcamp 2027, Formations, Livre « Zéro Blocage ») et attribue automatiquement vos liens <code>?rep=</code>.</p>
+              <div class="form-grid">
+                <label class="field full" style="display:flex;align-items:center;gap:10px;padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;cursor:pointer;">
+                  <input type="checkbox" id="fwaEnabled" style="width:18px;height:18px;" />
+                  <span><strong>Activer l'Agent WhatsApp IA sur les messages entrants</strong></span>
+                </label>
+                <label class="field">
+                  <span>Mode d'intervention</span>
+                  <select id="fwaMode" class="select">
+                    <option value="copilot">🛡️ Copilote (Prépare la réponse · Vous validez en 1 clic)</option>
+                    <option value="autopilot">🚀 Autonome 24/7 (Répond automatiquement instantanément)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Plage horaire active</span>
+                  <select id="fwaHours" class="select">
+                    <option value="24_7">24h/24 et 7j/7 (Tout le temps)</option>
+                    <option value="after_hours">Soir &amp; Nuit uniquement (19h–08h)</option>
+                  </select>
+                </label>
+                <label class="field full">
+                  <span>Code Commercial ?rep= à intégrer dans les liens</span>
+                  <input type="text" id="fwaRep" class="input" placeholder="Ex: sylvestre (optionnel)" />
+                </label>
+                <label class="field full">
+                  <span>Mots-clés d'escalade humaine immédiate (virgules)</span>
+                  <input type="text" id="fwaEscalation" class="input" placeholder="plainte,remboursement,directeur,devis entreprise,urgence" />
+                </label>
+              </div>
+              <div style="margin-top:12px;display:flex;justify-content:flex-end;">
+                <button type="button" class="btn btn-primary" id="fwaSaveBtn">💾 Enregistrer l'Agent 24/7</button>
+              </div>
+            </div>
+
+            <div class="card card-accent-gold" style="padding:18px;">
+              <h3 style="margin:0 0 6px;">🧪 Simulateur Live (Bac à Sable)</h3>
+              <p class="subtitle" style="margin:0 0 12px;">Testez ce que votre Agent WhatsApp répondrait à un prospect avant de l'activer.</p>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                <button type="button" class="chip-btn fwa-sample" data-msg="Bonjour, c'est combien le Bootcamp 2027 ?">Bootcamp 2027</button>
+                <button type="button" class="chip-btn fwa-sample" data-msg="Je veux acheter le livre Zéro Blocage">Livre Zéro Blocage</button>
+                <button type="button" class="chip-btn fwa-sample" data-msg="Où est situé votre centre et comment faire le test ?">Adresse &amp; Test</button>
+                <button type="button" class="chip-btn fwa-sample" data-msg="Je veux un devis entreprise pour 20 agents, urgence">Escalade B2B</button>
+              </div>
+              <div style="display:flex;gap:8px;margin-bottom:10px;">
+                <input type="text" id="fwaSimInput" class="input" placeholder="Écrivez un message prospect simulé…" />
+                <button type="button" class="btn btn-secondary" id="fwaSimBtn">Tester IA</button>
+              </div>
+              <div id="fwaSimOutput" class="info-box hidden" style="white-space:pre-line;"></div>
+            </div>
+          </div>
+
+          <div class="card" style="padding:18px;margin-top:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+              <div>
+                <h3 style="margin:0;">📥 File d'Approbation Copilote &amp; Escalades Humaines</h3>
+                <div class="subtitle" id="fwaCountsSub" style="margin-top:2px;">0 brouillon(s) · 0 escalade(s) · 0 envoyé(s)</div>
+              </div>
+              <button type="button" class="btn btn-secondary btn-sm" id="fwaRefreshBtn">↻ Actualiser</button>
+            </div>
+            <div id="fwaLogsContainer" style="display:flex;flex-direction:column;gap:10px;">
+              <div class="empty-cell">Aucune conversation traitée par l'Agent pour le moment.</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 3: CENTRE GRANDS COMPTES B2B (ABM) -->
+        <div class="subtab-panel" id="future-sub-abm">
+          <div class="card" style="padding:16px;margin-bottom:14px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div>
+                <h3 style="margin:0;">🏢 Cartographie Automatique des Grands Comptes B2B</h3>
+                <div class="subtitle" id="abmSummarySub">Regroupement intelligent par domaine d'entreprise certifié.</div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                <input type="text" id="abmSearchInput" class="input input-sm" placeholder="Filtrer (ecobank, atlantique, lct…)" style="width:220px;" />
+                <select id="abmMinSelect" class="select select-sm" style="width:auto;">
+                  <option value="2">≥ 2 contacts / entreprise</option>
+                  <option value="5">≥ 5 contacts / entreprise</option>
+                  <option value="10">≥ 10 contacts (Grands Comptes)</option>
+                </select>
+                <button type="button" class="btn btn-secondary btn-sm" id="abmRefreshBtn">↻ Analyser</button>
+              </div>
+            </div>
+          </div>
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Entreprise &amp; Domaine</th>
+                    <th>Contacts Pro</th>
+                    <th>Décideurs / Tél</th>
+                    <th>Pays &amp; Secteur</th>
+                    <th>Pouvoir d'Accès</th>
+                    <th>Potentiel B2B Est.</th>
+                    <th class="col-actions">Actions ABM</th>
+                  </tr>
+                </thead>
+                <tbody id="abmAccountsTbody">
+                  <tr><td colspan="7" class="empty-cell">Regroupement des domaines B2B…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUBTAB 4: SIMULATEUR WHAT-IF 90 JOURS -->
+        <div class="subtab-panel" id="future-sub-whatif">
+          <div class="future-grid-2">
+            <div class="card card-accent-primary" style="padding:18px;">
+              <h3 style="margin:0 0 6px;">🎛️ Paramètres de Simulation (Jumeau Financier 90j)</h3>
+              <p class="subtitle" id="whatifCeilingsSub" style="margin:0 0 14px;">Capacité réelle de votre base en cours de chargement…</p>
+              <div class="form-grid">
+                <label class="field full">
+                  <span>Offre MSF ciblée</span>
+                  <select id="wiOfferKey" class="select">
+                    <option value="bootcamp">Bootcamp Express 2027 (10 000 F)</option>
+                    <option value="bootcamp_duo">Bootcamp Express 2027 — Offre Duo (15 000 F)</option>
+                    <option value="formation">Formation Anglais Intensive (35 000 F)</option>
+                    <option value="ebook">Livre « Zéro Blocage » (5 000 F)</option>
+                    <option value="b2b">Contrat Intra-Entreprise B2B (350 000 F)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Prix unitaire (FCFA)</span>
+                  <input type="number" id="wiPrice" class="input" value="10000" min="500" step="500" />
+                </label>
+                <label class="field">
+                  <span>Commission équipe (%)</span>
+                  <input type="number" id="wiCommRate" class="input" value="10" min="0" max="50" step="1" />
+                </label>
+                <label class="field full">
+                  <span>Volume WhatsApp / semaine : <strong id="wiWaLbl">250</strong> prospects</span>
+                  <input type="range" id="wiWaRange" min="0" max="2000" step="25" value="250" />
+                </label>
+                <label class="field">
+                  <span>Taux closing WhatsApp (%) : <strong id="wiWaConvLbl">3.5%</strong></span>
+                  <input type="range" id="wiWaConv" min="0.5" max="15" step="0.5" value="3.5" />
+                </label>
+                <label class="field">
+                  <span>Volume Emails / semaine : <strong id="wiEmailLbl">600</strong></span>
+                  <input type="range" id="wiEmailRange" min="0" max="4000" step="50" value="600" />
+                </label>
+                <label class="field full">
+                  <span>Taux closing Email (%) : <strong id="wiEmailConvLbl">1.2%</strong></span>
+                  <input type="range" id="wiEmailConv" min="0.2" max="8" step="0.2" value="1.2" />
+                </label>
+              </div>
+              <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary" id="wiCommitBtn">🚀 Transformer en Plan d'Action CRM</button>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:14px;">
+              <div class="stats-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:0;">
+                <div class="card" style="padding:14px;">
+                  <div class="stat-label">💰 CA Projeté sur 90 Jours</div>
+                  <div class="stat-value" id="wiTotalRev" style="color:#059669;">0 F</div>
+                  <div class="exec-kpi-sub" id="wiTotalSalesSub">0 vente(s) estimée(s)</div>
+                </div>
+                <div class="card" style="padding:14px;">
+                  <div class="stat-label">🏦 Marge Nette Direction</div>
+                  <div class="stat-value" id="wiNetMargin" style="color:#1d4ed8;">0 F</div>
+                  <div class="exec-kpi-sub" id="wiCommSub">Commissions : 0 F</div>
+                </div>
+              </div>
+              <div class="card" style="padding:16px;flex:1;">
+                <h3 style="margin:0 0 10px;">📈 Trajectoire Mensuelle &amp; Cumul 90j</h3>
+                <div style="height:240px;position:relative;"><canvas id="wiChart"></canvas></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
 
       <!-- TAB 1: CONTACTS -->
       <section class="tab-panel" id="tab-contacts">
@@ -4378,9 +4646,55 @@ Virement</textarea></label>
     </div>
   </div>
 
+  <!-- ABM Account Detail & B2B Pitch Modal -->
+  <div class="modal-backdrop hidden" id="abmModal">
+    <div class="modal" style="max-width:740px;">
+      <div class="modal-header">
+        <h2 id="abmModalTitle">🏢 Détail Grand Compte</h2>
+        <button type="button" class="icon-btn" id="closeAbmModalBtn">✕</button>
+      </div>
+      <div class="modal-body" id="abmModalBody" style="max-height:74vh;overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- JARVIS MSF Global Voice & Text Copilot Orb + Drawer -->
+  <button type="button" id="jarvisFabBtn" class="jarvis-fab" title="Parler à JARVIS MSF (Alt+J)">
+    <span class="jarvis-orb-pulse"></span>
+    <span>🎙️</span>
+    <span class="jarvis-fab-label">JARVIS</span>
+  </button>
+
+  <aside id="jarvisDrawer" class="jarvis-drawer hidden" aria-label="Copilote JARVIS MSF">
+    <div class="jarvis-header">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <div class="jarvis-avatar">🎙️</div>
+        <div>
+          <div style="font-weight:700;font-size:14px;color:#f8fafc;">JARVIS MSF</div>
+          <div style="font-size:11px;color:#38bdf8;" id="jarvisStatusText">IA Connectée en direct à vos 20 499 contacts</div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center;">
+        <button type="button" id="jarvisVoiceToggle" class="icon-btn jarvis-hdr-btn" title="Activer/Couper la réponse vocale">🔊</button>
+        <button type="button" id="jarvisCloseBtn" class="icon-btn jarvis-hdr-btn" title="Fermer">✕</button>
+      </div>
+    </div>
+    <div id="jarvisStream" class="jarvis-stream"></div>
+    <div class="jarvis-quick-chips">
+      <button type="button" class="jarvis-qchip" data-jprompt="Bilan du jour">📊 Bilan du jour</button>
+      <button type="button" class="jarvis-qchip" data-jprompt="Qui sont les prospects chauds à closer ?">🔥 Qui closer ?</button>
+      <button type="button" class="jarvis-qchip" data-jprompt="Montre les grands comptes B2B">🏢 Grands comptes</button>
+      <button type="button" class="jarvis-qchip" data-jprompt="Rappelle-moi demain d'appeler nos prospects chauds">⏰ Rappel demain</button>
+    </div>
+    <form id="jarvisForm" class="jarvis-input-bar">
+      <button type="button" id="jarvisMicBtn" class="jarvis-mic-btn" title="Dicter à voix haute (Français)">🎙️</button>
+      <input type="text" id="jarvisInput" class="jarvis-input" placeholder="Parlez ou écrivez à JARVIS…" autocomplete="off" />
+      <button type="submit" class="jarvis-send-btn">➤</button>
+    </form>
+  </aside>
+
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261209-presidential-contacts"></script>
+  <script src="/static/app.js?v=20261209-future-lab-jarvis"></script>
 </body>
 </html>

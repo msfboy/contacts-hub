@@ -277,6 +277,19 @@ def save_autopilot_config(enabled: bool, escalation_keywords: str = "") -> Dict[
 
 
 def _maybe_trigger_autopilot(phone: str, jid: str, cid: Optional[int], push_name: str, body: str) -> None:
+    try:
+        import future_lab
+        future_lab.handle_incoming_wa_message(
+            phone=phone,
+            jid=jid,
+            cid=cid,
+            push_name=push_name,
+            body=body,
+            workspace_id=1,
+        )
+        return
+    except Exception:
+        pass
     cfg = get_autopilot_config()
     if not cfg.get("enabled"):
         return

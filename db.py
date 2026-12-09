@@ -1397,6 +1397,29 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS wa_agent_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                contact_id INTEGER,
+                phone TEXT DEFAULT '',
+                jid TEXT DEFAULT '',
+                push_name TEXT DEFAULT '',
+                incoming_text TEXT NOT NULL,
+                detected_intent TEXT DEFAULT 'general',
+                confidence INTEGER DEFAULT 70,
+                reply_text TEXT DEFAULT '',
+                mode TEXT DEFAULT 'copilot',
+                status TEXT DEFAULT 'draft',
+                created_at TEXT NOT NULL,
+                handled_at TEXT DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_wa_agent_logs_status ON wa_agent_logs(status, created_at)"
+        )
 
         # Seed default WhatsApp templates & English test capture form
         now_seed = datetime.now().isoformat(timespec="seconds")

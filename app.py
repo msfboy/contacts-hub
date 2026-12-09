@@ -32,6 +32,7 @@ import db
 import enrichment
 import events_hub
 import executive_brief
+import future_lab
 import gdrive_client
 import growth_hub
 import growth_pack
@@ -6103,6 +6104,130 @@ def api_cba_admin_export_xlsx():
         as_attachment=True,
         download_name="Reseau_CBA_500_MSF.xlsx",
     )
+
+
+# ---------------- FUTURISTE & REEL : JARVIS, RADAR, AGENT WA 24/7, ABM & WHAT-IF ----------------
+
+
+@app.route("/api/future/jarvis", methods=["POST"])
+def api_future_jarvis():
+    data = request.get_json(force=True, silent=True) or {}
+    prompt = (data.get("prompt") or "").strip()
+    ws_id = _active_ws_id()
+    res = future_lab.execute_jarvis_command(
+        prompt=prompt,
+        workspace_id=ws_id,
+        username=str(session.get("username") or ""),
+    )
+    return jsonify(res)
+
+
+@app.route("/api/future/intent-radar", methods=["GET"])
+def api_future_intent_radar():
+    ws_id = _active_ws_id()
+    limit = min(100, max(5, int(request.args.get("limit", 40))))
+    return jsonify(future_lab.get_intent_radar(workspace_id=ws_id, limit=limit))
+
+
+@app.route("/api/future/wa-agent", methods=["GET"])
+def api_future_wa_agent_dashboard():
+    ws_id = _active_ws_id()
+    return jsonify(future_lab.get_wa_agent_dashboard(workspace_id=ws_id))
+
+
+@app.route("/api/future/wa-agent/config", methods=["POST"])
+def api_future_wa_agent_config():
+    data = request.get_json(force=True, silent=True) or {}
+    cfg = future_lab.save_wa_agent_config(
+        enabled=bool(data.get("enabled", False)),
+        mode=(data.get("mode") or "copilot"),
+        rep_username=(data.get("rep_username") or ""),
+        hours=(data.get("hours") or "24_7"),
+        escalation_keywords=(data.get("escalation_keywords") or ""),
+    )
+    _log_audit("wa_agent_config", f"Agent WA enabled={cfg['enabled']} mode={cfg['mode']} hours={cfg['hours']}")
+    return jsonify({"ok": True, "config": cfg})
+
+
+@app.route("/api/future/wa-agent/simulate", methods=["POST"])
+def api_future_wa_agent_simulate():
+    data = request.get_json(force=True, silent=True) or {}
+    ws_id = _active_ws_id()
+    res = future_lab.analyze_and_draft_wa_reply(
+        incoming_text=(data.get("message") or "").strip(),
+        push_name=(data.get("push_name") or "Prospect").strip(),
+        workspace_id=ws_id,
+        rep_username=(data.get("rep_username") or "").strip(),
+    )
+    return jsonify({"ok": True, **res})
+
+
+@app.route("/api/future/wa-agent/drafts/<int:log_id>/approve", methods=["POST"])
+def api_future_wa_agent_approve(log_id: int):
+    data = request.get_json(silent=True) or {}
+    edited = data.get("reply_text") if "reply_text" in data else None
+    res = future_lab.approve_wa_agent_draft(log_id, edited_reply=edited)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("wa_agent_approve", f"log_id={log_id} envoyé")
+    return jsonify(res)
+
+
+@app.route("/api/future/wa-agent/drafts/<int:log_id>/dismiss", methods=["POST"])
+def api_future_wa_agent_dismiss(log_id: int):
+    res = future_lab.dismiss_wa_agent_draft(log_id)
+    return jsonify(res)
+
+
+@app.route("/api/future/abm", methods=["GET"])
+def api_future_abm_list():
+    ws_id = _active_ws_id()
+    min_contacts = max(1, int(request.args.get("min_contacts", 2)))
+    q = (request.args.get("q") or "").strip()
+    limit = min(100, max(5, int(request.args.get("limit", 50))))
+    return jsonify(future_lab.get_abm_accounts(workspace_id=ws_id, min_contacts=min_contacts, q=q, limit=limit))
+
+
+@app.route("/api/future/abm/<path:domain>/tag", methods=["POST"])
+def api_future_abm_tag(domain: str):
+    ws_id = _active_ws_id()
+    res = future_lab.tag_abm_account(domain, workspace_id=ws_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("abm_tag", f"Grand compte @{domain} tagué ({res['contacts_tagged']} contacts)")
+    return jsonify(res)
+
+
+@app.route("/api/future/abm/<path:domain>/pitch", methods=["POST"])
+def api_future_abm_pitch(domain: str):
+    ws_id = _active_ws_id()
+    res = future_lab.generate_abm_pitch(domain, workspace_id=ws_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/future/abm/<path:domain>", methods=["GET"])
+def api_future_abm_detail(domain: str):
+    ws_id = _active_ws_id()
+    res = future_lab.get_abm_account_detail(domain, workspace_id=ws_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/future/whatif/simulate", methods=["POST"])
+def api_future_whatif_simulate():
+    data = request.get_json(force=True, silent=True) or {}
+    return jsonify(future_lab.run_whatif_simulation(data, workspace_id=_active_ws_id()))
+
+
+@app.route("/api/future/whatif/commit", methods=["POST"])
+def api_future_whatif_commit():
+    data = request.get_json(force=True, silent=True) or {}
+    res = future_lab.commit_whatif_plan(data, workspace_id=_active_ws_id())
+    _log_audit("whatif_commit", f"Plan 90j converti en {res.get('tasks_created', 0)} tâche(s) CRM")
+    return jsonify(res)
 
 
 if __name__ == "__main__":

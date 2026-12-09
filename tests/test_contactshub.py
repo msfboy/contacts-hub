@@ -3088,6 +3088,114 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("contacts_whatsapp_", r_xlsx_wa.headers.get("Content-Disposition", ""))
         r_xlsx_wa.close()
 
+    def test_41_future_lab_jarvis_radar_abm_agent_whatif(self):
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+        now = "2026-12-09T15:30:00"
+
+        # Seed B2B corporate contacts for ABM + inbound signal
+        with db.get_conn() as conn:
+            for idx, (em, nm, rl, ph) in enumerate([
+                ("dg@ecobank-test.tg", "Jean Koffi", "Directeur Général", "+22890112233"),
+                ("rh@ecobank-test.tg", "Amina Mensah", "Responsable RH", "+22891223344"),
+            ]):
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO contacts (email, full_name, role, phone, company, country, email_type, lead_score, status, workspace_id, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, 'Ecobank Test', 'Togo', 'pro', 75, 'contacted', 1, ?, ?)
+                    """,
+                    (em, nm, rl, ph, now, now),
+                )
+            dg_row = conn.execute("SELECT id FROM contacts WHERE email = 'dg@ecobank-test.tg'").fetchone()
+            dg_id = int(dg_row[0])
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO email_logs (tracking_id, contact_id, email, subject, status, opened_count, opened_at, sent_at)
+                VALUES ('trk_future_41', ?, 'dg@ecobank-test.tg', 'Offre B2B', 'sent', 3, ?, ?)
+                """,
+                (dg_id, now, now),
+            )
+
+        # 1. JARVIS commands (brief, search, ABM, create_task)
+        r_brief = self.client.post("/api/future/jarvis", headers=hdrs, json={"prompt": "Bilan du jour"})
+        self.assertEqual(r_brief.status_code, 200)
+        self.assertEqual(r_brief.get_json()["intent"], "executive_brief")
+
+        r_task = self.client.post("/api/future/jarvis", headers=hdrs, json={"prompt": "Rappelle-moi demain d'appeler Jean Koffi"})
+        self.assertEqual(r_task.status_code, 200)
+        self.assertEqual(r_task.get_json()["intent"], "create_task")
+
+        # 2. Intent Radar
+        r_radar = self.client.get("/api/future/intent-radar")
+        self.assertEqual(r_radar.status_code, 200)
+        radar = r_radar.get_json()
+        self.assertTrue(radar["ok"])
+        self.assertGreaterEqual(len(radar["prospects"]), 1)
+        self.assertEqual(len(radar["hourly_heatmap"]), 15)
+
+        # 3. WA Agent 24/7 (config, simulation, inbound draft/handoff, dismiss)
+        r_cfg = self.client.post(
+            "/api/future/wa-agent/config",
+            headers=hdrs,
+            json={"enabled": True, "mode": "copilot", "rep_username": "sylvestre", "hours": "24_7"},
+        )
+        self.assertEqual(r_cfg.status_code, 200)
+        self.assertTrue(r_cfg.get_json()["config"]["enabled"])
+
+        r_sim = self.client.post(
+            "/api/future/wa-agent/simulate",
+            headers=hdrs,
+            json={"message": "Bonjour c'est combien le Bootcamp 2027 ?", "push_name": "Koffi"},
+        )
+        self.assertEqual(r_sim.status_code, 200)
+        sim_j = r_sim.get_json()
+        self.assertEqual(sim_j["intent"], "bootcamp_2027")
+        self.assertIn("?rep=sylvestre", sim_j["reply"])
+
+        import wa_client
+        wa_client._maybe_trigger_autopilot("+22890112233", "22890112233@s.whatsapp.net", dg_id, "Jean Koffi", "Je veux acheter le livre Zéro Blocage")
+        r_dash = self.client.get("/api/future/wa-agent")
+        self.assertEqual(r_dash.status_code, 200)
+        logs = r_dash.get_json()["logs"]
+        self.assertTrue(any(l["detected_intent"] == "catalogue_livre" and l["status"] == "draft" for l in logs))
+        first_log_id = logs[0]["id"]
+        r_dis = self.client.post(f"/api/future/wa-agent/drafts/{first_log_id}/dismiss", headers=hdrs)
+        self.assertEqual(r_dis.status_code, 200)
+
+        # Turn agent back off after test
+        self.client.post("/api/future/wa-agent/config", headers=hdrs, json={"enabled": False, "mode": "copilot"})
+
+        # 4. ABM Corporate Accounts
+        r_abm = self.client.get("/api/future/abm?min_contacts=2&q=ecobank-test")
+        self.assertEqual(r_abm.status_code, 200)
+        accs = r_abm.get_json()["accounts"]
+        self.assertTrue(any(a["domain"] == "ecobank-test.tg" and a["contacts_count"] == 2 for a in accs))
+
+        r_tag = self.client.post("/api/future/abm/ecobank-test.tg/tag", headers=hdrs)
+        self.assertEqual(r_tag.status_code, 200)
+        self.assertEqual(r_tag.get_json()["contacts_tagged"], 2)
+
+        r_pitch = self.client.post("/api/future/abm/ecobank-test.tg/pitch", headers=hdrs)
+        self.assertEqual(r_pitch.status_code, 200)
+        self.assertIn("ecobank-test.tg", r_pitch.get_json()["email_body"])
+
+        # 5. What-If 90d Simulator + Commit
+        r_wi = self.client.post(
+            "/api/future/whatif/simulate",
+            headers=hdrs,
+            json={"offer_key": "bootcamp", "wa_per_week": 200, "email_per_week": 500},
+        )
+        self.assertEqual(r_wi.status_code, 200)
+        self.assertGreater(r_wi.get_json()["projection_90d"]["total_revenue"], 0)
+
+        r_wic = self.client.post(
+            "/api/future/whatif/commit",
+            headers=hdrs,
+            json={"offer_key": "bootcamp", "wa_per_week": 200, "email_per_week": 500},
+        )
+        self.assertEqual(r_wic.status_code, 200)
+        self.assertEqual(r_wic.get_json()["tasks_created"], 3)
+
 
 if __name__ == "__main__":
     unittest.main()
