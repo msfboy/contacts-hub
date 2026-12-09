@@ -2317,35 +2317,111 @@ $("testWebhookBtn").addEventListener("click", async () => {
 
 $("toggleSmtpBtn").addEventListener("click", () => $("smtpCard").classList.toggle("hidden"));
 
+function syncMailTransportUi() {
+  const mode = $("mailTransportMode")?.value || "http";
+  const prov = $("httpMailProvider")?.value || "brevo";
+  $("httpMailFields")?.classList.toggle("hidden", mode !== "http");
+  $("classicSmtpFields")?.classList.toggle("hidden", mode !== "smtp");
+  $("httpMailWebhookWrap")?.classList.toggle("hidden", mode !== "http" || prov !== "gas_webhook");
+  const keyLbl = $("httpMailApiKeyLabel");
+  if (keyLbl) {
+    keyLbl.textContent = prov === "gas_webhook" ? "Mot secret du script (optionnel mais conseillé)" : "Clé API (laisser vide pour conserver) *";
+  }
+}
+
+$("mailTransportMode")?.addEventListener("change", syncMailTransportUi);
+$("httpMailProvider")?.addEventListener("change", syncMailTransportUi);
+
+$("copyGasScriptBtn")?.addEventListener("click", async () => {
+  const secretHint = ($("httpMailApiKey")?.value || "").trim() || "MSF_SECRET_2026";
+  const code = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents || "{}");\n  if (d.secret !== "${secretHint}") return ContentService.createTextOutput(JSON.stringify({ok:false,error:"Secret invalide"})).setMimeType(ContentService.MimeType.JSON);\n  GmailApp.sendEmail(d.to, d.subject, d.text || "", { htmlBody: d.html || d.text, name: d.from_name || "MSF GROUP", replyTo: d.reply_to || "" });\n  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);\n}`;
+  try {
+    await navigator.clipboard.writeText(code);
+    toast("Code Google Apps Script copié ! Déployez-le en Web App sur script.google.com.", "success");
+  } catch (_) {
+    window.prompt("Copiez ce script sur script.google.com :", code);
+  }
+});
+
 async function loadSmtp() {
   try {
     const cfg = await api("/api/smtp");
-    $("smtpHost").value = cfg.host || "smtp.gmail.com";
-    $("smtpPort").value = cfg.port || 587;
-    $("smtpUser").value = cfg.username || "";
-    $("smtpFromName").value = cfg.from_name || "";
+    if ($("smtpHost")) $("smtpHost").value = cfg.host || "smtp.gmail.com";
+    if ($("smtpPort")) $("smtpPort").value = cfg.port || 587;
+    if ($("smtpUser")) $("smtpUser").value = cfg.username || "";
+    if ($("smtpFromName")) $("smtpFromName").value = cfg.from_name || "";
+    const hm = cfg.http_mail || {};
+    if ($("httpMailProvider")) $("httpMailProvider").value = hm.provider || "brevo";
+    if ($("httpMailFrom")) $("httpMailFrom").value = hm.from_email || cfg.username || "micro.optima.workshops@gmail.com";
+    if ($("httpMailFromName")) $("httpMailFromName").value = hm.from_name || cfg.from_name || "MSF GROUP";
+    if ($("httpMailWebhookUrl")) $("httpMailWebhookUrl").value = hm.webhook_url || "";
+    if ($("httpMailApiKey")) {
+      $("httpMailApiKey").value = "";
+      $("httpMailApiKey").placeholder = hm.secret_configured ? "•••••• (clé déjà enregistrée — laisser vide pour conserver)" : "xkeysib-... ou secret Apps Script";
+    }
+    if ($("mailTransportMode")) {
+      $("mailTransportMode").value = hm.enabled || (!cfg.configured) ? "http" : "smtp";
+    }
+    syncMailTransportUi();
   } catch { }
 }
 
-$("saveSmtpBtn").addEventListener("click", async () => {
+async function saveMailSettings(hideCard = true) {
+  const mode = $("mailTransportMode")?.value || "http";
+  const payload = {
+    host: $("smtpHost")?.value.trim() || "",
+    port: Number($("smtpPort")?.value || 587),
+    username: $("smtpUser")?.value.trim() || "",
+    password: $("smtpPass")?.value || "",
+    from_name: $("smtpFromName")?.value.trim() || "",
+    use_tls: true,
+    http_mail: {
+      enabled: mode === "http",
+      provider: $("httpMailProvider")?.value || "brevo",
+      from_email: ($("httpMailFrom")?.value || "").trim() || "micro.optima.workshops@gmail.com",
+      from_name: ($("httpMailFromName")?.value || "").trim() || "MSF GROUP",
+      webhook_url: ($("httpMailWebhookUrl")?.value || "").trim(),
+      api_key: ($("httpMailApiKey")?.value || "").trim(),
+    },
+  };
+  await api("/api/smtp", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if ($("smtpPass")) $("smtpPass").value = "";
+  if ($("httpMailApiKey")) $("httpMailApiKey").value = "";
+  await loadSmtp();
+  if (hideCard) $("smtpCard")?.classList.add("hidden");
+}
+
+$("saveSmtpBtn")?.addEventListener("click", async () => {
   try {
-    await api("/api/smtp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        host: $("smtpHost").value.trim(),
-        port: Number($("smtpPort").value || 587),
-        username: $("smtpUser").value.trim(),
-        password: $("smtpPass").value,
-        from_name: $("smtpFromName").value.trim(),
-        use_tls: true,
-      }),
-    });
-    $("smtpPass").value = "";
-    toast("Configuration SMTP enregistrée !", "success");
-    $("smtpCard").classList.add("hidden");
+    await saveMailSettings(true);
+    toast("Configuration Email enregistrée !", "success");
   } catch (e) {
     toast(e.message, "error");
+  }
+});
+
+$("testSmtpBtn")?.addEventListener("click", async () => {
+  const defTo = ($("httpMailFrom")?.value || $("smtpUser")?.value || "micro.optima.workshops@gmail.com").trim();
+  const to = (window.prompt("Adresse email pour recevoir le test d'envoi :", defTo) || "").trim();
+  if (!to) return;
+  const btn = $("testSmtpBtn");
+  if (btn) btn.disabled = true;
+  try {
+    await saveMailSettings(false);
+    const res = await api("/api/smtp/test", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ to_email: to }),
+    });
+    toast(`✅ Email test envoyé avec succès à ${res.to_email || to} !`, "success");
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    if (btn) btn.disabled = false;
   }
 });
 

@@ -2854,6 +2854,121 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("resolveVerifiedTarget", "sendWithRecovery", "clearRecipientSessions", "pnToLidMap", "extractPrimaryDigits"):
             self.assertIn(tok, srv_js)
 
+    def test_39_email_https_relay_and_smtp_hardening(self):
+        from unittest.mock import MagicMock, patch
+        import campaigns
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Default GET /api/smtp includes micro.optima.workshops@gmail.com fallback & http_mail block
+        r_get0 = self.client.get("/api/smtp")
+        self.assertEqual(r_get0.status_code, 200)
+        d0 = r_get0.get_json()
+        self.assertIn("http_mail", d0)
+        self.assertEqual(d0["http_mail"]["from_email"], "micro.optima.workshops@gmail.com")
+
+        # 2. Save Brevo Cloud HTTPS config with micro.optima.workshops@gmail.com & test sending (/api/smtp/test + direct + campaign)
+        r_save = self.client.post(
+            "/api/smtp",
+            headers=hdrs,
+            json={
+                "http_mail": {
+                    "enabled": True,
+                    "provider": "brevo",
+                    "from_email": "micro.optima.workshops@gmail.com",
+                    "from_name": "MSF GROUP Academy",
+                    "api_key": "xkeysib-test-secret-12345",
+                }
+            },
+        )
+        self.assertEqual(r_save.status_code, 200)
+        self.assertTrue(r_save.get_json()["http_mail"]["secret_configured"])
+
+        r_health = self.client.get("/api/admin/integrations-health")
+        self.assertEqual(r_health.status_code, 200)
+        smtp_item = next(x for x in r_health.get_json()["items"] if x["key"] == "smtp")
+        self.assertTrue(smtp_item["ok"])
+        self.assertIn("brevo", smtp_item["detail"])
+
+        ok_resp = MagicMock()
+        ok_resp.ok = True
+        ok_resp.status_code = 201
+        ok_resp.json.return_value = {"messageId": "brevo-ok-1"}
+        with patch("campaigns.requests.post", return_value=ok_resp) as mock_http:
+            r_test = self.client.post(
+                "/api/smtp/test",
+                headers=hdrs,
+                json={"to_email": "prospect.test@example.com"},
+            )
+            self.assertEqual(r_test.status_code, 200)
+            self.assertTrue(r_test.get_json()["ok"])
+            mock_http.assert_called_once()
+            call_url = mock_http.call_args[0][0]
+            call_json = mock_http.call_args[1]["json"]
+            self.assertEqual(call_url, "https://api.brevo.com/v3/smtp/email")
+            self.assertEqual(call_json["sender"]["email"], "micro.optima.workshops@gmail.com")
+            self.assertEqual(call_json["to"][0]["email"], "prospect.test@example.com")
+
+            # Campaign send via HTTPS Cloud bypasses legacy smtp_config table cleanly
+            with db.get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO contacts (email, full_name, status, tags, workspace_id, created_at, updated_at)
+                    VALUES ('camp.https@example.com', 'Camp HTTPS', 'new', 'HTTPS_TEST', 1, '2026-12-09T10:00:00', '2026-12-09T10:00:00')
+                    """
+                )
+            r_camp = self.client.post(
+                "/api/campaigns/send",
+                headers=hdrs,
+                json={"subject": "Bonjour {prenom}", "body": "Message test via Cloud 443", "tag": "HTTPS_TEST"},
+            )
+            self.assertEqual(r_camp.status_code, 200)
+            self.assertGreaterEqual(r_camp.get_json()["sent"], 1)
+
+        # 3. Google Apps Script Webhook relay test
+        self.client.post(
+            "/api/smtp",
+            headers=hdrs,
+            json={
+                "http_mail": {
+                    "enabled": True,
+                    "provider": "gas_webhook",
+                    "from_email": "micro.optima.workshops@gmail.com",
+                    "from_name": "MSF GROUP",
+                    "webhook_url": "https://script.google.com/macros/s/AKfy_test/exec",
+                    "api_key": "MSF_SECRET",
+                }
+            },
+        )
+        gas_resp = MagicMock()
+        gas_resp.ok = True
+        gas_resp.json.return_value = {"ok": True}
+        with patch("campaigns.requests.post", return_value=gas_resp) as mock_gas:
+            res_gas = campaigns.send_direct_email(
+                to_email="apprenant@example.com",
+                subject="Bienvenue MSF",
+                body="Texte test",
+                to_name="Koffi",
+            )
+            self.assertTrue(res_gas["ok"])
+            self.assertEqual(mock_gas.call_args[0][0], "https://script.google.com/macros/s/AKfy_test/exec")
+            self.assertEqual(mock_gas.call_args[1]["json"]["secret"], "MSF_SECRET")
+
+        # 4. Classic SMTP Errno 101 Network unreachable returns friendly French Railway guidance & restores HTTP off cleanly
+        self.client.post("/api/smtp", headers=hdrs, json={"http_mail": {"enabled": False}})
+        with patch("campaigns.smtplib.SMTP") as mock_smtp_cls:
+            mock_srv = mock_smtp_cls.return_value
+            mock_srv.connect.side_effect = OSError(101, "Network is unreachable")
+            with self.assertRaises(RuntimeError) as ctx:
+                campaigns.open_smtp_connection({
+                    "host": "smtp.gmail.com",
+                    "port": 587,
+                    "username": "micro.optima.workshops@gmail.com",
+                    "password": "abcd efgh ijkl mnop",
+                })
+            self.assertIn("Port SMTP 587 bloqué", str(ctx.exception))
+            self.assertIn("Envoi Cloud HTTPS", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

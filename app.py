@@ -1670,17 +1670,32 @@ def api_delete_template(tid: int):
 def api_get_smtp():
     with db.get_conn() as conn:
         row = conn.execute("SELECT host, port, username, from_name, use_tls FROM smtp_config WHERE id = 1").fetchone()
+    http_cfg = campaigns.get_http_mail_config(include_secret=False)
     if not row:
-        return jsonify({"configured": False, "host": "smtp.gmail.com", "port": 587, "username": "", "from_name": "", "use_tls": True})
+        return jsonify({
+            "configured": bool(campaigns._http_mail_is_ready(campaigns.get_http_mail_config(include_secret=True))),
+            "host": "smtp.gmail.com",
+            "port": 587,
+            "username": campaigns.DEFAULT_FROM_EMAIL,
+            "from_name": "MSF GROUP",
+            "use_tls": True,
+            "http_mail": http_cfg,
+        })
     d = dict(row)
-    d["configured"] = bool(d["host"] and d["username"])
+    smtp_ready = bool(d["host"] and d["username"])
+    http_ready = campaigns._http_mail_is_ready(campaigns.get_http_mail_config(include_secret=True))
+    d["configured"] = bool(smtp_ready or http_ready)
     d["use_tls"] = bool(d["use_tls"])
+    d["http_mail"] = http_cfg
     return jsonify(d)
 
 
 @app.route("/api/smtp", methods=["POST"])
 def api_save_smtp():
     data = request.get_json(force=True, silent=True) or {}
+    if isinstance(data.get("http_mail"), dict):
+        campaigns.save_http_mail_config(data["http_mail"])
+
     host = (data.get("host") or "").strip()
     port = int(data.get("port") or 587)
     username = (data.get("username") or "").strip()
@@ -1688,24 +1703,53 @@ def api_save_smtp():
     from_name = (data.get("from_name") or "").strip()
     use_tls = 1 if data.get("use_tls", True) else 0
 
-    with db.get_conn() as conn:
-        existing = conn.execute("SELECT password FROM smtp_config WHERE id = 1").fetchone()
-        if not password and existing:
-            enc_password = existing["password"]
-        else:
-            enc_password = db.encrypt_secret(password)
-        conn.execute(
-            """
-            INSERT INTO smtp_config (id, host, port, username, password, from_name, use_tls)
-            VALUES (1, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                host = excluded.host, port = excluded.port,
-                username = excluded.username, password = excluded.password,
-                from_name = excluded.from_name, use_tls = excluded.use_tls
-            """,
-            (host, port, username, enc_password, from_name, use_tls),
-        )
-    return jsonify({"ok": True})
+    if host and username or "http_mail" not in data:
+        with db.get_conn() as conn:
+            existing = conn.execute("SELECT password FROM smtp_config WHERE id = 1").fetchone()
+            if not password and existing:
+                enc_password = existing["password"]
+            else:
+                enc_password = db.encrypt_secret(password)
+            conn.execute(
+                """
+                INSERT INTO smtp_config (id, host, port, username, password, from_name, use_tls)
+                VALUES (1, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    host = excluded.host, port = excluded.port,
+                    username = excluded.username, password = excluded.password,
+                    from_name = excluded.from_name, use_tls = excluded.use_tls
+                """,
+                (host, port, username, enc_password, from_name, use_tls),
+            )
+    return jsonify({"ok": True, "http_mail": campaigns.get_http_mail_config(include_secret=False)})
+
+
+@app.route("/api/smtp/test", methods=["POST"])
+def api_test_smtp():
+    data = request.get_json(force=True, silent=True) or {}
+    ws_id = _active_ws_id()
+    to_email = (data.get("to_email") or "").strip().lower()
+    if not to_email:
+        http_cfg = campaigns.get_http_mail_config(include_secret=False)
+        to_email = (http_cfg.get("from_email") or "").strip().lower()
+    if not to_email:
+        with db.get_conn() as conn:
+            row = conn.execute("SELECT username FROM smtp_config WHERE id = 1").fetchone()
+            to_email = (row["username"] if row else "") or campaigns.DEFAULT_FROM_EMAIL
+    res = campaigns.send_direct_email(
+        to_email=to_email,
+        subject="✅ Test Email ContactsHub / MSF GROUP",
+        body=(
+            "Bonjour,\n\n"
+            "Félicitations ! Votre passerelle d'envoi email ContactsHub (MSF GROUP) "
+            "est bien configurée et opérationnelle depuis Railway. 🚀"
+        ),
+        to_name="MSF GROUP",
+        workspace_id=ws_id,
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
 
 
 @app.route("/api/campaigns/send", methods=["POST"])
@@ -1721,10 +1765,9 @@ def api_send_campaign():
     if not subject or not body:
         return jsonify({"error": "Objet et message requis."}), 400
 
-    with db.get_conn() as conn:
-        cfg_row = conn.execute("SELECT * FROM smtp_config WHERE id = 1").fetchone()
-    if not cfg_row:
-        return jsonify({"error": "Configurez d'abord votre serveur SMTP."}), 400
+    cfg_acc = campaigns._pick_smtp_account()
+    if not cfg_acc:
+        return jsonify({"error": "Configurez d'abord votre envoi email (HTTPS Cloud ou SMTP)."}), 400
 
     contacts, _ = db.query_contacts(
         tag=tag, status=status, email_type=email_type, all_rows=True
@@ -1734,10 +1777,10 @@ def api_send_campaign():
         return jsonify({"error": "Aucun contact éligible trouvé avec ces filtres."}), 400
 
     try:
-        res = services.send_campaign_smtp(contacts, subject, body, dict(cfg_row))
+        res = services.send_campaign_smtp(contacts, subject, body, cfg_acc)
         return jsonify(res)
     except Exception as exc:
-        return jsonify({"error": str(exc)}), 500
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.route("/api/imports", methods=["GET"])
@@ -4784,7 +4827,14 @@ def api_admin_integrations_health():
     with db.get_conn() as conn:
         smtp_row = conn.execute("SELECT host, username FROM smtp_config WHERE id = 1").fetchone()
         smtp_cnt = int(conn.execute("SELECT COUNT(*) FROM smtp_accounts WHERE enabled = 1").fetchone()[0] or 0)
-    smtp_ok = bool((smtp_row and smtp_row["host"] and smtp_row["username"]) or smtp_cnt > 0)
+    http_cfg_full = campaigns.get_http_mail_config(include_secret=True)
+    http_ok = campaigns._http_mail_is_ready(http_cfg_full)
+    smtp_ok = bool(http_ok or (smtp_row and smtp_row["host"] and smtp_row["username"]) or smtp_cnt > 0)
+    smtp_detail = (
+        f"Cloud HTTPS ({http_cfg_full['provider']} · {http_cfg_full['from_email']})"
+        if http_ok
+        else (f"{smtp_cnt} compte(s) / SMTP prêt" if smtp_ok else "Email à configurer (HTTPS/SMTP)")
+    )
 
     items = [
         {
@@ -4803,9 +4853,9 @@ def api_admin_integrations_health():
         },
         {
             "key": "smtp",
-            "name": "Emailing SMTP",
+            "name": "Emailing (Cloud HTTPS / SMTP)",
             "ok": smtp_ok,
-            "detail": f"{smtp_cnt} compte(s) / SMTP prêt" if smtp_ok else "Serveur SMTP à configurer",
+            "detail": smtp_detail,
             "tab": "emailing",
         },
         {

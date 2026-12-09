@@ -1,10 +1,12 @@
 import email as email_lib
 import html
 import imaplib
+import json
 import logging
 import random
 import re
 import smtplib
+import socket
 import ssl
 import threading
 import time
@@ -17,6 +19,7 @@ from email.utils import formataddr, parseaddr
 from typing import Any, Dict, List, Optional, Tuple
 
 import dns.resolver
+import requests
 
 import db
 import services
@@ -122,11 +125,86 @@ def check_deliverability(domain: str) -> Dict[str, Any]:
 # ---------------- MULTI-SMTP ROTATION ----------------
 
 _smtp_rr_index = 0
+HTTP_MAIL_PROVIDERS = {"brevo", "gas_webhook", "resend", "sendgrid"}
+DEFAULT_FROM_EMAIL = "micro.optima.workshops@gmail.com"
+
+
+def get_http_mail_config(include_secret: bool = False) -> Dict[str, Any]:
+    """Return Cloud HTTPS Email API config (Port 443, bypasses Railway SMTP port blocks)."""
+    raw = db.get_app_setting("email_http_cfg", "")
+    cfg: Dict[str, Any] = {}
+    if raw:
+        try:
+            cfg = json.loads(raw)
+        except Exception:
+            cfg = {}
+    api_key = db.decrypt_secret(cfg.get("api_key_enc") or "") if cfg.get("api_key_enc") else ""
+    out: Dict[str, Any] = {
+        "enabled": bool(cfg.get("enabled", False)),
+        "provider": (cfg.get("provider") or "brevo").strip().lower(),
+        "from_email": (cfg.get("from_email") or DEFAULT_FROM_EMAIL).strip(),
+        "from_name": (cfg.get("from_name") or "MSF GROUP").strip(),
+        "webhook_url": (cfg.get("webhook_url") or "").strip(),
+        "secret_configured": bool(api_key),
+    }
+    if out["provider"] not in HTTP_MAIL_PROVIDERS:
+        out["provider"] = "brevo"
+    if include_secret:
+        out["api_key"] = api_key
+    return out
+
+
+def save_http_mail_config(data: Dict[str, Any]) -> Dict[str, Any]:
+    prev = get_http_mail_config(include_secret=True)
+    provider = str(data.get("provider") or prev.get("provider") or "brevo").strip().lower()
+    if provider not in HTTP_MAIL_PROVIDERS:
+        provider = "brevo"
+    enabled = bool(data.get("enabled", prev.get("enabled", False)))
+    from_email = str(data.get("from_email") if data.get("from_email") is not None else prev.get("from_email", DEFAULT_FROM_EMAIL)).strip().lower()
+    from_name = str(data.get("from_name") if data.get("from_name") is not None else prev.get("from_name", "MSF GROUP")).strip()
+    webhook_url = str(data.get("webhook_url") if data.get("webhook_url") is not None else prev.get("webhook_url", "")).strip()
+    api_key = str(data.get("api_key") or "").strip() or prev.get("api_key", "")
+    payload = {
+        "enabled": enabled,
+        "provider": provider,
+        "from_email": from_email or DEFAULT_FROM_EMAIL,
+        "from_name": from_name or "MSF GROUP",
+        "webhook_url": webhook_url,
+        "api_key_enc": db.encrypt_secret(api_key) if api_key else "",
+    }
+    db.set_app_setting("email_http_cfg", json.dumps(payload, ensure_ascii=False))
+    return get_http_mail_config(include_secret=False)
+
+
+def _http_mail_is_ready(cfg: Dict[str, Any]) -> bool:
+    if not cfg or not cfg.get("enabled"):
+        return False
+    if not (cfg.get("from_email") or "").strip():
+        return False
+    if cfg.get("provider") == "gas_webhook":
+        return bool((cfg.get("webhook_url") or "").strip().startswith("https://"))
+    return bool((cfg.get("api_key") or "").strip())
 
 
 def _pick_smtp_account(smtp_account_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
     global _smtp_rr_index
     today = datetime.now().strftime("%Y-%m-%d")
+
+    if smtp_account_id is None or int(smtp_account_id or 0) <= 0:
+        http_cfg = get_http_mail_config(include_secret=True)
+        if _http_mail_is_ready(http_cfg):
+            return {
+                "id": -1,
+                "transport": "http",
+                "provider": http_cfg["provider"],
+                "host": f"https://{http_cfg['provider']}",
+                "port": 443,
+                "username": http_cfg["from_email"],
+                "from_name": http_cfg["from_name"],
+                "api_key": http_cfg.get("api_key", ""),
+                "webhook_url": http_cfg.get("webhook_url", ""),
+                "password": "",
+            }
 
     with db.get_conn() as conn:
         # Reset daily counters if date changed
@@ -162,7 +240,7 @@ def _pick_smtp_account(smtp_account_id: Optional[int] = None) -> Optional[Dict[s
 
 
 def _increment_smtp_usage(account_id: int) -> None:
-    if not account_id:
+    if not account_id or int(account_id) <= 0:
         return
     today = datetime.now().strftime("%Y-%m-%d")
     with db.get_conn() as conn:
@@ -277,15 +355,198 @@ def send_single_tracked_email(
         return False, tracking_id, err
 
 
-def _smtp_transmit(smtp_acc: Dict[str, Any], msg: MIMEMultipart, to_email: str) -> None:
-    """Transmit a built MIME message over an SMTP account."""
-    username = _clean_header(smtp_acc["username"])
+def _extract_msg_parts(msg: Any) -> Tuple[str, str, str]:
+    subject = _clean_header(msg.get("Subject") or "")
+    plain_body = ""
+    html_body = ""
+    if msg.is_multipart():
+        for part in msg.walk():
+            ctype = part.get_content_type()
+            payload = part.get_payload(decode=True)
+            if payload is None:
+                continue
+            charset = part.get_content_charset() or "utf-8"
+            decoded = payload.decode(charset, errors="replace")
+            if ctype == "text/plain" and not plain_body:
+                plain_body = decoded
+            elif ctype == "text/html" and not html_body:
+                html_body = decoded
+    else:
+        payload = msg.get_payload(decode=True)
+        if payload is not None:
+            charset = msg.get_content_charset() or "utf-8"
+            decoded = payload.decode(charset, errors="replace")
+        else:
+            decoded = str(msg.get_payload() or "")
+        if msg.get_content_type() == "text/html":
+            html_body = decoded
+        else:
+            plain_body = decoded
+    if not plain_body and html_body:
+        plain_body = _strip_html(html_body)
+    if not html_body:
+        html_body = "<br>".join(html.escape(ln) for ln in plain_body.splitlines()) or "<p></p>"
+    return subject, plain_body, html_body
+
+
+def _send_via_http_api(
+    http_acc: Dict[str, Any],
+    to_email: str,
+    subject: str,
+    plain_body: str,
+    html_body: str,
+) -> None:
+    provider = (http_acc.get("provider") or "brevo").strip().lower()
+    from_email = _clean_header(http_acc.get("username") or http_acc.get("from_email") or DEFAULT_FROM_EMAIL)
+    from_name = _clean_header(http_acc.get("from_name") or "MSF GROUP")
+    api_key = (http_acc.get("api_key") or "").strip()
+    webhook_url = (http_acc.get("webhook_url") or "").strip()
+
+    if provider == "gas_webhook":
+        if not webhook_url.startswith("https://"):
+            raise RuntimeError("URL Web App Google Apps Script manquante ou invalide (doit commencer par https://).")
+        resp = requests.post(
+            webhook_url,
+            json={
+                "secret": api_key,
+                "to": to_email,
+                "subject": subject,
+                "text": plain_body,
+                "html": html_body,
+                "from_name": from_name,
+                "reply_to": from_email,
+            },
+            timeout=20,
+        )
+        if not resp.ok:
+            raise RuntimeError(f"Relais Gmail Apps Script HTTP {resp.status_code} : {(resp.text or '')[:180]}")
+        try:
+            rj = resp.json()
+            if isinstance(rj, dict) and rj.get("ok") is False:
+                raise RuntimeError(rj.get("error") or "Erreur du script Google Apps Script.")
+        except ValueError:
+            pass
+        return
+
+    if not api_key:
+        raise RuntimeError(f"Clé API manquante pour le fournisseur {provider}.")
+
+    if provider == "brevo":
+        sender_obj = {"email": from_email}
+        if from_name:
+            sender_obj["name"] = from_name
+        resp = requests.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={"api-key": api_key, "Accept": "application/json", "Content-Type": "application/json"},
+            json={
+                "sender": sender_obj,
+                "to": [{"email": to_email}],
+                "subject": subject,
+                "htmlContent": html_body,
+                "textContent": plain_body,
+            },
+            timeout=20,
+        )
+        if not resp.ok:
+            raise RuntimeError(f"Brevo API HTTP {resp.status_code} : {(resp.text or '')[:220]}")
+        return
+
+    if provider == "resend":
+        from_hdr = formataddr((from_name, from_email)) if from_name else from_email
+        resp = requests.post(
+            "https://api.resend.com/emails",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "from": from_hdr,
+                "to": [to_email],
+                "subject": subject,
+                "html": html_body,
+                "text": plain_body,
+            },
+            timeout=20,
+        )
+        if not resp.ok:
+            raise RuntimeError(f"Resend API HTTP {resp.status_code} : {(resp.text or '')[:220]}")
+        return
+
+    if provider == "sendgrid":
+        from_obj = {"email": from_email}
+        if from_name:
+            from_obj["name"] = from_name
+        resp = requests.post(
+            "https://api.sendgrid.com/v3/mail/send",
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            json={
+                "personalizations": [{"to": [{"email": to_email}]}],
+                "from": from_obj,
+                "subject": subject,
+                "content": [
+                    {"type": "text/plain", "value": plain_body},
+                    {"type": "text/html", "value": html_body},
+                ],
+            },
+            timeout=20,
+        )
+        if not resp.ok:
+            raise RuntimeError(f"SendGrid API HTTP {resp.status_code} : {(resp.text or '')[:220]}")
+        return
+
+    raise RuntimeError(f"Fournisseur HTTPS inconnu : {provider}")
+
+
+def open_smtp_connection(smtp_acc: Dict[str, Any]):
+    """Open an IPv4-preferred SMTP / SMTP_SSL connection with Gmail password normalization & clear Railway error."""
+    host = _clean_header(smtp_acc.get("host") or "")
+    port = int(smtp_acc.get("port") or 587)
+    username = _clean_header(smtp_acc.get("username") or "")
     smtp_password = db.decrypt_secret(smtp_acc.get("password") or "")
-    server = smtplib.SMTP(smtp_acc["host"], int(smtp_acc.get("port") or 587), timeout=20)
+    if "gmail" in host.lower():
+        no_spaces = smtp_password.replace(" ", "")
+        if len(no_spaces) == 16 and no_spaces.isalnum():
+            smtp_password = no_spaces
+
+    connect_host = host
     try:
-        if smtp_acc.get("use_tls", 1):
-            server.starttls(context=ssl.create_default_context())
+        v4_infos = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        if v4_infos:
+            connect_host = v4_infos[0][4][0]
+    except Exception:
+        connect_host = host
+
+    try:
+        ctx = ssl.create_default_context()
+        if port == 465:
+            server = smtplib.SMTP_SSL(timeout=20, context=ctx)
+            server._host = host
+            server.connect(connect_host, port)
+        else:
+            server = smtplib.SMTP(timeout=20)
+            server._host = host
+            server.connect(connect_host, port)
+            if smtp_acc.get("use_tls", 1):
+                server.starttls(context=ctx)
         server.login(username, smtp_password)
+        return server, username
+    except (OSError, TimeoutError) as exc:
+        eno = getattr(exc, "errno", None)
+        msg_low = str(exc).lower()
+        if eno in (101, 110, 111, 113) or "network is unreachable" in msg_low or "timed out" in msg_low:
+            raise RuntimeError(
+                f"Port SMTP {port} bloqué par l'hébergeur cloud ([Errno {eno or 'net'}] {exc}). "
+                f"Sur Railway, activez le mode « Envoi Cloud HTTPS (Port 443 : Brevo gratuit 300/j ou Relais Gmail Apps Script) » "
+                f"dans Emailing → Configuration Email."
+            ) from exc
+        raise
+
+
+def _smtp_transmit(smtp_acc: Dict[str, Any], msg: Any, to_email: str) -> None:
+    """Transmit a built MIME message over Cloud HTTPS API (port 443) or classic SMTP."""
+    if smtp_acc.get("transport") == "http":
+        subj, plain_body, html_body = _extract_msg_parts(msg)
+        _send_via_http_api(smtp_acc, to_email, subj, plain_body, html_body)
+        return
+    server, username = open_smtp_connection(smtp_acc)
+    try:
         server.sendmail(username, [to_email], msg.as_string())
     finally:
         try:

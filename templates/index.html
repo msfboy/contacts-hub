@@ -2978,18 +2978,53 @@ Virement</textarea></label>
 
         <!-- SUBTAB 1: QUICK SEND -->
         <div class="subtab-panel active" id="subtab-em-quick">
-          <!-- SMTP Config Card -->
+          <!-- SMTP / Cloud Email Config Card -->
           <div class="card hidden" id="smtpCard" style="padding:18px;">
-            <h3 style="margin:0 0 12px;">Configuration SMTP rapide</h3>
-            <div class="form-grid">
-              <label class="field"><span>Serveur SMTP</span><input type="text" id="smtpHost" class="input" placeholder="smtp.gmail.com" /></label>
-              <label class="field"><span>Port</span><input type="number" id="smtpPort" class="input" value="587" /></label>
-              <label class="field"><span>Email expéditeur</span><input type="email" id="smtpUser" class="input" placeholder="votre@gmail.com" /></label>
-              <label class="field"><span>Mot de passe d'application</span><input type="password" id="smtpPass" class="input" placeholder="Laisser vide pour conserver" /></label>
-              <label class="field full"><span>Nom d'expéditeur</span><input type="text" id="smtpFromName" class="input" placeholder="Votre Nom / Entreprise" /></label>
+            <h3 style="margin:0 0 8px;">Configuration Email (Cloud HTTPS / SMTP)</h3>
+            <div style="background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;border-radius:10px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;line-height:1.45;">
+              ⚠️ <strong>Important sur Railway :</strong> Les ports SMTP classiques (587 / 465) sont bloqués par le pare-feu cloud (erreur <code>Network is unreachable</code>).
+              Choisissez <strong>Envoi Cloud HTTPS (Port 443)</strong> avec <strong>Brevo (gratuit 300/j avec votre Gmail)</strong> ou le <strong>Relais Google Apps Script</strong>.
             </div>
-            <div style="margin-top:12px;display:flex;justify-content:flex-end;">
-              <button class="btn btn-primary" id="saveSmtpBtn">Enregistrer SMTP</button>
+            <div class="form-grid" style="margin-bottom:10px;">
+              <label class="field full">
+                <span>Mode d'envoi</span>
+                <select id="mailTransportMode" class="select">
+                  <option value="http">🚀 Envoi Cloud HTTPS (Port 443 — Recommandé sur Railway)</option>
+                  <option value="smtp">📡 SMTP Classique (Local / Serveur dédié)</option>
+                </select>
+              </label>
+            </div>
+            <div id="httpMailFields" class="form-grid">
+              <label class="field">
+                <span>Fournisseur Cloud HTTPS</span>
+                <select id="httpMailProvider" class="select">
+                  <option value="brevo">Brevo API (Gratuit 300 emails/jour · Compatible Gmail)</option>
+                  <option value="gas_webhook">Relais Gmail Google Apps Script (100% Gratuit &amp; Natif Gmail)</option>
+                  <option value="resend">Resend API (Port 443)</option>
+                  <option value="sendgrid">SendGrid API (Port 443)</option>
+                </select>
+              </label>
+              <label class="field"><span>Email expéditeur *</span><input type="email" id="httpMailFrom" class="input" placeholder="micro.optima.workshops@gmail.com" /></label>
+              <label class="field"><span>Nom d'expéditeur</span><input type="text" id="httpMailFromName" class="input" placeholder="MSF GROUP" /></label>
+              <label class="field"><span id="httpMailApiKeyLabel">Clé API / Secret relais *</span><input type="password" id="httpMailApiKey" class="input" placeholder="xkeysib-... ou mot secret Apps Script" /></label>
+              <div id="httpMailWebhookWrap" class="field full hidden">
+                <span>URL Web App Google Apps Script (https://script.google.com/macros/s/.../exec)</span>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:4px;">
+                  <input type="url" id="httpMailWebhookUrl" class="input" style="flex:1;min-width:240px;" placeholder="https://script.google.com/macros/s/AKfy.../exec" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="copyGasScriptBtn">📋 Copier le code Google Apps Script</button>
+                </div>
+              </div>
+            </div>
+            <div id="classicSmtpFields" class="form-grid hidden">
+              <label class="field"><span>Serveur SMTP</span><input type="text" id="smtpHost" class="input" placeholder="smtp.gmail.com" /></label>
+              <label class="field"><span>Port (587 TLS ou 465 SSL)</span><input type="number" id="smtpPort" class="input" value="587" /></label>
+              <label class="field"><span>Email expéditeur</span><input type="email" id="smtpUser" class="input" placeholder="micro.optima.workshops@gmail.com" /></label>
+              <label class="field"><span>Mot de passe d'application</span><input type="password" id="smtpPass" class="input" placeholder="Laisser vide pour conserver" /></label>
+              <label class="field full"><span>Nom d'expéditeur</span><input type="text" id="smtpFromName" class="input" placeholder="MSF GROUP" /></label>
+            </div>
+            <div style="margin-top:12px;display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary" id="testSmtpBtn">🧪 Tester l'envoi</button>
+              <button type="button" class="btn btn-primary" id="saveSmtpBtn">💾 Enregistrer</button>
             </div>
           </div>
 
@@ -4232,6 +4267,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261208-wa-send-fix"></script>
+  <script src="/static/app.js?v=20261209-email-https-railway"></script>
 </body>
 </html>

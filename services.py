@@ -244,14 +244,15 @@ def send_campaign_smtp(
     body_tpl: str,
     smtp_cfg: Dict[str, Any],
 ) -> Dict[str, Any]:
+    import campaigns
+
+    is_http = smtp_cfg.get("transport") == "http"
     host = (smtp_cfg.get("host") or "").strip()
-    port = int(smtp_cfg.get("port") or 587)
     username = (smtp_cfg.get("username") or "").strip()
     password = db.decrypt_secret(smtp_cfg.get("password") or "")
     from_name = (smtp_cfg.get("from_name") or "").strip()
-    use_tls = bool(smtp_cfg.get("use_tls", True))
 
-    if not host or not username or not password:
+    if not is_http and (not host or not username or not password):
         raise ValueError("Configuration SMTP incomplète (hôte, email et mot de passe requis).")
 
     eligible = [c for c in contacts if c.get("status") != "unsubscribed"]
@@ -261,12 +262,11 @@ def send_campaign_smtp(
     errors: List[Dict[str, str]] = []
     now = datetime.now().isoformat(timespec="seconds")
 
-    server = smtplib.SMTP(host, port, timeout=20)
-    try:
-        if use_tls:
-            server.starttls()
-        server.login(username, password)
+    server = None
+    if not is_http:
+        server, username = campaigns.open_smtp_connection(smtp_cfg)
 
+    try:
         with db.get_conn() as conn:
             for c in eligible:
                 try:
@@ -284,7 +284,10 @@ def send_campaign_smtp(
                     msg["Subject"] = subj
                     msg["From"] = formataddr((from_name, username)) if from_name else username
                     msg["To"] = c["email"]
-                    server.sendmail(username, [c["email"]], msg.as_string())
+                    if is_http:
+                        campaigns._smtp_transmit(smtp_cfg, msg, c["email"])
+                    else:
+                        server.sendmail(username, [c["email"]], msg.as_string())
                     sent += 1
                     conn.execute(
                         """
@@ -298,10 +301,11 @@ def send_campaign_smtp(
                 except Exception as exc:
                     errors.append({"email": c["email"], "error": str(exc)})
     finally:
-        try:
-            server.quit()
-        except Exception:
-            pass
+        if server is not None:
+            try:
+                server.quit()
+            except Exception:
+                pass
 
     return {
         "sent": sent,
