@@ -1497,6 +1497,125 @@ def init_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_team_ops_dispatch_date ON team_ops_dispatch_log(workspace_id, dispatch_date, kind)"
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS autonomy_system_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                category TEXT NOT NULL,
+                severity TEXT DEFAULT 'info',
+                title TEXT NOT NULL,
+                detail TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_autonomy_events_ws ON autonomy_system_events(workspace_id, category, created_at)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS unpaid_reminder_logs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                student_key TEXT NOT NULL,
+                student_name TEXT NOT NULL,
+                course_name TEXT NOT NULL,
+                remaining_balance REAL DEFAULT 0,
+                wa_status TEXT DEFAULT 'skipped',
+                email_status TEXT DEFAULT 'skipped',
+                error_detail TEXT DEFAULT '',
+                sent_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_unpaid_rem_key ON unpaid_reminder_logs(workspace_id, student_key, sent_at)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS finance_expenses (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                expense_date TEXT NOT NULL,
+                category TEXT NOT NULL,
+                center TEXT DEFAULT 'Global',
+                label TEXT NOT NULL,
+                amount REAL NOT NULL,
+                payment_method TEXT DEFAULT 'Espèces',
+                receipt_ref TEXT DEFAULT '',
+                approved_by TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_finance_expenses_ws ON finance_expenses(workspace_id, expense_date)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS payroll_runs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                month_ym TEXT NOT NULL,
+                member_id INTEGER,
+                rep_username TEXT DEFAULT '',
+                full_name TEXT NOT NULL,
+                role_title TEXT DEFAULT '',
+                base_salary REAL DEFAULT 0,
+                sales_revenue REAL DEFAULT 0,
+                commission_amount REAL DEFAULT 0,
+                bonus_amount REAL DEFAULT 0,
+                deductions REAL DEFAULT 0,
+                net_payable REAL DEFAULT 0,
+                status TEXT DEFAULT 'draft',
+                paid_at TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, month_ym, full_name)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                sku TEXT NOT NULL,
+                name TEXT NOT NULL,
+                category TEXT DEFAULT 'Livre',
+                unit_price REAL DEFAULT 0,
+                unit_cost REAL DEFAULT 0,
+                stock_avedji INTEGER DEFAULT 0,
+                stock_agoe INTEGER DEFAULT 0,
+                low_stock_threshold INTEGER DEFAULT 10,
+                is_active INTEGER DEFAULT 1,
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, sku)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS inventory_movements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                item_id INTEGER NOT NULL,
+                movement_type TEXT NOT NULL,
+                center TEXT DEFAULT 'Avédji',
+                rep_username TEXT DEFAULT '',
+                quantity INTEGER NOT NULL,
+                unit_value REAL DEFAULT 0,
+                reference TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_inv_moves_ws ON inventory_movements(workspace_id, item_id, created_at)"
+        )
 
         # Seed default WhatsApp templates & English test capture form
         now_seed = datetime.now().isoformat(timespec="seconds")

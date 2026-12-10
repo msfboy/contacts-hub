@@ -42,6 +42,7 @@ import net_guard
 import parsers
 import payments_hub
 import pilotage_hub
+import autonomy_hub
 import premium_hub
 import prospecting
 import quotes_hub
@@ -6369,6 +6370,135 @@ def api_team_ops_dispatch():
 def api_team_ops_reports():
     rdate = (request.args.get("date") or "").strip() or None
     return jsonify(team_ops_hub.get_daily_reports_summary(_active_ws_id(), report_date=rdate))
+
+
+# ---------------- PACK AUTONOMIE #1 (BACKUPS, WATCHDOG, IMPAYÉS, FINANCE, PAIE, STOCK) ----------------
+
+@app.route("/api/autonomy/dashboard", methods=["GET"])
+def api_autonomy_dashboard():
+    month = (request.args.get("month") or "").strip() or None
+    return jsonify(autonomy_hub.get_autonomy_dashboard(_active_ws_id(), month_ym=month))
+
+
+@app.route("/api/autonomy/config", methods=["POST"])
+def api_autonomy_config():
+    data = request.get_json(force=True, silent=True) or {}
+    cfg = autonomy_hub.save_autonomy_config(data, workspace_id=_active_ws_id())
+    _log_audit("autonomy_config", f"backup={cfg['backup_enabled']} wa_wd={cfg['wa_watchdog_enabled']} unpaid={cfg['unpaid_enabled']}")
+    return jsonify({"ok": True, "config": cfg})
+
+
+@app.route("/api/autonomy/backup/run", methods=["POST"])
+def api_autonomy_backup_run():
+    data = request.get_json(silent=True) or {}
+    res = autonomy_hub.run_database_backup(
+        workspace_id=_active_ws_id(),
+        upload_to_drive=bool(data.get("upload_to_drive", True)),
+        trigger="manual",
+    )
+    _log_audit("autonomy_backup", f"file={res.get('filename')} drive={res.get('drive_uploaded')}")
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/backup/download/<filename>", methods=["GET"])
+def api_autonomy_backup_download(filename: str):
+    if not autonomy_hub._SAFE_BACKUP_RE.fullmatch(filename or ""):
+        return jsonify({"error": "Nom de sauvegarde invalide."}), 400
+    bdir = autonomy_hub.get_backup_dir()
+    fpath = os.path.abspath(os.path.join(bdir, filename))
+    if not fpath.startswith(os.path.abspath(bdir) + os.sep) or not os.path.isfile(fpath):
+        return jsonify({"error": "Sauvegarde introuvable."}), 404
+    return send_file(fpath, as_attachment=True, download_name=filename, mimetype="application/gzip")
+
+
+@app.route("/api/autonomy/wa-watchdog/check", methods=["POST"])
+def api_autonomy_wa_watchdog_check():
+    data = request.get_json(silent=True) or {}
+    res = autonomy_hub.check_wa_watchdog(_active_ws_id(), force_alert=bool(data.get("force_alert", False)))
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/unpaid/run", methods=["POST"])
+def api_autonomy_unpaid_run():
+    data = request.get_json(silent=True) or {}
+    res = autonomy_hub.run_unpaid_reminders_wave(_active_ws_id(), force=bool(data.get("force", False)))
+    _log_audit("autonomy_unpaid", f"wa={res.get('wa_sent')} em={res.get('email_sent')}")
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/expenses", methods=["POST"])
+def api_autonomy_add_expense():
+    data = request.get_json(force=True, silent=True) or {}
+    res = autonomy_hub.add_expense(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("autonomy_expense_add", f"label={data.get('label')} amt={data.get('amount')}")
+    return jsonify(res), 201
+
+
+@app.route("/api/autonomy/expenses/<int:eid>", methods=["DELETE"])
+def api_autonomy_delete_expense(eid: int):
+    res = autonomy_hub.delete_expense(_active_ws_id(), eid)
+    if not res.get("ok"):
+        return jsonify({"ok": False, "error": "Dépense introuvable."}), 404
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/payroll/generate", methods=["POST"])
+def api_autonomy_payroll_generate():
+    data = request.get_json(silent=True) or {}
+    res = autonomy_hub.generate_monthly_payroll(_active_ws_id(), month_ym=(data.get("month_ym") or "").strip() or None)
+    _log_audit("autonomy_payroll_gen", f"month={res.get('month_ym')} rows={res.get('count')}")
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/payroll/<int:pid>", methods=["PUT"])
+def api_autonomy_payroll_update(pid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = autonomy_hub.update_payroll_row(_active_ws_id(), pid, data)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/payroll/export", methods=["GET"])
+def api_autonomy_payroll_export():
+    ym = (request.args.get("month") or "").strip() or autonomy_hub._month_str()
+    csv_bytes = autonomy_hub.export_payroll_csv(_active_ws_id(), ym)
+    return Response(
+        csv_bytes,
+        status=200,
+        mimetype="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="paie_msf_{ym}.csv"'},
+    )
+
+
+@app.route("/api/autonomy/inventory/items", methods=["POST"])
+def api_autonomy_inv_add_item():
+    data = request.get_json(force=True, silent=True) or {}
+    res = autonomy_hub.save_inventory_item(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/autonomy/inventory/items/<int:iid>", methods=["PUT"])
+def api_autonomy_inv_edit_item(iid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = autonomy_hub.save_inventory_item(_active_ws_id(), data, item_id=iid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/autonomy/inventory/movements", methods=["POST"])
+def api_autonomy_inv_movement():
+    data = request.get_json(force=True, silent=True) or {}
+    res = autonomy_hub.record_inventory_movement(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("autonomy_stock_move", f"type={data.get('movement_type')} item={data.get('item_id')} qty={data.get('quantity')}")
+    return jsonify(res)
 
 
 if __name__ == "__main__":

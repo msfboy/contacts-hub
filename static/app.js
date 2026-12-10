@@ -189,6 +189,7 @@ function switchTab(tab) {
   if (tab === "future-lab") loadFutureLabHub();
   if (tab === "pilotage-exec") loadPilotageExecHub();
   if (tab === "team-ops") loadTeamOpsHub();
+  if (tab === "autonomy") loadAutonomyHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -11918,4 +11919,438 @@ $("topsDispatchEveningBtn")?.addEventListener("click", () => runTopsWave("evenin
 $("topsDispatchRecapBtn")?.addEventListener("click", () => runTopsWave("director_recap", "Envoyer maintenant la Synthèse Exécutive Clôture 18h aux comptes Direction (Fondateur / Pro RH) ?"));
 $("topsChaseLateBtn")?.addEventListener("click", () => runTopsWave("evening", "Relancer maintenant tous les membres qui n'ont pas encore soumis leur rapport du jour ?"));
 $("topsRefreshReportsBtn")?.addEventListener("click", loadTeamOpsHub);
+
+// ==============================================================================
+// PACK AUTONOMIE #1 — BACKUPS, WATCHDOG WA, IMPAYÉS AUTO, FINANCE, PAIE & STOCK
+// ==============================================================================
+let _autoData = null;
+
+function _autoFmtF(v) {
+  return `${Math.round(Number(v || 0)).toLocaleString("fr-FR")} F`;
+}
+
+function switchAutoSubtab(sub) {
+  document.querySelectorAll("#autoSubtabs .subtab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.autoSub === sub);
+  });
+  ["ops", "finance", "payroll", "stock"].forEach((k) => {
+    const p = $(`auto-sub-${k}`);
+    if (p) p.classList.toggle("active", k === sub);
+  });
+}
+
+document.querySelectorAll("#autoSubtabs .subtab-btn").forEach((b) => {
+  b.addEventListener("click", () => switchAutoSubtab(b.dataset.autoSub));
+});
+
+async function loadAutonomyHub() {
+  try {
+    const mInput = $("autoMonthInput");
+    if (mInput && !mInput.value) {
+      mInput.value = new Date().toISOString().slice(0, 7);
+    }
+    const ym = (mInput?.value || "").trim();
+    const q = ym ? `?month=${encodeURIComponent(ym)}` : "";
+    const d = await api(`/api/autonomy/dashboard${q}`);
+    _autoData = d;
+
+    const cfg = d.config || {};
+    const pnl = d.pnl || {};
+    const inv = d.inventory || {};
+    const waSt = d.wa_status || {};
+
+    if ($("autoKpiMonthLbl")) $("autoKpiMonthLbl").textContent = d.month_ym || "Mois";
+    if ($("autoPayrollMonthLbl")) $("autoPayrollMonthLbl").textContent = d.month_ym || "Mois";
+    if ($("autoExportPayrollBtn")) {
+      $("autoExportPayrollBtn").href = `/api/autonomy/payroll/export?month=${encodeURIComponent(d.month_ym || "")}`;
+    }
+
+    if ($("autoKpiNetProfit")) {
+      $("autoKpiNetProfit").textContent = _autoFmtF(pnl.net_profit);
+      $("autoKpiNetProfit").style.color = (pnl.net_profit || 0) >= 0 ? "#059669" : "#dc2626";
+    }
+    if ($("autoKpiMarginSub")) {
+      $("autoKpiMarginSub").textContent = `Marge : ${pnl.margin_pct || 0} % · CA : ${_autoFmtF(pnl.revenue)}`;
+    }
+    if ($("autoKpiUnpaidTotal")) $("autoKpiUnpaidTotal").textContent = _autoFmtF(d.unpaid_total);
+    if ($("autoKpiUnpaidCount")) $("autoKpiUnpaidCount").textContent = `${d.unpaid_count || 0} dossier(s) en attente`;
+
+    const invTot = inv.totals || {};
+    if ($("autoKpiStockUnits")) $("autoKpiStockUnits").textContent = String(invTot.total_units || 0);
+    if ($("autoKpiStockSub")) {
+      $("autoKpiStockSub").textContent = `Valeur : ${_autoFmtF(invTot.total_stock_value)} · En main rep : ${_autoFmtF(invTot.total_rep_cash_due)}`;
+    }
+
+    const waOk = (waSt.state || "").toLowerCase() === "connected";
+    if ($("autoKpiHealthState")) {
+      $("autoKpiHealthState").textContent = waOk ? "🟢 WhatsApp OK" : `🟠 WA: ${waSt.state || "offline"}`;
+    }
+    if ($("autoKpiHealthSub")) {
+      $("autoKpiHealthSub").textContent = cfg.last_backup_date ? `Backup : ${cfg.last_backup_date}` : "Aucun backup récent";
+    }
+
+    // Settings inputs
+    if ($("autoBackupEnabled")) $("autoBackupEnabled").checked = Boolean(cfg.backup_enabled);
+    if ($("autoBackupHour")) $("autoBackupHour").value = cfg.backup_hour || "02:30";
+    if ($("autoBackupKeep")) $("autoBackupKeep").value = String(cfg.backup_keep_local ?? 7);
+    if ($("autoWaWatchdogEnabled")) $("autoWaWatchdogEnabled").checked = Boolean(cfg.wa_watchdog_enabled);
+    if ($("autoWaAlertEmails")) $("autoWaAlertEmails").value = cfg.wa_alert_emails || "";
+    if ($("autoWaCooldown")) $("autoWaCooldown").value = String(cfg.wa_cooldown_min ?? 120);
+    if ($("autoUnpaidEnabled")) $("autoUnpaidEnabled").checked = Boolean(cfg.unpaid_enabled);
+    if ($("autoUnpaidGrace")) $("autoUnpaidGrace").value = String(cfg.unpaid_grace_days ?? 5);
+    if ($("autoUnpaidInterval")) $("autoUnpaidInterval").value = String(cfg.unpaid_interval_days ?? 7);
+    if ($("autoUnpaidChannels")) $("autoUnpaidChannels").value = cfg.unpaid_channels || "both";
+
+    renderAutoOpsTables(d);
+    renderAutoFinance(d);
+    renderAutoPayroll(d.payroll || []);
+    renderAutoInventory(inv);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderAutoOpsTables(d) {
+  const bBody = $("autoBackupsTbody");
+  if (bBody) {
+    const bks = d.backups || [];
+    bBody.innerHTML = bks.length
+      ? bks.map((b) => `
+          <tr>
+            <td><code>${esc(b.filename)}</code></td>
+            <td>${esc(String(b.size_kb))} Ko</td>
+            <td>${esc((b.modified_at || "").replace("T", " "))}</td>
+            <td><a class="btn btn-secondary btn-sm" href="/api/autonomy/backup/download/${encodeURIComponent(b.filename)}">⬇ Télécharger</a></td>
+          </tr>`).join("")
+      : '<tr><td colspan="4" class="empty-cell">Aucune sauvegarde locale.</td></tr>';
+  }
+
+  const eBody = $("autoEventsTbody");
+  if (eBody) {
+    const evs = d.events || [];
+    eBody.innerHTML = evs.length
+      ? evs.slice(0, 15).map((ev) => `
+          <tr>
+            <td style="white-space:nowrap;font-size:11.5px;">${esc((ev.created_at || "").replace("T", " ").slice(0, 16))}</td>
+            <td><span class="badge">${esc(ev.category)}</span></td>
+            <td><div style="font-weight:600;font-size:12.5px;">${esc(ev.title)}</div>${ev.detail ? `<div class="subtitle" style="font-size:11px;">${esc(ev.detail)}</div>` : ""}</td>
+          </tr>`).join("")
+      : '<tr><td colspan="3" class="empty-cell">Aucun événement enregistré.</td></tr>';
+  }
+
+  const uBody = $("autoUnpaidLogsTbody");
+  if (uBody) {
+    const logs = d.unpaid_logs || [];
+    uBody.innerHTML = logs.length
+      ? logs.map((l) => `
+          <tr>
+            <td style="white-space:nowrap;font-size:11.5px;">${esc((l.sent_at || "").replace("T", " ").slice(0, 16))}</td>
+            <td><strong>${esc(l.student_name)}</strong></td>
+            <td>${esc(l.course_name)}</td>
+            <td style="color:#b91c1c;font-weight:700;">${_autoFmtF(l.remaining_balance)}</td>
+            <td><span class="badge">${esc(l.wa_status)}</span></td>
+            <td><span class="badge">${esc(l.email_status)}</span></td>
+          </tr>`).join("")
+      : '<tr><td colspan="6" class="empty-cell">Aucune relance automatique pour l\'instant.</td></tr>';
+  }
+}
+
+function renderAutoFinance(d) {
+  const pnl = d.pnl || {};
+  const cats = d.expense_categories || [];
+  const catSel = $("expCategory");
+  if (catSel && !catSel.options.length) {
+    catSel.innerHTML = cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+  }
+  if ($("expDate") && !$("expDate").value) {
+    $("expDate").value = new Date().toISOString().slice(0, 10);
+  }
+
+  const brk = $("autoPnlBreakdown");
+  if (brk) {
+    const isProfit = (pnl.net_profit || 0) >= 0;
+    brk.innerHTML = `
+      <div class="auto-pnl-tile"><div class="subtitle">CA Encaissé (${pnl.payments_count || 0} reçus)</div><strong style="font-size:18px;color:#0284c7;">${_autoFmtF(pnl.revenue)}</strong></div>
+      <div class="auto-pnl-tile"><div class="subtitle">Dépenses enregistrées</div><strong style="font-size:18px;color:#dc2626;">-${_autoFmtF(pnl.expenses_total)}</strong></div>
+      <div class="auto-pnl-tile"><div class="subtitle">Paie / Commissions non comptées en dépenses</div><strong style="font-size:18px;color:#d97706;">-${_autoFmtF(pnl.unlogged_payroll)}</strong></div>
+      <div class="auto-pnl-tile ${isProfit ? "is-profit" : "is-loss"}"><div class="subtitle">Résultat Net Réel (${pnl.margin_pct || 0} %)</div><strong style="font-size:19px;">${_autoFmtF(pnl.net_profit)}</strong></div>
+    `;
+  }
+  const alDiv = $("autoPnlAlerts");
+  if (alDiv) {
+    alDiv.innerHTML = (pnl.alerts || []).map((a) => `<div class="badge" style="background:#fef3c7;color:#92400e;margin-right:6px;">⚠️ ${esc(a)}</div>`).join("");
+  }
+
+  const exBody = $("autoExpensesTbody");
+  if (exBody) {
+    const exps = d.expenses || [];
+    exBody.innerHTML = exps.length
+      ? exps.map((ex) => `
+          <tr>
+            <td>${esc(ex.expense_date)}</td>
+            <td><span class="badge">${esc(ex.category)}</span></td>
+            <td>${esc(ex.center || "Global")}</td>
+            <td><strong>${esc(ex.label)}</strong></td>
+            <td class="subtitle">${esc(ex.receipt_ref || ex.payment_method || "")}</td>
+            <td style="font-weight:700;color:#dc2626;">${_autoFmtF(ex.amount)}</td>
+            <td><button type="button" class="icon-btn auto-del-exp" data-id="${ex.id}" title="Supprimer">🗑️</button></td>
+          </tr>`).join("")
+      : '<tr><td colspan="7" class="empty-cell">Aucune dépense sur la période.</td></tr>';
+
+    exBody.querySelectorAll(".auto-del-exp").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Supprimer cette dépense ?")) return;
+        try {
+          await api(`/api/autonomy/expenses/${btn.dataset.id}`, { method: "DELETE" });
+          toast("Dépense supprimée.", "success");
+          loadAutonomyHub();
+        } catch (err) { toast(err.message, "error"); }
+      });
+    });
+  }
+}
+
+function renderAutoPayroll(rows) {
+  const tb = $("autoPayrollTbody");
+  if (!tb) return;
+  tb.innerHTML = rows.length
+    ? rows.map((r) => `
+        <tr data-pid="${r.id}">
+          <td><strong>${esc(r.full_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(r.role_title || "")}</div></td>
+          <td>${_autoFmtF(r.sales_revenue)}</td>
+          <td><input type="number" class="input input-sm auto-pr-base" style="width:90px;" value="${Math.round(r.base_salary || 0)}" /></td>
+          <td>${_autoFmtF(r.commission_amount)}</td>
+          <td><input type="number" class="input input-sm auto-pr-bonus" style="width:85px;" value="${Math.round(r.bonus_amount || 0)}" /></td>
+          <td><input type="number" class="input input-sm auto-pr-ded" style="width:85px;" value="${Math.round(r.deductions || 0)}" /></td>
+          <td style="font-weight:800;color:#059669;">${_autoFmtF(r.net_payable)}</td>
+          <td><span class="badge">${esc(r.status)}</span></td>
+          <td style="white-space:nowrap;">
+            <button type="button" class="btn btn-secondary btn-sm auto-pr-save" data-id="${r.id}">💾</button>
+            ${r.status !== "paid" ? `<button type="button" class="btn btn-primary btn-sm auto-pr-pay" data-id="${r.id}" title="Valider &amp; passer en dépense">✓ Payer</button>` : ""}
+          </td>
+        </tr>`).join("")
+    : '<tr><td colspan="9" class="empty-cell">Cliquez sur « Calculer / Actualiser la Paie » pour générer le mois.</td></tr>';
+
+  tb.querySelectorAll(".auto-pr-save").forEach((btn) => {
+    btn.addEventListener("click", () => _savePayrollLine(btn.dataset.id, null));
+  });
+  tb.querySelectorAll(".auto-pr-pay").forEach((btn) => {
+    btn.addEventListener("click", () => _savePayrollLine(btn.dataset.id, "paid"));
+  });
+}
+
+async function _savePayrollLine(pid, forceStatus) {
+  const tr = document.querySelector(`tr[data-pid="${pid}"]`);
+  if (!tr) return;
+  const payload = {
+    base_salary: Number(tr.querySelector(".auto-pr-base")?.value || 0),
+    bonus_amount: Number(tr.querySelector(".auto-pr-bonus")?.value || 0),
+    deductions: Number(tr.querySelector(".auto-pr-ded")?.value || 0),
+  };
+  if (forceStatus) {
+    payload.status = forceStatus;
+    payload.auto_log_expense = true;
+  }
+  try {
+    await api(`/api/autonomy/payroll/${pid}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast(forceStatus === "paid" ? "Paie marquée payée et enregistrée en dépense !" : "Ligne de paie mise à jour.", "success");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+function renderAutoInventory(inv) {
+  const items = inv.items || [];
+  const low = inv.low_stock_alerts || [];
+  const ban = $("autoLowStockBanner");
+  if (ban) {
+    ban.innerHTML = low.length
+      ? `<div class="card" style="padding:10px 14px;background:#fff7ed;border-color:#fdba74;color:#9a3412;">⚠️ <strong>Alertes stock bas :</strong> ${low.map((x) => `${esc(x.name)} (${x.stock_centers} en centres)`).join(" · ")}</div>`
+      : "";
+  }
+  const sel = $("stkMoveItem");
+  if (sel) {
+    const prev = sel.value;
+    sel.innerHTML = items.map((it) => `<option value="${it.id}">${esc(it.sku)} — ${esc(it.name)}</option>`).join("");
+    if (prev) sel.value = prev;
+  }
+
+  const itBody = $("autoStockItemsTbody");
+  if (itBody) {
+    itBody.innerHTML = items.length
+      ? items.map((it) => `
+          <tr>
+            <td><code>${esc(it.sku)}</code></td>
+            <td><strong>${esc(it.name)}</strong></td>
+            <td>${_autoFmtF(it.unit_price)}</td>
+            <td><strong>${it.stock_avedji}</strong></td>
+            <td><strong>${it.stock_agoe}</strong></td>
+            <td>${it.in_rep_hands || 0}</td>
+            <td style="font-weight:800;">${it.stock_total}</td>
+            <td>${it.is_low_stock ? '<span class="badge" style="background:#fee2e2;color:#991b1b;">⚠️ Stock bas</span>' : '<span class="badge" style="background:#dcfce7;color:#166534;">OK</span>'}</td>
+          </tr>`).join("")
+      : '<tr><td colspan="8" class="empty-cell">Aucun article.</td></tr>';
+  }
+
+  const rhBody = $("autoRepHoldingsTbody");
+  if (rhBody) {
+    const reps = inv.rep_holdings || [];
+    rhBody.innerHTML = reps.length
+      ? reps.map((r) => `
+          <tr>
+            <td><strong>${esc(r.rep_username)}</strong></td>
+            <td>${esc(r.item_name)}</td>
+            <td><strong>${r.on_hand}</strong></td>
+            <td style="font-weight:700;color:#b45309;">${_autoFmtF(r.cash_due_fcfa)}</td>
+          </tr>`).join("")
+      : '<tr><td colspan="4" class="empty-cell">Aucune dotation en cours chez les commerciaux.</td></tr>';
+  }
+
+  const mvBody = $("autoStockMovesTbody");
+  if (mvBody) {
+    const mvs = inv.recent_movements || [];
+    mvBody.innerHTML = mvs.length
+      ? mvs.slice(0, 20).map((m) => `
+          <tr>
+            <td style="font-size:11.5px;white-space:nowrap;">${esc((m.created_at || "").replace("T", " ").slice(0, 16))}</td>
+            <td>${esc(m.item_name || m.sku || "")}</td>
+            <td><span class="badge">${esc(m.movement_type)}</span></td>
+            <td><strong>${m.quantity}</strong></td>
+            <td>${esc(m.rep_username || m.center || "")}</td>
+            <td class="subtitle">${esc(m.reference || "")}</td>
+          </tr>`).join("")
+      : '<tr><td colspan="6" class="empty-cell">Aucun mouvement enregistré.</td></tr>';
+  }
+}
+
+$("autoRefreshBtn")?.addEventListener("click", loadAutonomyHub);
+$("autoMonthInput")?.addEventListener("change", loadAutonomyHub);
+
+async function _runAutoBackupNow() {
+  try {
+    toast("Sauvegarde SQLite + Google Drive en cours…", "info");
+    const res = await api("/api/autonomy/backup/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ upload_to_drive: true }),
+    });
+    toast(`Backup créé : ${res.filename} (${res.size_kb} Ko) — ${res.drive_message || ""}`, res.drive_uploaded ? "success" : "info");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("autoBackupNowBtn")?.addEventListener("click", _runAutoBackupNow);
+$("autoRunBackupLocalDriveBtn")?.addEventListener("click", _runAutoBackupNow);
+
+$("autoSaveConfigBtn")?.addEventListener("click", async () => {
+  try {
+    await api("/api/autonomy/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        backup_enabled: Boolean($("autoBackupEnabled")?.checked),
+        backup_hour: $("autoBackupHour")?.value || "02:30",
+        backup_keep_local: Number($("autoBackupKeep")?.value || 7),
+        wa_watchdog_enabled: Boolean($("autoWaWatchdogEnabled")?.checked),
+        wa_alert_emails: $("autoWaAlertEmails")?.value || "",
+        wa_cooldown_min: Number($("autoWaCooldown")?.value || 120),
+        unpaid_enabled: Boolean($("autoUnpaidEnabled")?.checked),
+        unpaid_grace_days: Number($("autoUnpaidGrace")?.value || 5),
+        unpaid_interval_days: Number($("autoUnpaidInterval")?.value || 7),
+        unpaid_channels: $("autoUnpaidChannels")?.value || "both",
+      }),
+    });
+    toast("Configuration Autonomie enregistrée !", "success");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+async function _checkWaWatchdog(forceAlert) {
+  try {
+    const r = await api("/api/autonomy/wa-watchdog/check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force_alert: Boolean(forceAlert) }),
+    });
+    toast(`État WhatsApp : ${r.state}${r.alert_sent ? " · Alerte email envoyée !" : ""}`, r.connected ? "success" : "warning");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("autoCheckWatchdogBtn")?.addEventListener("click", () => _checkWaWatchdog(false));
+$("autoForceWatchdogBtn")?.addEventListener("click", () => _checkWaWatchdog(true));
+
+$("autoRunUnpaidBtn")?.addEventListener("click", async () => {
+  if (!confirm("Lancer maintenant la vague de relance courtoise (WhatsApp + Email) pour les impayés éligibles ?")) return;
+  try {
+    const r = await api("/api/autonomy/unpaid/run", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ force: false }),
+    });
+    toast(`Relances : ${r.wa_sent || 0} WhatsApp · ${r.email_sent || 0} Email(s) (${r.skipped || 0} ignorés)`, "success");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("autoExpenseForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/autonomy/expenses", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        expense_date: $("expDate")?.value || "",
+        category: $("expCategory")?.value || "Autre",
+        center: $("expCenter")?.value || "Global",
+        label: $("expLabel")?.value || "",
+        amount: Number($("expAmount")?.value || 0),
+        receipt_ref: $("expRef")?.value || "",
+      }),
+    });
+    if ($("expLabel")) $("expLabel").value = "";
+    if ($("expAmount")) $("expAmount").value = "";
+    if ($("expRef")) $("expRef").value = "";
+    toast("Dépense enregistrée et déduite du résultat net.", "success");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("autoGenPayrollBtn")?.addEventListener("click", async () => {
+  try {
+    const ym = ($("autoMonthInput")?.value || "").trim();
+    const r = await api("/api/autonomy/payroll/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ month_ym: ym }),
+    });
+    toast(`Paie générée pour ${r.month_ym} (${r.count} collaborateurs).`, "success");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("autoStockMoveForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/autonomy/inventory/movements", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        item_id: Number($("stkMoveItem")?.value || 0),
+        movement_type: $("stkMoveType")?.value || "in_supplier",
+        center: $("stkMoveCenter")?.value || "Avédji",
+        quantity: Number($("stkMoveQty")?.value || 1),
+        rep_username: $("stkMoveRep")?.value || "",
+        reference: $("stkMoveRef")?.value || "",
+      }),
+    });
+    if ($("stkMoveRef")) $("stkMoveRef").value = "";
+    toast("Mouvement de stock validé !", "success");
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
 

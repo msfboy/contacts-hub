@@ -946,6 +946,10 @@ def start_sequence_scheduler(interval_seconds: int = 45) -> None:
                 if tick % 20 == 5:
                     import growth_pack
                     growth_pack.run_scheduled_autopilot_tick(1)
+                # Every ~5 minutes, run Autonomy Pack #1 checks (WA Watchdog, Daily Backup, Auto Unpaid Reminders)
+                if tick % 7 == 4:
+                    import autonomy_hub
+                    autonomy_hub.run_scheduled_autonomy_tick(1)
             except Exception:
                 logger.exception("Erreur dans la boucle du scheduler de séquences")
 

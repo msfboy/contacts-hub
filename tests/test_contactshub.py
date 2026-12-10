@@ -3336,6 +3336,148 @@ class ContactsHubTestSuite(unittest.TestCase):
             tick = team_ops_hub.run_scheduled_team_ops_tick(1)
             self.assertIn("ran", tick)
 
+    def test_43_autonomy_pack1_backups_watchdog_unpaid_finance_payroll_stock(self):
+        from datetime import datetime
+        from unittest.mock import patch
+        import autonomy_hub
+        import campaigns
+        import gdrive_client
+        import payments_hub
+        import wa_client
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+        ym = datetime.now().strftime("%Y-%m")
+
+        # 1. Dashboard auto-seeds 4 MSF inventory items
+        r_dash = self.client.get(f"/api/autonomy/dashboard?month={ym}")
+        self.assertEqual(r_dash.status_code, 200)
+        dj = r_dash.get_json()
+        self.assertTrue(dj["ok"])
+        rev_before = dj["pnl"]["revenue"]
+        exp_before = dj["pnl"]["expenses_total"]
+        items = dj["inventory"]["items"]
+        self.assertEqual(len(items), 4)
+        livre = next(i for i in items if i["sku"] == "LIVRE-ZB")
+
+        # 2. Backup local + mocked Google Drive upload + gzip download
+        with patch.object(gdrive_client, "upload_backup", return_value=(True, "Mock Drive OK", "")):
+            r_bk = self.client.post("/api/autonomy/backup/run", headers=hdrs, json={"upload_to_drive": True})
+        self.assertEqual(r_bk.status_code, 200)
+        bk = r_bk.get_json()
+        self.assertTrue(bk["ok"])
+        self.assertTrue(bk["drive_uploaded"])
+        self.assertTrue(bk["filename"].endswith(".db.gz"))
+
+        r_dl = self.client.get(f"/api/autonomy/backup/download/{bk['filename']}")
+        self.assertEqual(r_dl.status_code, 200)
+        self.assertEqual(r_dl.data[:2], b"\x1f\x8b")
+        r_dl.close()
+
+        # 3. WA Watchdog: config + disconnect alert + recovery notice
+        self.client.post(
+            "/api/autonomy/config",
+            headers=hdrs,
+            json={"wa_watchdog_enabled": True, "wa_alert_emails": "alerte@msfgroup.tg", "unpaid_grace_days": 0},
+        )
+        sent_emails = []
+
+        def fake_email(to_email="", subject="", body="", **kwargs):
+            sent_emails.append((to_email, subject))
+            return {"ok": True}
+
+        with patch.object(wa_client, "bridge_get", return_value={"state": "offline"}), \
+             patch.object(campaigns, "send_direct_email", side_effect=fake_email):
+            self.client.post("/api/autonomy/wa-watchdog/check", headers=hdrs, json={})
+            r_wd2 = self.client.post("/api/autonomy/wa-watchdog/check", headers=hdrs, json={})
+            self.assertEqual(r_wd2.status_code, 200)
+            self.assertTrue(r_wd2.get_json()["alert_sent"])
+
+        with patch.object(wa_client, "bridge_get", return_value={"state": "connected", "me": {"id": "22890000001"}}), \
+             patch.object(campaigns, "send_direct_email", side_effect=fake_email):
+            r_rec = self.client.post("/api/autonomy/wa-watchdog/check", headers=hdrs, json={})
+            self.assertEqual(r_rec.status_code, 200)
+            self.assertTrue(r_rec.get_json()["recovery_sent"])
+        self.assertGreaterEqual(len(sent_emails), 2)
+        self.assertTrue(any(em == "alerte@msfgroup.tg" for em, _ in sent_emails))
+
+        # 4. Unpaid tuition reminder wave + cooldown enforcement
+        payments_hub.create_payment({
+            "student_name": "Koffi Etudiant",
+            "student_phone": "+22890123456",
+            "student_email": "koffi@test.tg",
+            "course_name": "Bootcamp Express 2027",
+            "total_fee": 45000,
+            "amount_paid": 20000,
+            "payment_method": "TMoney",
+            "rep_username": "adelin",
+            "paid_at": f"{ym}-01",
+            "workspace_id": 1,
+        })
+        with patch.object(wa_client, "bridge_post", return_value={"ok": True}), \
+             patch.object(campaigns, "send_direct_email", side_effect=fake_email):
+            r_unp = self.client.post("/api/autonomy/unpaid/run", headers=hdrs, json={"force": False})
+            self.assertEqual(r_unp.status_code, 200)
+            uj = r_unp.get_json()
+            self.assertEqual(uj["wa_sent"], 1)
+            self.assertEqual(uj["email_sent"], 1)
+
+            # Second wave without force skips due to cooldown
+            r_unp2 = self.client.post("/api/autonomy/unpaid/run", headers=hdrs, json={"force": False})
+            self.assertEqual(r_unp2.get_json()["wa_sent"], 0)
+            self.assertEqual(r_unp2.get_json()["email_sent"], 0)
+
+        # 5. Expenses, P&L & Payroll generation + paid auto-expense + CSV export
+        r_ex = self.client.post(
+            "/api/autonomy/expenses",
+            headers=hdrs,
+            json={"expense_date": f"{ym}-05", "category": "Loyer & Charges", "center": "Avédji", "label": "Loyer Mensuel", "amount": 5000},
+        )
+        self.assertEqual(r_ex.status_code, 201)
+
+        r_pg = self.client.post("/api/autonomy/payroll/generate", headers=hdrs, json={"month_ym": ym})
+        self.assertEqual(r_pg.status_code, 200)
+        prows = r_pg.get_json()["rows"]
+        self.assertEqual(len(prows), 9)
+        first_id = prows[0]["id"]
+
+        r_pu = self.client.put(
+            f"/api/autonomy/payroll/{first_id}",
+            headers=hdrs,
+            json={"base_salary": 3000, "bonus_amount": 500, "status": "paid", "auto_log_expense": True},
+        )
+        self.assertEqual(r_pu.status_code, 200)
+        self.assertEqual(r_pu.get_json()["row"]["status"], "paid")
+        self.assertEqual(r_pu.get_json()["row"]["net_payable"], 3500.0)
+
+        r_pexp = self.client.get(f"/api/autonomy/payroll/export?month={ym}")
+        self.assertEqual(r_pexp.status_code, 200)
+        self.assertIn("Collaborateur", r_pexp.get_data(as_text=True))
+
+        pnl = self.client.get(f"/api/autonomy/dashboard?month={ym}").get_json()["pnl"]
+        self.assertEqual(pnl["revenue"], rev_before + 20000.0)
+        self.assertEqual(pnl["expenses_total"], exp_before + 8500.0)
+        self.assertEqual(pnl["net_profit"], pnl["revenue"] - pnl["total_costs"])
+
+        # 6. Physical inventory movements & rep holdings
+        for mv in (
+            {"item_id": livre["id"], "movement_type": "in_supplier", "center": "Avédji", "quantity": 50},
+            {"item_id": livre["id"], "movement_type": "transfer_to_agoe", "quantity": 15},
+            {"item_id": livre["id"], "movement_type": "assign_rep", "center": "Avédji", "quantity": 10, "rep_username": "adelin"},
+            {"item_id": livre["id"], "movement_type": "sale_rep", "quantity": 4, "rep_username": "adelin", "reference": "12B-004"},
+        ):
+            r_mv = self.client.post("/api/autonomy/inventory/movements", headers=hdrs, json=mv)
+            self.assertEqual(r_mv.status_code, 200)
+
+        inv = self.client.get(f"/api/autonomy/dashboard?month={ym}").get_json()["inventory"]
+        livre_after = next(i for i in inv["items"] if i["sku"] == "LIVRE-ZB")
+        self.assertEqual(livre_after["stock_avedji"], 25)
+        self.assertEqual(livre_after["stock_agoe"], 15)
+        self.assertEqual(livre_after["in_rep_hands"], 6)
+        rep_adelin = next(r for r in inv["rep_holdings"] if r["rep_username"] == "adelin")
+        self.assertEqual(rep_adelin["on_hand"], 6)
+        self.assertEqual(rep_adelin["cash_due_fcfa"], 60000.0)
+
 
 if __name__ == "__main__":
     unittest.main()

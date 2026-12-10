@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261210-team-ops-auto" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261210-autonomy-pack1" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -68,6 +68,10 @@
         <button class="nav-item" data-tab="team-ops">
           <span class="nav-icon">📋</span>
           <span>Routines &amp; Rapports Équipe</span>
+        </button>
+        <button class="nav-item" data-tab="autonomy">
+          <span class="nav-icon">🛡️</span>
+          <span>Autonomie, Finance &amp; Stock</span>
         </button>
 
         <div class="nav-section-label">CRM &amp; Croissance</div>
@@ -585,6 +589,271 @@
                   <tr><td colspan="6" class="empty-cell">Aucun envoi enregistré.</td></tr>
                 </tbody>
               </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: AUTONOMIE, FINANCE & STOCK (PACK #1) -->
+      <section class="tab-panel" id="tab-autonomy">
+        <header class="page-header">
+          <div>
+            <h1>Autonomie, Finance &amp; Stock — Pack #1</h1>
+            <p class="subtitle">Backups Google Drive automatiques · Watchdog WhatsApp · Relances impayés · Dépenses &amp; P&amp;L · Paie &amp; Stock physique.</p>
+          </div>
+          <div class="header-actions" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <input type="month" id="autoMonthInput" class="input input-sm" style="width:auto;" />
+            <button type="button" class="btn btn-secondary" id="autoRefreshBtn">↻ Actualiser</button>
+            <button type="button" class="btn btn-primary" id="autoBackupNowBtn">☁️ Backup Maintenant</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card">
+            <div class="kpi-label">Bénéfice Net (<span id="autoKpiMonthLbl">Mois</span>)</div>
+            <div class="kpi-value" id="autoKpiNetProfit">0 F</div>
+            <div class="subtitle" id="autoKpiMarginSub">Marge : 0 % · CA : 0 F</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Écolages Impayés</div>
+            <div class="kpi-value" id="autoKpiUnpaidTotal">0 F</div>
+            <div class="subtitle" id="autoKpiUnpaidCount">0 dossier(s) en attente</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Stock Physique Total</div>
+            <div class="kpi-value" id="autoKpiStockUnits">0</div>
+            <div class="subtitle" id="autoKpiStockSub">Valeur : 0 F · Commerciaux : 0 F</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Santé Système (24/7)</div>
+            <div class="kpi-value" id="autoKpiHealthState">—</div>
+            <div class="subtitle" id="autoKpiHealthSub">Dernier backup : —</div>
+          </div>
+        </div>
+
+        <div class="subtabs" id="autoSubtabs" style="margin-bottom:14px;">
+          <button type="button" class="subtab-btn active" data-auto-sub="ops">☁️ Backups, Watchdog WA &amp; Impayés</button>
+          <button type="button" class="subtab-btn" data-auto-sub="finance">💰 Dépenses &amp; Bénéfice Net</button>
+          <button type="button" class="subtab-btn" data-auto-sub="payroll">🧾 Paie &amp; Commissions</button>
+          <button type="button" class="subtab-btn" data-auto-sub="stock">📦 Stock Livres &amp; Dotations</button>
+        </div>
+
+        <!-- SUB 1: BACKUPS / WATCHDOG / UNPAID AUTO -->
+        <div class="subtab-panel active" id="auto-sub-ops">
+          <div class="auto-grid-3" style="margin-bottom:14px;">
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 8px;">☁️ Backup Quotidien SQLite &amp; Drive</h3>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:10px;cursor:pointer;">
+                <input type="checkbox" id="autoBackupEnabled" /> Sauvegarde auto quotidienne
+              </label>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+                <div>
+                  <label class="field-label">Heure auto</label>
+                  <input type="time" id="autoBackupHour" class="input input-sm" value="02:30" />
+                </div>
+                <div>
+                  <label class="field-label">Rétention locale</label>
+                  <input type="number" id="autoBackupKeep" class="input input-sm" min="1" max="30" value="7" />
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="autoRunBackupLocalDriveBtn">▶ Sauvegarder (+ Drive)</button>
+              </div>
+            </div>
+
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 8px;">🚨 Watchdog Déconnexion WhatsApp</h3>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:10px;cursor:pointer;">
+                <input type="checkbox" id="autoWaWatchdogEnabled" /> Alerte auto si WhatsApp décroche
+              </label>
+              <div style="margin-bottom:8px;">
+                <label class="field-label">Emails d'alerte (séparés par virgule)</label>
+                <input type="text" id="autoWaAlertEmails" class="input input-sm" placeholder="fondateur@..., accueil@..." />
+              </div>
+              <div style="display:flex;gap:8px;align-items:flex-end;">
+                <div style="flex:1;">
+                  <label class="field-label">Cooldown (min)</label>
+                  <input type="number" id="autoWaCooldown" class="input input-sm" min="5" max="1440" value="120" />
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" id="autoCheckWatchdogBtn">🔍 Vérifier</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="autoForceWatchdogBtn">📧 Test Alerte</button>
+              </div>
+            </div>
+
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 8px;">🎓 Relance Auto Écolages Impayés</h3>
+              <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;margin-bottom:10px;cursor:pointer;">
+                <input type="checkbox" id="autoUnpaidEnabled" /> Relancer automatiquement chaque jour
+              </label>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-bottom:10px;">
+                <div>
+                  <label class="field-label">Grâce (j)</label>
+                  <input type="number" id="autoUnpaidGrace" class="input input-sm" min="0" max="60" value="5" />
+                </div>
+                <div>
+                  <label class="field-label">Cadence (j)</label>
+                  <input type="number" id="autoUnpaidInterval" class="input input-sm" min="1" max="60" value="7" />
+                </div>
+                <div>
+                  <label class="field-label">Canaux</label>
+                  <select id="autoUnpaidChannels" class="input input-sm">
+                    <option value="both">WA + Email</option>
+                    <option value="whatsapp">WhatsApp</option>
+                    <option value="email">Email</option>
+                  </select>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-primary btn-sm" id="autoRunUnpaidBtn">📣 Lancer Relance Impayés</button>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;margin-bottom:14px;">
+            <button type="button" class="btn btn-primary" id="autoSaveConfigBtn">💾 Enregistrer la configuration Autonomie</button>
+          </div>
+
+          <div class="auto-grid-2" style="margin-bottom:14px;">
+            <div class="card table-card" style="padding:14px;">
+              <h3 style="margin:0 0 10px;">📦 Sauvegardes Locales (.db.gz)</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Fichier</th><th>Taille</th><th>Date</th><th>Action</th></tr></thead>
+                  <tbody id="autoBackupsTbody"><tr><td colspan="4" class="empty-cell">Aucune sauvegarde locale.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card table-card" style="padding:14px;">
+              <h3 style="margin:0 0 10px;">📜 Journal Système Autonomie</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Date</th><th>Module</th><th>Événement</th></tr></thead>
+                  <tbody id="autoEventsTbody"><tr><td colspan="3" class="empty-cell">Aucun événement enregistré.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="card table-card" style="padding:14px;">
+            <h3 style="margin:0 0 10px;">📣 Dernières Relances Écolages Envoyées</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Apprenant</th><th>Formation</th><th>Reste Dû</th><th>WhatsApp</th><th>Email</th></tr></thead>
+                <tbody id="autoUnpaidLogsTbody"><tr><td colspan="6" class="empty-cell">Aucune relance automatique pour l'instant.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 2: EXPENSES & REAL-TIME P&L -->
+        <div class="subtab-panel" id="auto-sub-finance">
+          <div class="card" style="padding:16px;margin-bottom:14px;">
+            <h3 style="margin:0 0 10px;">📊 Compte de Résultat Temps Réel (P&amp;L)</h3>
+            <div id="autoPnlBreakdown" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;"></div>
+            <div id="autoPnlAlerts" style="margin-top:10px;"></div>
+          </div>
+
+          <div class="card" style="padding:16px;margin-bottom:14px;">
+            <h3 style="margin:0 0 10px;">➕ Enregistrer une Dépense</h3>
+            <form id="autoExpenseForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;align-items:end;">
+              <div><label class="field-label">Date</label><input type="date" id="expDate" class="input input-sm" required /></div>
+              <div><label class="field-label">Catégorie</label><select id="expCategory" class="input input-sm"></select></div>
+              <div><label class="field-label">Centre</label><select id="expCenter" class="input input-sm"><option value="Global">Global</option><option value="Avédji">Avédji</option><option value="Agoè">Agoè</option></select></div>
+              <div><label class="field-label">Libellé</label><input type="text" id="expLabel" class="input input-sm" placeholder="Ex: Loyer centre Avédji" required /></div>
+              <div><label class="field-label">Montant (FCFA)</label><input type="number" id="expAmount" class="input input-sm" min="1" step="1" placeholder="50000" required /></div>
+              <div><label class="field-label">Mode / Réf</label><input type="text" id="expRef" class="input input-sm" placeholder="Espèces / Reçu..." /></div>
+              <div><button type="submit" class="btn btn-primary btn-sm" style="width:100%;">+ Ajouter Dépense</button></div>
+            </form>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Catégorie</th><th>Centre</th><th>Libellé</th><th>Réf</th><th>Montant</th><th>Action</th></tr></thead>
+                <tbody id="autoExpensesTbody"><tr><td colspan="7" class="empty-cell">Aucune dépense sur la période.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 3: PAYROLL & COMMISSIONS -->
+        <div class="subtab-panel" id="auto-sub-payroll">
+          <div class="card" style="padding:14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div>
+              <strong>État de Paie &amp; Commissions du mois (<span id="autoPayrollMonthLbl">—</span>)</strong>
+              <div class="subtitle" style="font-size:12px;">Calcul automatique du CA attribué par membre et des commissions, avec salaires fixes, primes et retenues modifiables.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-primary btn-sm" id="autoGenPayrollBtn">⚡ Calculer / Actualiser la Paie</button>
+              <a href="#" id="autoExportPayrollBtn" class="btn btn-secondary btn-sm">📥 Export CSV Paie</a>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Collaborateur</th><th>CA Attribué</th><th>Fixe (F)</th><th>Commissions (F)</th><th>Prime (F)</th><th>Retenues (F)</th><th>Net à Payer</th><th>Statut</th><th>Actions</th></tr></thead>
+                <tbody id="autoPayrollTbody"><tr><td colspan="9" class="empty-cell">Cliquez sur « Calculer / Actualiser la Paie » pour générer le mois.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 4: INVENTORY & REP ALLOCATIONS -->
+        <div class="subtab-panel" id="auto-sub-stock">
+          <div id="autoLowStockBanner" style="margin-bottom:12px;"></div>
+          <div class="card table-card" style="margin-bottom:14px;">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>SKU</th><th>Produit</th><th>Prix Unitaire</th><th>Stock Avédji</th><th>Stock Agoè</th><th>En main Commerciaux</th><th>Total</th><th>Statut</th></tr></thead>
+                <tbody id="autoStockItemsTbody"><tr><td colspan="8" class="empty-cell">Chargement du stock…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="padding:16px;margin-bottom:14px;">
+            <h3 style="margin:0 0 10px;">🔄 Enregistrer un Mouvement de Stock / Dotation Commercial</h3>
+            <form id="autoStockMoveForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;">
+              <div><label class="field-label">Article</label><select id="stkMoveItem" class="input input-sm" required></select></div>
+              <div>
+                <label class="field-label">Opération</label>
+                <select id="stkMoveType" class="input input-sm">
+                  <option value="in_supplier">➕ Entrée imprimeur / fournisseur</option>
+                  <option value="transfer_to_agoe">🚚 Transfert Avédji → Agoè</option>
+                  <option value="transfer_to_avedji">🚚 Transfert Agoè → Avédji</option>
+                  <option value="assign_rep">🤝 Dotation confiée au commercial</option>
+                  <option value="sale_rep">🧾 Vente sur dotation commercial (12B)</option>
+                  <option value="return_rep">↩️ Retour stock par commercial</option>
+                  <option value="sale_direct">🛒 Vente directe au centre</option>
+                  <option value="loss_adjust">⚠️ Ajustement / perte</option>
+                </select>
+              </div>
+              <div><label class="field-label">Centre</label><select id="stkMoveCenter" class="input input-sm"><option value="Avédji">Avédji</option><option value="Agoè">Agoè</option></select></div>
+              <div><label class="field-label">Quantité</label><input type="number" id="stkMoveQty" class="input input-sm" min="1" value="1" required /></div>
+              <div><label class="field-label">Commercial (si dotation)</label><input type="text" id="stkMoveRep" class="input input-sm" placeholder="ex: adelin" /></div>
+              <div><label class="field-label">Réf (Reçu 12B / BL)</label><input type="text" id="stkMoveRef" class="input input-sm" placeholder="12B-..." /></div>
+              <div><button type="submit" class="btn btn-primary btn-sm" style="width:100%;">Valider Mouvement</button></div>
+            </form>
+          </div>
+
+          <div class="auto-grid-2">
+            <div class="card table-card" style="padding:14px;">
+              <h3 style="margin:0 0 10px;">🤝 Stock en Main Commerciaux (à justifier en Caisse 12B)</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Commercial</th><th>Article</th><th>Quantité en main</th><th>Valeur Caisse due</th></tr></thead>
+                  <tbody id="autoRepHoldingsTbody"><tr><td colspan="4" class="empty-cell">Aucune dotation en cours.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card table-card" style="padding:14px;">
+              <h3 style="margin:0 0 10px;">📜 Historique Récent des Mouvements</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Date</th><th>Article</th><th>Type</th><th>Qté</th><th>Centre / Rep</th><th>Réf</th></tr></thead>
+                  <tbody id="autoStockMovesTbody"><tr><td colspan="6" class="empty-cell">Aucun mouvement enregistré.</td></tr></tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
@@ -4918,6 +5187,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261210-team-ops-auto"></script>
+  <script src="/static/app.js?v=20261210-autonomy-pack1"></script>
 </body>
 </html>
