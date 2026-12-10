@@ -223,6 +223,20 @@ def bridge_post(path: str, payload: Optional[Dict[str, Any]] = None, timeout: fl
         return {"ok": False, "error": str(exc)}
 
 
+def send_message(phone: str = "", text: str = "", jid: str = "", timeout: float = 15.0, **_kwargs) -> Dict[str, Any]:
+    """Normalize phone/JID and send a text message via the local WhatsApp bridge."""
+    body = (text or "").strip()
+    norm_phone = format_plus_phone(phone) if phone else ""
+    target_jid = (jid or "").strip()
+    if norm_phone and (not target_jid or not target_jid.endswith(("@g.us", "@lid"))):
+        target_jid = phone_to_jid(norm_phone)
+    elif target_jid and not target_jid.endswith(("@g.us", "@lid")):
+        target_jid = phone_to_jid(target_jid.split("@")[0])
+    if not body or (not norm_phone and not target_jid):
+        return {"ok": False, "error": "Numéro de téléphone et message requis."}
+    return bridge_post("/send", {"phone": norm_phone or phone, "jid": target_jid, "text": body}, timeout=timeout)
+
+
 def find_contact_id_by_phone(conn, phone: str, workspace_id: Optional[int] = None) -> Optional[int]:
     digits = normalize_digits(phone)
     if len(digits) < 6:

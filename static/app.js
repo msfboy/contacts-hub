@@ -188,6 +188,7 @@ function switchTab(tab) {
   if (tab === "codir") loadCodirHub();
   if (tab === "future-lab") loadFutureLabHub();
   if (tab === "pilotage-exec") loadPilotageExecHub();
+  if (tab === "team-ops") loadTeamOpsHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -11603,3 +11604,318 @@ $("jarvisMicBtn")?.addEventListener("click", () => {
   };
   rec.start();
 });
+
+// ==============================================================================
+// ROUTINES MATIN & RAPPORTS SOIR EQUIPE (9 PROFILS MSF GROUP)
+// ==============================================================================
+
+let _topsMembers = [];
+let _topsPreviewMid = null;
+let _topsPreviewKind = "morning";
+
+function switchTopsSubtab(sub) {
+  document.querySelectorAll("#topsSubtabs .subtab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.topsSub === sub);
+  });
+  ["members", "reports", "logs"].forEach((s) => {
+    $(`tops-sub-${s}`)?.classList.toggle("active", s === sub);
+  });
+}
+
+document.querySelectorAll("#topsSubtabs .subtab-btn").forEach((b) => {
+  b.addEventListener("click", () => switchTopsSubtab(b.dataset.topsSub));
+});
+
+async function loadTeamOpsHub() {
+  try {
+    const rdate = ($("topsReportDate")?.value || "").trim();
+    const q = rdate ? `?date=${encodeURIComponent(rdate)}` : "";
+    const data = await api(`/api/team-ops/dashboard${q}`);
+    const cfg = data.settings || {};
+    if ($("topsAutoEnabled")) $("topsAutoEnabled").checked = Boolean(cfg.enabled);
+    if ($("topsMorningTime")) $("topsMorningTime").value = cfg.morning_time || "07:45";
+    if ($("topsEveningTime")) $("topsEveningTime").value = cfg.evening_time || "17:45";
+    if ($("topsRecapTime")) $("topsRecapTime").value = cfg.recap_time || "18:30";
+    if ($("topsTzOffset")) $("topsTzOffset").value = String(cfg.tz_offset ?? 0);
+    const activeDays = new Set(String(cfg.active_days || "mon,tue,wed,thu,fri,sat").split(",").map((x) => x.trim()));
+    document.querySelectorAll(".tops-day-cb").forEach((cb) => {
+      cb.checked = activeDays.has(cb.value);
+    });
+
+    const sum = data.summary || {};
+    if ($("topsReportDate") && !$("topsReportDate").value && sum.date) {
+      $("topsReportDate").value = sum.date;
+    }
+    const tot = sum.totals || {};
+    if ($("topsKpiMembers")) $("topsKpiMembers").textContent = String((data.members || []).length);
+    if ($("topsKpiSubmitted")) $("topsKpiSubmitted").textContent = `${sum.submitted_count || 0} / ${sum.members_count || 0}`;
+    if ($("topsKpiLateSub")) {
+      $("topsKpiLateSub").textContent = (sum.late_names || []).length
+        ? `Manquants : ${(sum.late_names || []).slice(0, 3).join(", ")}`
+        : "✅ Équipe à jour";
+    }
+    if ($("topsKpiContactsRdv")) $("topsKpiContactsRdv").textContent = `${tot.contacts_made || 0} · ${tot.rdv_booked || 0}`;
+    if ($("topsKpiSalesSub")) $("topsKpiSalesSub").textContent = `${tot.sales_closed || 0} vente(s) déclarée(s)`;
+    if ($("topsKpiRevenue")) $("topsKpiRevenue").textContent = `${Math.round((tot.cash_amount || 0) + (tot.mobile_money_amount || 0) || tot.revenue_declared || 0).toLocaleString("fr-FR")} F`;
+    if ($("topsKpiCaisseSub")) $("topsKpiCaisseSub").textContent = `${tot.cash_receipts_12b || 0} reçu(s) 12B · CRM ${Math.round(tot.crm_payments_amount || 0).toLocaleString("fr-FR")} F`;
+
+    _topsMembers = data.members || [];
+    renderTopsMembers();
+    renderTopsReports(sum.items || []);
+    renderTopsLogs(data.logs || []);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+function renderTopsMembers() {
+  const tbody = $("topsMembersTbody");
+  if (!tbody) return;
+  tbody.innerHTML = _topsMembers.length
+    ? _topsMembers
+        .map(
+          (m) => `
+        <tr>
+          <td>
+            <div style="font-weight:700;">${esc(m.full_name)} ${m.is_director ? '<span class="badge badge-tag">Direction</span>' : ""}</div>
+            <div class="subtitle" style="font-size:11.5px;">${esc(m.role_title)}</div>
+          </td>
+          <td>
+            <div style="font-size:12.5px;font-weight:600;">${esc(m.territory || "—")}</div>
+            <div class="subtitle" style="font-size:11px;">${esc(m.priority_offers || "")}</div>
+          </td>
+          <td>
+            <div style="font-size:12px;">${m.email ? `✉️ ${esc(m.email)}` : '<span style="color:#d97706;">✉️ Email manquant</span>'}</div>
+            <div style="font-size:12px;margin-top:2px;">${m.phone ? `💬 ${esc(formatPhonePretty(m.phone))}` : '<span style="color:#d97706;">💬 WhatsApp manquant</span>'}</div>
+          </td>
+          <td><span class="badge badge-pro">${(m.daily_tasks || []).length} tâche(s)</span></td>
+          <td class="col-actions" style="white-space:nowrap;">
+            <button type="button" class="btn btn-secondary btn-sm tops-prev-btn" data-id="${m.id}" title="Aperçu Email Corporate &amp; WhatsApp">👁️ Aperçu</button>
+            <button type="button" class="btn btn-primary btn-sm tops-send1-btn" data-id="${m.id}" title="Envoyer le briefing matin maintenant">▶ Envoyer</button>
+            <button type="button" class="icon-btn tops-copy-link" data-tok="${esc(m.report_token)}" title="Copier lien rapport 18h">🔗</button>
+            <button type="button" class="icon-btn tops-edit-btn" data-id="${m.id}" title="Modifier">✎</button>
+          </td>
+        </tr>
+      `
+        )
+        .join("")
+    : '<tr><td colspan="5" class="empty-cell">Aucun profil configuré.</td></tr>';
+
+  tbody.querySelectorAll(".tops-prev-btn").forEach((b) => {
+    b.addEventListener("click", () => openTopsPreview(Number(b.dataset.id), "morning"));
+  });
+  tbody.querySelectorAll(".tops-send1-btn").forEach((b) => {
+    b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const res = await api("/api/team-ops/dispatch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "morning", member_id: Number(b.dataset.id), force: true }),
+        });
+        toast(`Briefing envoyé (${res.wa_sent} WA · ${res.email_sent} Email) !`, "success");
+        loadTeamOpsHub();
+      } catch (e) { toast(e.message, "error"); } finally { b.disabled = false; }
+    });
+  });
+  tbody.querySelectorAll(".tops-copy-link").forEach((b) => {
+    b.addEventListener("click", () => {
+      const url = `${window.location.origin}/rapport-equipe/${b.dataset.tok}`;
+      navigator.clipboard.writeText(url);
+      toast("Lien individuel Rapport 18h copié !", "success");
+    });
+  });
+  tbody.querySelectorAll(".tops-edit-btn").forEach((b) => {
+    b.addEventListener("click", () => openTopsMemberModal(Number(b.dataset.id)));
+  });
+}
+
+function renderTopsReports(items) {
+  const box = $("topsReportsContainer");
+  if (!box) return;
+  box.innerHTML = items.length
+    ? items
+        .map((it) => {
+          const m = it.member;
+          const r = it.report;
+          return `
+            <div class="tops-report-card ${it.submitted ? "" : "is-missing"}">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+                <div>
+                  <strong>${esc(m.full_name)}</strong>
+                  <span class="subtitle" style="margin-left:6px;">${esc(m.role_title)}</span>
+                </div>
+                ${it.submitted
+                  ? `<span class="badge badge-st-client">✅ Soumis à ${esc((r.submitted_at || "").slice(11, 16))}</span>`
+                  : '<span class="badge badge-mx-invalid">⏳ Rapport manquant</span>'}
+              </div>
+              ${r
+                ? `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-bottom:6px;">
+                     <span>☑️ <strong>${r.completed_tasks_count}/${r.total_tasks_count}</strong> tâches</span>
+                     <span>📞 <strong>${r.contacts_made}</strong> contacts</span>
+                     <span>📅 <strong>${r.rdv_booked}</strong> RDV</span>
+                     <span>💼 <strong>${r.sales_closed}</strong> vente(s)</span>
+                     <span>💰 <strong>${Math.round(r.revenue_declared || 0).toLocaleString("fr-FR")} F</strong></span>
+                     ${m.role_key === "assistante_1" ? `<span>🏦 12B: <strong>${r.cash_receipts_12b}</strong> (${Math.round((r.cash_amount || 0) + (r.mobile_money_amount || 0)).toLocaleString("fr-FR")} F)</span>` : ""}
+                   </div>
+                   ${r.highlights ? `<div class="subtitle" style="font-size:12px;">✨ <strong>Réussites :</strong> ${esc(r.highlights)}</div>` : ""}
+                   ${r.blockers ? `<div style="font-size:12px;color:#dc2626;margin-top:2px;">🚨 <strong>Blocages :</strong> ${esc(r.blockers)}</div>` : ""}`
+                : `<div class="subtitle" style="font-size:12px;">Lien personnel : <a href="/rapport-equipe/${esc(m.report_token)}" target="_blank">/rapport-equipe/${esc(m.report_token)}</a></div>`}
+            </div>
+          `;
+        })
+        .join("")
+    : '<div class="empty-cell">Aucun rapport pour cette date.</div>';
+}
+
+function renderTopsLogs(logs) {
+  const tbody = $("topsLogsTbody");
+  if (!tbody) return;
+  tbody.innerHTML = logs.length
+    ? logs
+        .map(
+          (l) => `
+        <tr>
+          <td>${esc(String(l.sent_at || "").replace("T", " ").slice(0, 16))}</td>
+          <td><strong>${esc(l.full_name || `#${l.member_id}`)}</strong></td>
+          <td><span class="badge badge-tag">${esc(l.kind)}</span></td>
+          <td><span class="badge ${l.wa_status === "sent" ? "badge-st-client" : l.wa_status === "failed" ? "badge-mx-invalid" : "badge-manual"}">${esc(l.wa_status)}</span></td>
+          <td><span class="badge ${l.email_status === "sent" ? "badge-st-client" : l.email_status === "failed" ? "badge-mx-invalid" : "badge-manual"}">${esc(l.email_status)}</span></td>
+          <td class="subtitle" style="font-size:11.5px;">${esc(l.error_detail || "OK")}</td>
+        </tr>
+      `
+        )
+        .join("")
+    : '<tr><td colspan="6" class="empty-cell">Aucun envoi enregistré pour le moment.</td></tr>';
+}
+
+async function openTopsPreview(mid, kind = "morning") {
+  _topsPreviewMid = mid;
+  _topsPreviewKind = kind;
+  try {
+    const res = await api(`/api/team-ops/members/${mid}/preview?kind=${encodeURIComponent(kind)}`);
+    $("topsPreviewTitle").textContent = `👁️ Aperçu ${kind === "evening" ? "Clôture 18h" : "Briefing Matin"} — ${res.member?.full_name || ""}`;
+    $("topsPrevSubject").textContent = res.subject || "";
+    $("topsWaBubble").textContent = res.whatsapp || "";
+    $("topsEmailFrame").srcdoc = res.html || "";
+    if ($("topsPrevReportLink")) $("topsPrevReportLink").href = `/rapport-equipe/${res.member?.report_token || ""}`;
+    $("teamOpsPreviewModal")?.classList.remove("hidden");
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("closeTopsPreviewBtn")?.addEventListener("click", () => $("teamOpsPreviewModal")?.classList.add("hidden"));
+$("topsPrevKindMorning")?.addEventListener("click", () => { if (_topsPreviewMid) openTopsPreview(_topsPreviewMid, "morning"); });
+$("topsPrevKindEvening")?.addEventListener("click", () => { if (_topsPreviewMid) openTopsPreview(_topsPreviewMid, "evening"); });
+
+function openTopsMemberModal(mid = null) {
+  const m = mid ? _topsMembers.find((x) => x.id === mid) : null;
+  $("topsMemberModalTitle").textContent = m ? `✎ Modifier : ${m.full_name}` : "+ Ajouter un collaborateur";
+  $("topsEditId").value = m ? m.id : "";
+  $("topsEditRoleKey").value = m ? (m.role_key || "custom") : "custom";
+  $("topsFullName").value = m ? (m.full_name || "") : "";
+  $("topsRoleTitle").value = m ? (m.role_title || "") : "";
+  $("topsEmail").value = m ? (m.email || "") : "";
+  $("topsPhone").value = m ? (m.phone || "") : "";
+  $("topsChannels").value = m ? (m.channels || "both") : "both";
+  $("topsUsername").value = m ? (m.user_username || "") : "";
+  $("topsMission").value = m ? (m.mission || "") : "";
+  $("topsTerritory").value = m ? (m.territory || "") : "";
+  $("topsOffers").value = m ? (m.priority_offers || "") : "";
+  $("topsKpi").value = m ? (m.kpi_targets || "") : "";
+  $("topsCommission").value = m ? (m.commission_rule || "") : "";
+  $("topsTasksText").value = m
+    ? (m.daily_tasks || []).map((t) => `${t.time || "09:00"} ${t.label || ""}`).join("\n")
+    : "08:30 Briefing équipe\n09:30 Prospection terrain / relances";
+  $("topsIsDirector").checked = Boolean(m?.is_director);
+  $("topsIsActive").checked = m ? Boolean(m.is_active) : true;
+  $("teamOpsMemberModal")?.classList.remove("hidden");
+}
+
+$("topsAddMemberBtn")?.addEventListener("click", () => openTopsMemberModal(null));
+$("closeTopsMemberModalBtn")?.addEventListener("click", () => $("teamOpsMemberModal")?.classList.add("hidden"));
+$("cancelTopsMemberBtn")?.addEventListener("click", () => $("teamOpsMemberModal")?.classList.add("hidden"));
+
+$("topsMemberForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("topsEditId").value;
+  const payload = {
+    role_key: $("topsEditRoleKey").value || "custom",
+    full_name: $("topsFullName").value.trim(),
+    role_title: $("topsRoleTitle").value.trim(),
+    email: $("topsEmail").value.trim(),
+    phone: $("topsPhone").value.trim(),
+    channels: $("topsChannels").value,
+    user_username: $("topsUsername").value.trim(),
+    mission: $("topsMission").value.trim(),
+    territory: $("topsTerritory").value.trim(),
+    priority_offers: $("topsOffers").value.trim(),
+    kpi_targets: $("topsKpi").value.trim(),
+    commission_rule: $("topsCommission").value.trim(),
+    daily_tasks: $("topsTasksText").value,
+    is_director: $("topsIsDirector").checked,
+    is_active: $("topsIsActive").checked,
+  };
+  try {
+    await api(id ? `/api/team-ops/members/${id}` : "/api/team-ops/members", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    $("teamOpsMemberModal")?.classList.add("hidden");
+    toast("Profil collaborateur enregistré !", "success");
+    loadTeamOpsHub();
+  } catch (err) { toast(err.message, "error"); }
+});
+
+$("topsSaveScheduleBtn")?.addEventListener("click", async () => {
+  const days = Array.from(document.querySelectorAll(".tops-day-cb:checked")).map((cb) => cb.value).join(",");
+  try {
+    await api("/api/team-ops/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        enabled: Boolean($("topsAutoEnabled")?.checked),
+        morning_time: $("topsMorningTime")?.value || "07:45",
+        evening_time: $("topsEveningTime")?.value || "17:45",
+        recap_time: $("topsRecapTime")?.value || "18:30",
+        tz_offset: Number($("topsTzOffset")?.value || 0),
+        active_days: days,
+      }),
+    });
+    toast("Planning d'envoi automatique enregistré !", "success");
+    loadTeamOpsHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("topsSeedDefaultBtn")?.addEventListener("click", async () => {
+  if (!confirm("Charger / mettre à jour les 9 profils du Plan d'Action MSF GROUP (en conservant vos emails/téléphones déjà saisis) ?")) return;
+  try {
+    await api("/api/team-ops/seed-default", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reset: true }),
+    });
+    toast("Plan opérationnel 9 membres MSF chargé !", "success");
+    loadTeamOpsHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+async function runTopsWave(kind, confirmMsg) {
+  if (!confirm(confirmMsg)) return;
+  try {
+    const res = await api("/api/team-ops/dispatch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, force: true }),
+    });
+    toast(`Envoi terminé : ${res.wa_sent || 0} WhatsApp · ${res.email_sent || 0} Email(s) (${res.skipped || 0} ignoré(s))`, "success");
+    loadTeamOpsHub();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("topsDispatchMorningBtn")?.addEventListener("click", () => runTopsWave("morning", "Envoyer maintenant la feuille de route du matin (WhatsApp + Email) à tous les collaborateurs renseignés ?"));
+$("topsDispatchEveningBtn")?.addEventListener("click", () => runTopsWave("evening", "Envoyer maintenant la demande de Rapport 18h (WhatsApp + Email) à l'équipe ?"));
+$("topsDispatchRecapBtn")?.addEventListener("click", () => runTopsWave("director_recap", "Envoyer maintenant la Synthèse Exécutive Clôture 18h aux comptes Direction (Fondateur / Pro RH) ?"));
+$("topsChaseLateBtn")?.addEventListener("click", () => runTopsWave("evening", "Relancer maintenant tous les membres qui n'ont pas encore soumis leur rapport du jour ?"));
+$("topsRefreshReportsBtn")?.addEventListener("click", loadTeamOpsHub);
+

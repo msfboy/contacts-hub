@@ -934,6 +934,10 @@ def start_sequence_scheduler(interval_seconds: int = 45) -> None:
                     if ws_imap.get("host") and ws_imap.get("username") and ws_imap.get("password"):
                         check_replies_and_bounces(workspace_id=1)
                 process_due_sequences(max_batch=5, apply_delay=True)
+                # Every ~2 minutes, check automated Morning/Evening Team Ops briefings
+                if tick % 2 == 0:
+                    import team_ops_hub
+                    team_ops_hub.run_scheduled_team_ops_tick(1)
                 # Every ~10 minutes, send automated J-1 / H-2 WhatsApp appointment reminders
                 if tick % 14 == 3:
                     import booking_hub

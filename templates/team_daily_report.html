@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rapport d'Activité 18h — {{ member.full_name }} · {{ workspace.name or 'MSF GROUP' }}</title>
+  <style>
+    :root { --navy:#0f172a; --teal:#006e89; --bg:#f1f5f9; --card:#ffffff; --border:#cbd5e1; --ok:#059669; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Segoe UI',system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--navy); padding:16px 12px 48px; }
+    .wrap { max-width:680px; margin:0 auto; }
+    .hero { background:linear-gradient(135deg,#0f172a 0%,#006e89 100%); color:#fff; border-radius:16px 16px 0 0; padding:22px 24px; display:flex; align-items:center; gap:14px; }
+    .hero img { height:42px; width:auto; border-radius:8px; background:#fff; padding:4px; }
+    .hero .kicker { font-size:11px; letter-spacing:1.4px; text-transform:uppercase; color:#93c5fd; font-weight:700; }
+    .hero h1 { margin:4px 0 2px; font-size:19px; line-height:1.25; }
+    .hero .sub { font-size:13px; color:#e0f2fe; }
+    .card { background:var(--card); border:1px solid var(--border); border-top:0; border-radius:0 0 16px 16px; padding:22px 24px; box-shadow:0 10px 28px rgba(15,23,42,.08); }
+    .meta-box { background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:12px 14px; font-size:12.5px; margin-bottom:18px; line-height:1.55; }
+    .sec-title { font-size:13.5px; font-weight:800; text-transform:uppercase; letter-spacing:.5px; margin:18px 0 10px; color:var(--navy); }
+    .task-item { display:flex; align-items:flex-start; gap:10px; padding:10px 12px; border:1px solid #e2e8f0; border-radius:10px; margin-bottom:8px; cursor:pointer; background:#fff; }
+    .task-item input { width:19px; height:19px; margin-top:2px; accent-color:var(--teal); flex:0 0 auto; }
+    .task-time { font-weight:700; color:var(--teal); font-size:12px; min-width:48px; }
+    .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); gap:12px; }
+    label.fld { display:block; font-size:12.5px; font-weight:600; color:#334155; }
+    label.fld input, label.fld textarea { width:100%; margin-top:5px; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit; background:#fff; }
+    .caisse-box { background:#fffbeb; border:1px solid #f59e0b; border-radius:12px; padding:14px; margin-top:16px; }
+    .btn-submit { width:100%; margin-top:20px; padding:14px 20px; border:0; border-radius:12px; background:linear-gradient(135deg,#059669,#006e89); color:#fff; font-size:15px; font-weight:700; cursor:pointer; }
+    .btn-submit:disabled { opacity:.6; }
+    .status-banner { margin-top:14px; padding:14px; border-radius:12px; font-size:13.5px; font-weight:600; display:none; }
+    .status-banner.ok { display:block; background:#ecfdf5; border:1px solid #6ee7b7; color:#065f46; }
+    .status-banner.err { display:block; background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; }
+    .prev-pill { display:inline-block; background:#dcfce7; color:#15803d; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; margin-bottom:10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      {% if workspace.logo_url %}<img src="{{ workspace.logo_url }}" alt="MSF GROUP" />{% endif %}
+      <div>
+        <div class="kicker">{{ workspace.name or 'MSF GROUP' }} · CLÔTURE 18h00</div>
+        <h1>Rapport Quotidien — {{ member.full_name }}</h1>
+        <div class="sub">{{ date_fr }} · {{ member.role_title }}</div>
+      </div>
+    </div>
+
+    <div class="card">
+      {% if existing_report %}
+      <div class="prev-pill">✅ Déjà soumis à {{ existing_report.submitted_at[11:16] }} — vous pouvez mettre à jour vos chiffres</div>
+      {% endif %}
+
+      <div class="meta-box">
+        {% if member.territory %}<div><strong>Territoire :</strong> {{ member.territory }}</div>{% endif %}
+        {% if member.kpi_targets %}<div><strong>KPI Cibles :</strong> {{ member.kpi_targets }}</div>{% endif %}
+      </div>
+
+      <form id="reportForm">
+        <div class="sec-title">✅ Checklist des actions du jour ({{ tasks|length }})</div>
+        {% for t in tasks %}
+        <label class="task-item">
+          <input type="checkbox" name="completed_tasks" value="{{ t.id }}" {% if t.id in completed_set %}checked{% endif %} />
+          <span class="task-time">[{{ t.time }}]</span>
+          <span>{{ t.label }}</span>
+        </label>
+        {% endfor %}
+
+        <div class="sec-title">📊 Résultats chiffrés du jour</div>
+        <div class="grid-2">
+          <label class="fld">Contacts / Visites / Appels
+            <input type="number" id="fContacts" min="0" value="{{ existing_report.contacts_made if existing_report else 0 }}" />
+          </label>
+          <label class="fld">RDV / Tests obtenus
+            <input type="number" id="fRdv" min="0" value="{{ existing_report.rdv_booked if existing_report else 0 }}" />
+          </label>
+          <label class="fld">Ventes / Inscriptions conclues
+            <input type="number" id="fSales" min="0" value="{{ existing_report.sales_closed if existing_report else 0 }}" />
+          </label>
+          <label class="fld">CA déclaré (FCFA)
+            <input type="number" id="fRevenue" min="0" step="500" value="{{ existing_report.revenue_declared|int if existing_report else 0 }}" />
+          </label>
+        </div>
+
+        {% if member.role_key == 'assistante_1' %}
+        <div class="caisse-box">
+          <div style="font-weight:800;font-size:13px;color:#92400e;margin-bottom:10px;">🏦 Clôture Caisse 12B Obligatoire (Assistante #1)</div>
+          <div class="grid-2">
+            <label class="fld">Nb reçus 12B émis
+              <input type="number" id="fReceipts12b" min="0" value="{{ existing_report.cash_receipts_12b if existing_report else 0 }}" />
+            </label>
+            <label class="fld">Espèces caisse (FCFA)
+              <input type="number" id="fCash" min="0" step="500" value="{{ existing_report.cash_amount|int if existing_report else 0 }}" />
+            </label>
+            <label class="fld">TMoney / Flooz / Banque (FCFA)
+              <input type="number" id="fMomo" min="0" step="500" value="{{ existing_report.mobile_money_amount|int if existing_report else 0 }}" />
+            </label>
+          </div>
+        </div>
+        {% endif %}
+
+        <div class="sec-title">📝 Synthèse qualitative</div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <label class="fld">Principales réussites / Avancées du jour
+            <textarea id="fHighlights" rows="2" placeholder="Ex: 2 dépôts B2B prometteurs, 3 tests réservés…">{{ existing_report.highlights if existing_report else '' }}</textarea>
+          </label>
+          <label class="fld">Blocages ou appui requis (Pro RH / Fondateur)
+            <textarea id="fBlockers" rows="2" placeholder="Aucun blocage / Besoin accompagnement RDV…">{{ existing_report.blockers if existing_report else '' }}</textarea>
+          </label>
+          <label class="fld">Priorité n°1 pour demain matin
+            <input type="text" id="fTomorrow" placeholder="Ex: Relancer le DRH contacté aujourd'hui…" value="{{ existing_report.tomorrow_priority if existing_report else '' }}" />
+          </label>
+        </div>
+
+        <button type="submit" class="btn-submit" id="submitBtn">📤 Valider &amp; Envoyer mon Rapport Clôture 18h</button>
+        <div id="statusBanner" class="status-banner"></div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById("reportForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submitBtn");
+      const banner = document.getElementById("statusBanner");
+      btn.disabled = true;
+      btn.textContent = "Enregistrement en cours…";
+      banner.className = "status-banner";
+      const checked = Array.from(document.querySelectorAll('input[name="completed_tasks"]:checked')).map((el) => el.value);
+      const payload = {
+        completed_tasks: checked,
+        contacts_made: Number(document.getElementById("fContacts")?.value || 0),
+        rdv_booked: Number(document.getElementById("fRdv")?.value || 0),
+        sales_closed: Number(document.getElementById("fSales")?.value || 0),
+        revenue_declared: Number(document.getElementById("fRevenue")?.value || 0),
+        cash_receipts_12b: Number(document.getElementById("fReceipts12b")?.value || 0),
+        cash_amount: Number(document.getElementById("fCash")?.value || 0),
+        mobile_money_amount: Number(document.getElementById("fMomo")?.value || 0),
+        highlights: document.getElementById("fHighlights")?.value || "",
+        blockers: document.getElementById("fBlockers")?.value || "",
+        tomorrow_priority: document.getElementById("fTomorrow")?.value || "",
+      };
+      try {
+        const res = await fetch("/rapport-equipe/{{ member.report_token }}/submit", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const j = await res.json();
+        if (!res.ok || !j.ok) throw new Error(j.error || "Erreur d'enregistrement");
+        banner.className = "status-banner ok";
+        banner.textContent = "✅ Merci ! Votre rapport d'activité du jour a bien été enregistré pour la Direction MSF GROUP.";
+      } catch (err) {
+        banner.className = "status-banner err";
+        banner.textContent = "❌ " + err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "📤 Valider & Envoyer mon Rapport Clôture 18h";
+      }
+    });
+  </script>
+</body>
+</html>

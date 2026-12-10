@@ -47,6 +47,7 @@ import prospecting
 import quotes_hub
 import services
 import social_hub
+import team_ops_hub
 import wa_broadcast
 import wa_client
 import workflows_engine
@@ -196,6 +197,7 @@ PUBLIC_PREFIXES = (
     "/cba/",
     "/api/cba/apply",
     "/api/cba/prospect",
+    "/rapport-equipe/",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -219,6 +221,7 @@ CSRF_EXEMPT_PREFIXES = (
     "/api/placement-test",
     "/api/cba/apply",
     "/api/cba/prospect",
+    "/rapport-equipe/",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -6228,6 +6231,144 @@ def api_future_whatif_commit():
     res = future_lab.commit_whatif_plan(data, workspace_id=_active_ws_id())
     _log_audit("whatif_commit", f"Plan 90j converti en {res.get('tasks_created', 0)} tâche(s) CRM")
     return jsonify(res)
+
+
+# ---------------- ROUTINES MATIN & RAPPORTS SOIR EQUIPE (9 PROFILS MSF) ----------------
+
+
+@app.route("/rapport-equipe/<token>", methods=["GET"])
+def public_team_daily_report_page(token: str):
+    m = team_ops_hub.get_member_by_token(token)
+    if not m:
+        return "Lien de rapport collaborateur introuvable.", 404
+    ws_id = int(m.get("workspace_id") or 1)
+    ws = db.get_workspace(ws_id)
+    rdate = team_ops_hub._local_now(ws_id).strftime("%Y-%m-%d")
+    tasks = team_ops_hub.get_tasks_for_member_on_date(m, rdate)
+    with db.get_conn() as conn:
+        rep = conn.execute(
+            "SELECT * FROM team_ops_reports WHERE member_id = ? AND report_date = ?",
+            (m["id"], rdate),
+        ).fetchone()
+    rep_dict = dict(rep) if rep else None
+    completed_set = set()
+    if rep_dict:
+        try:
+            completed_set = set(json.loads(rep_dict.get("completed_tasks_json") or "[]"))
+        except Exception:
+            completed_set = set()
+    return render_template(
+        "team_daily_report.html",
+        member=m,
+        workspace=ws,
+        date_fr=team_ops_hub._format_date_fr(rdate),
+        tasks=tasks,
+        existing_report=rep_dict,
+        completed_set=completed_set,
+    )
+
+
+@app.route("/rapport-equipe/<token>/submit", methods=["POST"])
+def public_team_daily_report_submit(token: str):
+    m = team_ops_hub.get_member_by_token(token)
+    if not m:
+        return jsonify({"ok": False, "error": "Lien de rapport invalide."}), 404
+    data = request.get_json(force=True, silent=True) or {}
+    res = team_ops_hub.submit_daily_report(m["id"], data)
+    return jsonify(res)
+
+
+@app.route("/api/team-ops/dashboard", methods=["GET"])
+def api_team_ops_dashboard():
+    ws_id = _active_ws_id()
+    rdate = (request.args.get("date") or "").strip() or None
+    return jsonify({
+        "ok": True,
+        "settings": team_ops_hub.get_schedule_config(ws_id),
+        "members": team_ops_hub.list_members(ws_id),
+        "summary": team_ops_hub.get_daily_reports_summary(ws_id, report_date=rdate),
+        "logs": team_ops_hub.list_dispatch_logs(ws_id, limit=60),
+    })
+
+
+@app.route("/api/team-ops/settings", methods=["POST"])
+def api_team_ops_settings():
+    data = request.get_json(force=True, silent=True) or {}
+    cfg = team_ops_hub.save_schedule_config(data)
+    _log_audit("team_ops_schedule", f"enabled={cfg['enabled']} morning={cfg['morning_time']} evening={cfg['evening_time']}")
+    return jsonify({"ok": True, "settings": cfg})
+
+
+@app.route("/api/team-ops/seed-default", methods=["POST"])
+def api_team_ops_seed_default():
+    data = request.get_json(silent=True) or {}
+    res = team_ops_hub.ensure_default_team_seeded(_active_ws_id(), reset=bool(data.get("reset", False)))
+    return jsonify({"ok": True, **res})
+
+
+@app.route("/api/team-ops/members", methods=["POST"])
+def api_team_ops_add_member():
+    data = request.get_json(force=True, silent=True) or {}
+    res = team_ops_hub.save_member(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/team-ops/members/<int:mid>", methods=["PUT", "DELETE"])
+def api_team_ops_member_item(mid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        return jsonify(team_ops_hub.delete_member(ws_id, mid))
+    data = request.get_json(force=True, silent=True) or {}
+    res = team_ops_hub.save_member(ws_id, data, member_id=mid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/team-ops/members/<int:mid>/preview", methods=["GET"])
+def api_team_ops_member_preview(mid: int):
+    ws_id = _active_ws_id()
+    m = team_ops_hub.get_member(mid, ws_id)
+    if not m:
+        return jsonify({"ok": False, "error": "Membre introuvable."}), 404
+    kind = (request.args.get("kind") or "morning").strip().lower()
+    rdate = team_ops_hub._local_now(ws_id).strftime("%Y-%m-%d")
+    base = _public_base_url(ws_id)
+    if kind == "evening":
+        msg = team_ops_hub.build_evening_prompt(m, rdate, base_url=base)
+    elif kind == "director_recap":
+        msg = team_ops_hub.build_director_recap(ws_id, rdate)
+    else:
+        msg = team_ops_hub.build_morning_briefing(m, rdate, base_url=base)
+    return jsonify({"ok": True, "kind": kind, "member": m, **msg})
+
+
+@app.route("/api/team-ops/dispatch", methods=["POST"])
+def api_team_ops_dispatch():
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    kind = (data.get("kind") or "morning").strip().lower()
+    if kind not in ("morning", "evening", "director_recap"):
+        return jsonify({"error": "Type d'envoi invalide."}), 400
+    mid = int(data["member_id"]) if data.get("member_id") else None
+    force = bool(data.get("force", False))
+    res = team_ops_hub.dispatch_team_wave(
+        workspace_id=ws_id,
+        kind=kind,
+        base_url=_public_base_url(ws_id),
+        force=force,
+        member_id=mid,
+    )
+    _log_audit("team_ops_dispatch", f"kind={kind} wa={res.get('wa_sent')} em={res.get('email_sent')}")
+    return jsonify(res)
+
+
+@app.route("/api/team-ops/reports", methods=["GET"])
+def api_team_ops_reports():
+    rdate = (request.args.get("date") or "").strip() or None
+    return jsonify(team_ops_hub.get_daily_reports_summary(_active_ws_id(), report_date=rdate))
 
 
 if __name__ == "__main__":

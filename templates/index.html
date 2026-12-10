@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261209-future-lab-jarvis" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261210-team-ops-auto" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -64,6 +64,10 @@
         <button class="nav-item" data-tab="pilotage-exec">
           <span class="nav-icon">🧭</span>
           <span>Direction &amp; Stratégie</span>
+        </button>
+        <button class="nav-item" data-tab="team-ops">
+          <span class="nav-icon">📋</span>
+          <span>Routines &amp; Rapports Équipe</span>
         </button>
 
         <div class="nav-section-label">CRM &amp; Croissance</div>
@@ -437,6 +441,150 @@
                 <h3 style="margin:0 0 10px;">📈 Trajectoire Mensuelle &amp; Cumul 90j</h3>
                 <div style="height:240px;position:relative;"><canvas id="wiChart"></canvas></div>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: ROUTINES MATIN & RAPPORTS SOIR EQUIPE (9 PROFILS MSF GROUP) -->
+      <section class="tab-panel" id="tab-team-ops">
+        <header class="page-header">
+          <div>
+            <h1>📋 Routines Matin &amp; Rapports Soir (Équipe MSF GROUP)</h1>
+            <p class="subtitle">Envoi automatisé WhatsApp &amp; Email Corporate chaque matin (feuille de route par rôle/territoire) et demande de rapport d'activité Clôture 18h.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" id="topsDispatchMorningBtn">☀️ Envoyer Briefings Matin</button>
+            <button type="button" class="btn btn-secondary" id="topsDispatchEveningBtn">🌆 Demander Rapports 18h</button>
+            <button type="button" class="btn btn-primary" id="topsDispatchRecapBtn">👑 Synthèse Direction</button>
+          </div>
+        </header>
+
+        <!-- Automation Schedule Card -->
+        <div class="card card-accent-primary" style="padding:18px;margin-bottom:14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <label style="display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:700;font-size:14px;">
+              <input type="checkbox" id="topsAutoEnabled" style="width:18px;height:18px;" />
+              <span>⚡ Automatisation Quotidienne Active (WhatsApp + Email Corporate)</span>
+            </label>
+            <button type="button" class="btn btn-primary btn-sm" id="topsSaveScheduleBtn">💾 Enregistrer Planning</button>
+          </div>
+          <div class="form-grid">
+            <label class="field">
+              <span>Heure Briefing Matin</span>
+              <input type="time" id="topsMorningTime" class="input" value="07:45" />
+            </label>
+            <label class="field">
+              <span>Heure Demande Rapport Soir</span>
+              <input type="time" id="topsEveningTime" class="input" value="17:45" />
+            </label>
+            <label class="field">
+              <span>Heure Synthèse Direction</span>
+              <input type="time" id="topsRecapTime" class="input" value="18:30" />
+            </label>
+            <label class="field">
+              <span>Fuseau (GMT + heures)</span>
+              <input type="number" id="topsTzOffset" class="input" value="0" min="-12" max="14" />
+            </label>
+            <div class="field full">
+              <span>Jours d'envoi actifs</span>
+              <div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;">
+                <label><input type="checkbox" class="tops-day-cb" value="mon" checked /> Lun</label>
+                <label><input type="checkbox" class="tops-day-cb" value="tue" checked /> Mar</label>
+                <label><input type="checkbox" class="tops-day-cb" value="wed" checked /> Mer</label>
+                <label><input type="checkbox" class="tops-day-cb" value="thu" checked /> Jeu</label>
+                <label><input type="checkbox" class="tops-day-cb" value="fri" checked /> Ven</label>
+                <label><input type="checkbox" class="tops-day-cb" value="sat" checked /> Sam</label>
+                <label><input type="checkbox" class="tops-day-cb" value="sun" /> Dim</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- KPIs -->
+        <div class="stats-grid exec-kpi-grid" style="margin-bottom:14px;">
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">👥 Profils Actifs</div>
+            <div class="stat-value" id="topsKpiMembers">0</div>
+            <div class="exec-kpi-sub">Organigramme 9 membres MSF</div>
+          </div>
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">📊 Rapports Soumis (18h)</div>
+            <div class="stat-value" id="topsKpiSubmitted" style="color:#059669;">0 / 0</div>
+            <div class="exec-kpi-sub" id="topsKpiLateSub">En attente</div>
+          </div>
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">📞 Contacts &amp; RDV du Jour</div>
+            <div class="stat-value" id="topsKpiContactsRdv">0 · 0</div>
+            <div class="exec-kpi-sub" id="topsKpiSalesSub">0 vente(s) déclarée(s)</div>
+          </div>
+          <div class="stat-card exec-kpi-card">
+            <div class="stat-label">🏦 Caisse 12B &amp; MoMo Déclarés</div>
+            <div class="stat-value" id="topsKpiRevenue" style="color:#1d4ed8;">0 F</div>
+            <div class="exec-kpi-sub" id="topsKpiCaisseSub">0 reçu(s) 12B</div>
+          </div>
+        </div>
+
+        <!-- Subtabs -->
+        <div class="subtabs" id="topsSubtabs" style="margin-bottom:14px;">
+          <button type="button" class="subtab-btn active" data-tops-sub="members">👥 Plans d'Action (9 Profils MSF)</button>
+          <button type="button" class="subtab-btn" data-tops-sub="reports">📊 Rapports du Soir (Clôture 18h)</button>
+          <button type="button" class="subtab-btn" data-tops-sub="logs">🕘 Journal d'Envois</button>
+        </div>
+
+        <div class="subtab-panel active" id="tops-sub-members">
+          <div class="card" style="padding:14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <span class="subtitle">Renseignez l'email et le numéro WhatsApp de chaque collaborateur pour activer son envoi automatique.</span>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="topsSeedDefaultBtn">📋 Restaurer Plan 9 Membres MSF</button>
+              <button type="button" class="btn btn-primary btn-sm" id="topsAddMemberBtn">+ Ajouter un membre</button>
+            </div>
+          </div>
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Collaborateur &amp; Poste</th>
+                    <th>Territoire &amp; Offres</th>
+                    <th>Email &amp; WhatsApp</th>
+                    <th>Tâches Jour</th>
+                    <th class="col-actions">Actions</th>
+                  </tr>
+                </thead>
+                <tbody id="topsMembersTbody">
+                  <tr><td colspan="5" class="empty-cell">Chargement du plan opérationnel…</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="tops-sub-reports">
+          <div class="card" style="padding:14px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <strong>Date du bilan :</strong>
+              <input type="date" id="topsReportDate" class="input input-sm" style="width:auto;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="topsRefreshReportsBtn">↻ Charger</button>
+            </div>
+            <button type="button" class="btn btn-primary btn-sm" id="topsChaseLateBtn">📲 Relancer les retardataires</button>
+          </div>
+          <div id="topsReportsContainer" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="empty-cell">Chargement des rapports…</div>
+          </div>
+        </div>
+
+        <div class="subtab-panel" id="tops-sub-logs">
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Date &amp; Heure</th><th>Collaborateur</th><th>Type</th><th>WhatsApp</th><th>Email Corporate</th><th>Détail</th></tr>
+                </thead>
+                <tbody id="topsLogsTbody">
+                  <tr><td colspan="6" class="empty-cell">Aucun envoi enregistré.</td></tr>
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -4692,9 +4840,84 @@ Virement</textarea></label>
     </form>
   </aside>
 
+  <!-- Team Ops Member Edit Modal -->
+  <div class="modal-backdrop hidden" id="teamOpsMemberModal">
+    <div class="modal" style="max-width:680px;">
+      <div class="modal-header">
+        <h2 id="topsMemberModalTitle">👤 Profil Plan d'Action Équipe</h2>
+        <button type="button" class="icon-btn" id="closeTopsMemberModalBtn">✕</button>
+      </div>
+      <form id="topsMemberForm" class="modal-body" style="max-height:76vh;overflow-y:auto;">
+        <input type="hidden" id="topsEditId" />
+        <input type="hidden" id="topsEditRoleKey" value="custom" />
+        <div class="form-grid">
+          <label class="field"><span>Nom complet *</span><input type="text" id="topsFullName" class="input" required /></label>
+          <label class="field"><span>Poste / Titre</span><input type="text" id="topsRoleTitle" class="input" required /></label>
+          <label class="field"><span>Email Corporate</span><input type="email" id="topsEmail" class="input" placeholder="prenom@msfgroup-togo.com" /></label>
+          <label class="field"><span>Numéro WhatsApp</span><input type="text" id="topsPhone" class="input" placeholder="+22890123456" /></label>
+          <label class="field">
+            <span>Canaux d'envoi</span>
+            <select id="topsChannels" class="select">
+              <option value="both">WhatsApp + Email Corporate</option>
+              <option value="whatsapp">WhatsApp uniquement</option>
+              <option value="email">Email uniquement</option>
+              <option value="none">Suspendu</option>
+            </select>
+          </label>
+          <label class="field"><span>Identifiant CRM (?rep=) lié</span><input type="text" id="topsUsername" class="input" placeholder="Ex: admin, adelin, sylvestre…" /></label>
+          <label class="field full"><span>Mission principale</span><input type="text" id="topsMission" class="input" /></label>
+          <label class="field full"><span>Territoire / Segment exclusif</span><input type="text" id="topsTerritory" class="input" /></label>
+          <label class="field full"><span>Offres prioritaires</span><input type="text" id="topsOffers" class="input" /></label>
+          <label class="field full"><span>KPI Cibles</span><input type="text" id="topsKpi" class="input" /></label>
+          <label class="field full"><span>Règle commission</span><input type="text" id="topsCommission" class="input" /></label>
+          <label class="field full"><span>Tâches quotidiennes (1 ligne par tâche, préfixée par HH:MM ex. "08:30 Briefing terrain")</span>
+            <textarea id="topsTasksText" class="input" rows="5"></textarea>
+          </label>
+          <label class="field" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="topsIsDirector" /><span>Reçoit la Synthèse Direction 18h</span>
+          </label>
+          <label class="field" style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+            <input type="checkbox" id="topsIsActive" checked /><span>Membre actif</span>
+          </label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-ghost" id="cancelTopsMemberBtn">Annuler</button>
+          <button type="submit" class="btn btn-primary">💾 Enregistrer le profil</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Team Ops Corporate Email & WhatsApp Preview Modal -->
+  <div class="modal-backdrop hidden" id="teamOpsPreviewModal">
+    <div class="modal" style="max-width:860px;">
+      <div class="modal-header">
+        <h2 id="topsPreviewTitle">👁️ Aperçu Briefing Corporate</h2>
+        <button type="button" class="icon-btn" id="closeTopsPreviewBtn">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
+        <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;align-items:center;">
+          <button type="button" class="btn btn-secondary btn-sm" id="topsPrevKindMorning">☀️ Briefing Matin</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="topsPrevKindEvening">🌆 Demande Soir 18h</button>
+          <a href="#" target="_blank" rel="noopener noreferrer" class="btn btn-primary btn-sm" id="topsPrevReportLink" style="margin-left:auto;">📋 Ouvrir le Formulaire Soir</a>
+        </div>
+        <div class="tops-preview-grid">
+          <div>
+            <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">✉️ Rendu Email Corporate (<span id="topsPrevSubject" class="subtitle"></span>)</div>
+            <iframe id="topsEmailFrame" class="tops-email-frame" sandbox="allow-same-origin"></iframe>
+          </div>
+          <div>
+            <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">💬 Rendu WhatsApp</div>
+            <div id="topsWaBubble" class="tops-wa-bubble"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261209-future-lab-jarvis"></script>
+  <script src="/static/app.js?v=20261210-team-ops-auto"></script>
 </body>
 </html>

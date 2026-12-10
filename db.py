@@ -1420,6 +1420,83 @@ def init_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_wa_agent_logs_status ON wa_agent_logs(status, created_at)"
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS team_ops_members (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                user_username TEXT DEFAULT '',
+                full_name TEXT NOT NULL,
+                role_key TEXT DEFAULT 'custom',
+                role_title TEXT DEFAULT '',
+                mission TEXT DEFAULT '',
+                territory TEXT DEFAULT '',
+                priority_offers TEXT DEFAULT '',
+                daily_tasks_json TEXT DEFAULT '[]',
+                kpi_targets TEXT DEFAULT '',
+                commission_rule TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                phone TEXT DEFAULT '',
+                channels TEXT DEFAULT 'both',
+                report_token TEXT UNIQUE NOT NULL,
+                is_director INTEGER DEFAULT 0,
+                is_active INTEGER DEFAULT 1,
+                sort_order INTEGER DEFAULT 50,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_team_ops_members_ws ON team_ops_members(workspace_id, is_active, sort_order)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS team_ops_reports (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                member_id INTEGER NOT NULL,
+                report_date TEXT NOT NULL,
+                completed_tasks_json TEXT DEFAULT '[]',
+                total_tasks_count INTEGER DEFAULT 0,
+                completed_tasks_count INTEGER DEFAULT 0,
+                contacts_made INTEGER DEFAULT 0,
+                rdv_booked INTEGER DEFAULT 0,
+                sales_closed INTEGER DEFAULT 0,
+                revenue_declared REAL DEFAULT 0,
+                cash_receipts_12b INTEGER DEFAULT 0,
+                cash_amount REAL DEFAULT 0,
+                mobile_money_amount REAL DEFAULT 0,
+                highlights TEXT DEFAULT '',
+                blockers TEXT DEFAULT '',
+                tomorrow_priority TEXT DEFAULT '',
+                submitted_at TEXT NOT NULL,
+                UNIQUE(member_id, report_date)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_team_ops_reports_date ON team_ops_reports(workspace_id, report_date)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS team_ops_dispatch_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                member_id INTEGER NOT NULL,
+                dispatch_date TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                wa_status TEXT DEFAULT 'skipped',
+                email_status TEXT DEFAULT 'skipped',
+                error_detail TEXT DEFAULT '',
+                sent_at TEXT NOT NULL,
+                UNIQUE(workspace_id, member_id, dispatch_date, kind)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_team_ops_dispatch_date ON team_ops_dispatch_log(workspace_id, dispatch_date, kind)"
+        )
 
         # Seed default WhatsApp templates & English test capture form
         now_seed = datetime.now().isoformat(timespec="seconds")

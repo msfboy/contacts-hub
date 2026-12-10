@@ -3196,6 +3196,146 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_wic.status_code, 200)
         self.assertEqual(r_wic.get_json()["tasks_created"], 3)
 
+    def test_42_team_ops_morning_evening_automation_and_reports(self):
+        from unittest.mock import patch
+        import team_ops_hub
+        import campaigns
+        import wa_client
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+
+        # 1. Dashboard auto-seeds the 9 MSF GROUP operational profiles
+        r_dash = self.client.get("/api/team-ops/dashboard")
+        self.assertEqual(r_dash.status_code, 200)
+        dash = r_dash.get_json()
+        self.assertTrue(dash["ok"])
+        members = dash["members"]
+        self.assertEqual(len(members), 9)
+        by_role = {m["role_key"]: m for m in members}
+        self.assertIn("fondateur", by_role)
+        self.assertIn("assistante_1", by_role)
+        self.assertIn("commercial_5", by_role)
+
+        # 2. Configure coordinates for Fondateur (director) and Assistante #1
+        fond = by_role["fondateur"]
+        ass1 = by_role["assistante_1"]
+        r_u1 = self.client.put(
+            f"/api/team-ops/members/{fond['id']}",
+            headers=hdrs,
+            json={"email": "fondateur@msfgroup.tg", "phone": "+22890000001"},
+        )
+        self.assertEqual(r_u1.status_code, 200)
+        r_u2 = self.client.put(
+            f"/api/team-ops/members/{ass1['id']}",
+            headers=hdrs,
+            json={"email": "accueil@msfgroup.tg", "phone": "+22890000003"},
+        )
+        self.assertEqual(r_u2.status_code, 200)
+
+        # 3. Preview corporate HTML Email & WhatsApp (morning + evening + recap)
+        r_prev_m = self.client.get(f"/api/team-ops/members/{ass1['id']}/preview?kind=morning")
+        self.assertEqual(r_prev_m.status_code, 200)
+        pm = r_prev_m.get_json()
+        self.assertIn("Feuille de Route du Jour", pm["subject"])
+        self.assertIn("<table", pm["html"])
+        self.assertIn("PLAN D'ACTION OFFICIEL", pm["html"])
+        self.assertIn("12B", pm["html"])
+        self.assertIn(f"/rapport-equipe/{ass1['report_token']}", pm["whatsapp"])
+
+        r_prev_e = self.client.get(f"/api/team-ops/members/{ass1['id']}/preview?kind=evening")
+        self.assertEqual(r_prev_e.status_code, 200)
+        self.assertIn("Clôture Caisse", r_prev_e.get_json()["html"])
+
+        # 4. Dispatch morning wave (mock WA & Email relays) and verify idempotency
+        wa_calls = []
+        em_calls = []
+
+        def fake_wa(phone="", text="", **kwargs):
+            wa_calls.append((phone, text))
+            return {"ok": True, "id": f"wa_{len(wa_calls)}"}
+
+        def fake_em(to_email="", subject="", body="", **kwargs):
+            em_calls.append((to_email, subject, body))
+            return {"ok": True}
+
+        with patch.object(wa_client, "send_message", side_effect=fake_wa), \
+             patch.object(campaigns, "send_direct_email", side_effect=fake_em):
+            r_disp = self.client.post("/api/team-ops/dispatch", headers=hdrs, json={"kind": "morning", "force": False})
+            self.assertEqual(r_disp.status_code, 200)
+            dj = r_disp.get_json()
+            self.assertTrue(dj["ok"])
+            self.assertEqual(dj["wa_sent"], 2)
+            self.assertEqual(dj["email_sent"], 2)
+            self.assertEqual(len(wa_calls), 2)
+            self.assertEqual(len(em_calls), 2)
+
+            # Second call with force=False must not duplicate today's morning wave
+            r_disp2 = self.client.post("/api/team-ops/dispatch", headers=hdrs, json={"kind": "morning", "force": False})
+            self.assertEqual(r_disp2.status_code, 200)
+            dj2 = r_disp2.get_json()
+            self.assertEqual(dj2["wa_sent"], 0)
+            self.assertEqual(dj2["email_sent"], 0)
+
+        # 5. Public mobile report form GET + POST for Assistante #1 (including Caisse 12B)
+        r_form = self.client.get(f"/rapport-equipe/{ass1['report_token']}")
+        self.assertEqual(r_form.status_code, 200)
+        self.assertIn("12B", r_form.get_data(as_text=True))
+
+        with patch.object(wa_client, "send_message", return_value={"ok": True}):
+            r_sub = self.client.post(
+                f"/rapport-equipe/{ass1['report_token']}/submit",
+                json={
+                    "completed_tasks": ["a1_1", "a1_2", "a1_5"],
+                    "contacts_made": 18,
+                    "rdv_booked": 5,
+                    "sales_closed": 2,
+                    "revenue_declared": 95000,
+                    "cash_receipts_12b": 2,
+                    "cash_amount": 45000,
+                    "mobile_money_amount": 50000,
+                    "highlights": "2 inscriptions Bootcamp confirmées",
+                    "blockers": "",
+                    "tomorrow_priority": "Relancer 6 prospects chauds",
+                },
+            )
+            self.assertEqual(r_sub.status_code, 200)
+            self.assertTrue(r_sub.get_json()["ok"])
+
+        # 6. Reports summary, evening skip for already-submitted member, & director recap dispatch
+        r_rep = self.client.get("/api/team-ops/reports")
+        self.assertEqual(r_rep.status_code, 200)
+        rep = r_rep.get_json()
+        self.assertEqual(rep["submitted_count"], 1)
+        self.assertEqual(rep["totals"]["cash_receipts_12b"], 2)
+        self.assertEqual(rep["totals"]["revenue_declared"], 95000.0)
+
+        with patch.object(wa_client, "send_message", side_effect=fake_wa), \
+             patch.object(campaigns, "send_direct_email", side_effect=fake_em):
+            # Evening wave must skip assistante_1 (already submitted today) and notify only fondateur
+            r_ev = self.client.post("/api/team-ops/dispatch", headers=hdrs, json={"kind": "evening", "force": False})
+            self.assertEqual(r_ev.status_code, 200)
+            self.assertEqual(r_ev.get_json()["wa_sent"], 1)
+            self.assertEqual(r_ev.get_json()["email_sent"], 1)
+
+            r_rec = self.client.post("/api/team-ops/dispatch", headers=hdrs, json={"kind": "director_recap", "force": True})
+            self.assertEqual(r_rec.status_code, 200)
+            self.assertEqual(r_rec.get_json()["wa_sent"], 1)
+            self.assertEqual(r_rec.get_json()["email_sent"], 1)
+
+        # 7. Schedule settings + tick sanity check
+        r_cfg = self.client.post(
+            "/api/team-ops/settings",
+            headers=hdrs,
+            json={"enabled": True, "morning_time": "07:30", "evening_time": "17:45", "recap_time": "18:30", "active_days": "mon,tue,wed,thu,fri,sat", "tz_offset": "0"},
+        )
+        self.assertEqual(r_cfg.status_code, 200)
+        self.assertTrue(r_cfg.get_json()["settings"]["enabled"])
+        with patch.object(wa_client, "send_message", side_effect=fake_wa), \
+             patch.object(campaigns, "send_direct_email", side_effect=fake_em):
+            tick = team_ops_hub.run_scheduled_team_ops_tick(1)
+            self.assertIn("ran", tick)
+
 
 if __name__ == "__main__":
     unittest.main()
