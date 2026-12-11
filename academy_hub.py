@@ -36,7 +36,42 @@ DEFAULT_COHORTS = [
         "tuition_fee": 60000.0,
         "status": "active",
     },
+    {
+        "code": "IARS-2027",
+        "title": "IA Appliquée à la Recherche Scientifique (90 % Pratique)",
+        "course_name": "IA Appliquée à la Recherche Scientifique",
+        "center": "Avédji",
+        "instructor_name": "Pôle Recherche & IA MSF",
+        "schedule_label": "Samedis (09h–13h) · 6 Ateliers Lab",
+        "capacity": 35,
+        "tuition_fee": 25000.0,
+        "status": "active",
+    },
+    {
+        "code": "CUPPE-2027",
+        "title": "Certificat Universitaire Puériculture & Petite Enfance (90 % Pratique)",
+        "course_name": "Certificat Universitaire en Puériculture & Petite Enfance",
+        "center": "Avédji",
+        "instructor_name": "Pôle Santé & Petite Enfance MSF",
+        "schedule_label": "Ateliers Cliniques & Crèche (90 % Pratique)",
+        "capacity": 30,
+        "tuition_fee": 45000.0,
+        "status": "active",
+    },
+    {
+        "code": "AUTOSANTE-2027",
+        "title": "Automatisation & IA Appliquées à la Santé (90 % Pratique)",
+        "course_name": "Automatisation & IA Appliquées à la Santé",
+        "center": "Avédji",
+        "instructor_name": "Pôle Tech & Santé MSF",
+        "schedule_label": "6 Labs Techniques · Cliniques & Pharmacies",
+        "capacity": 35,
+        "tuition_fee": 30000.0,
+        "status": "active",
+    },
 ]
+
+_COHORTS_SEEDED_WS: set = set()
 
 
 def _now() -> str:
@@ -49,13 +84,10 @@ def _today() -> str:
 
 def ensure_default_cohorts_seeded(workspace_id: int = 1) -> None:
     ws_id = int(workspace_id or 1)
+    ckey = (db.DB_PATH, ws_id)
+    if ckey in _COHORTS_SEEDED_WS:
+        return
     with db.get_conn() as conn:
-        cnt = conn.execute(
-            "SELECT COUNT(*) FROM academy_cohorts WHERE COALESCE(workspace_id, 1) = ?",
-            (ws_id,),
-        ).fetchone()[0]
-        if cnt > 0:
-            return
         now = _now()
         for c in DEFAULT_COHORTS:
             conn.execute(
@@ -71,6 +103,7 @@ def ensure_default_cohorts_seeded(workspace_id: int = 1) -> None:
                     c["capacity"], c["tuition_fee"], c["status"], now,
                 ),
             )
+    _COHORTS_SEEDED_WS.add(ckey)
 
 
 def list_cohorts(workspace_id: int = 1) -> List[Dict[str, Any]]:

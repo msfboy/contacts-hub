@@ -128,6 +128,9 @@ def _live_offer_context(workspace_id: int = 1, rep_username: str = "") -> Dict[s
         "catalog_url": f"{base}/catalogue{sfx}",
         "bootcamp_url": f"{base}/event/bootcamp-express-2027{sfx}",
         "workshop_avance_url": f"{base}/event/workshop-avance-2027{sfx}",
+        "ia_recherche_url": f"{base}/event/ia-recherche-scientifique{sfx}",
+        "puericulture_url": f"{base}/event/certificat-puericulture-petite-enfance{sfx}",
+        "auto_sante_url": f"{base}/event/automatisation-sante{sfx}",
         "rdv_url": f"{base}/rdv{sfx}",
         "cba_url": f"{base}/cba{sfx}",
         "form_url": f"{base}/f/inscription{sfx}",
@@ -187,6 +190,37 @@ def analyze_and_draft_wa_reply(
             "Souhaitez-vous participer en salle à Avédji ou en ligne ?"
         )
         return {"intent": "workshop_avance_2027", "confidence": 95, "needs_handoff": False, "reply": reply}
+
+    # 2b. 3 Formations Phares 90 % Pratique (prioritaires sur le mot générique "ia")
+    if any(k in low for k in ("recherche scientifique", "thèse", "these", "mémoire", "memoire", "zotero", "imrad", "publication")):
+        reply = (
+            f"{greet}\n"
+            "🔬 **Formation IA Appliquée à la Recherche Scientifique (90 % Pratique)** :\n"
+            "• Revue de littérature Zotero+IA (0 hallucination), Stats SPSS/R/Python & rédaction IMRAD.\n"
+            "• Tarifs : Étudiant **25 000 F** | Pro **50 000 F** | Pack Labo (3) **120 000 F**.\n\n"
+            f"👉 Programme complet & inscription : {ctx['ia_recherche_url']}"
+        )
+        return {"intent": "ia_recherche", "confidence": 95, "needs_handoff": False, "reply": reply}
+
+    if any(k in low for k in ("puériculture", "puericulture", "petite enfance", "crèche", "creche", "nourrisson", "bébé", "bebe")):
+        reply = (
+            f"{greet}\n"
+            "🍼 **Certificat Universitaire en Puériculture & Petite Enfance (90 % Pratique)** :\n"
+            "• Soins du nouveau-né sur poupon clinique, nutrition, urgences pédiatriques, éveil Montessori & gestion de crèche.\n"
+            "• Tarifs : Étudiant **45 000 F** | Pro **75 000 F** | Pack Crèche (3) **180 000 F**.\n\n"
+            f"👉 Dossier & inscription : {ctx['puericulture_url']}"
+        )
+        return {"intent": "puericulture", "confidence": 95, "needs_handoff": False, "reply": reply}
+
+    if any(k in low for k in ("santé", "sante", "clinique", "pharmacie", "hôpital", "hopital", "laboratoire", "médical", "medical")):
+        reply = (
+            f"{greet}\n"
+            "🏥 **Formation Automatisation & IA Appliquées à la Santé (90 % Pratique)** :\n"
+            "• Bot RDV WhatsApp 24/7, comptes-rendus vocaux IA, suivi pharmacie/labo & facturation auto.\n"
+            "• Tarifs : Étudiant **30 000 F** | Pro **65 000 F** | Pack Clinique (3) **160 000 F**.\n\n"
+            f"👉 Voir les 6 Labs & réserver : {ctx['auto_sante_url']}"
+        )
+        return {"intent": "automatisation_sante", "confidence": 95, "needs_handoff": False, "reply": reply}
 
     # 2. Bootcamp Express 2027
     if any(k in low for k in ("bootcamp", "2027", "ia", "intelligence artificielle", "express", "décembre", "decembre", "duo")):
@@ -963,6 +997,9 @@ _WHATIF_OFFER_PRESETS = {
     "bootcamp_duo": {"label": "Bootcamp Express 2027 (Duo)", "price": 15000, "comm_rate": 0.10},
     "workshop_avance_pro": {"label": "Workshop Avance 2027 (Pro Solo)", "price": 10000, "comm_rate": 0.10},
     "workshop_avance_duo": {"label": "Workshop Avance 2027 (Pro Duo)", "price": 15000, "comm_rate": 0.10},
+    "ia_recherche": {"label": "IA Recherche Scientifique (90% Pratique)", "price": 25000, "comm_rate": 0.12},
+    "puericulture": {"label": "Certificat Puériculture (90% Pratique)", "price": 45000, "comm_rate": 0.12},
+    "auto_sante": {"label": "Automatisation Santé (90% Pratique)", "price": 30000, "comm_rate": 0.12},
     "formation": {"label": "Formation Anglais Intensive", "price": 35000, "comm_rate": 0.15},
     "ebook": {"label": "Livre « Zéro Blocage »", "price": 5000, "comm_rate": 0.15},
     "b2b": {"label": "Contrat Intra-Entreprise B2B", "price": 350000, "comm_rate": 0.10},

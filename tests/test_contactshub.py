@@ -3848,6 +3848,101 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(wj["intent"], "workshop_avance_2027")
         self.assertIn("/event/workshop-avance-2027", wj["reply"])
 
+    def test_47_three_flagship_90_practical_formations(self):
+        import html as _html
+        import os
+        import academy_hub
+        import catalog_hub
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+
+        specs = [
+            (
+                "ia-recherche-scientifique",
+                "ia-recherche-scientifique.jpg",
+                "Recherche Scientifique",
+                ("25 000", "50 000", "120 000", "Zotero", "IMRAD"),
+                "institution",
+                120000.0,
+                "pole2-ia-recherche-scientifique",
+                "IARS-2027",
+                "Bonjour je prépare ma thèse, infos sur IA et recherche scientifique ?",
+                "ia_recherche",
+            ),
+            (
+                "certificat-puericulture-petite-enfance",
+                "certificat-puericulture-petite-enfance.jpg",
+                "Puériculture",
+                ("45 000", "75 000", "180 000", "Montessori", "Nouveau-Né"),
+                "institution",
+                180000.0,
+                "pole1-certificat-puericulture-petite-enfance",
+                "CUPPE-2027",
+                "Je veux m'inscrire au certificat en puériculture petite enfance",
+                "puericulture",
+            ),
+            (
+                "automatisation-sante",
+                "automatisation-sante.jpg",
+                "Santé",
+                ("30 000", "65 000", "160 000", "Bot WhatsApp", "Pharmacie"),
+                "institution",
+                160000.0,
+                "pole3-automatisation-sante",
+                "AUTOSANTE-2027",
+                "Comment automatiser ma clinique ou pharmacie pour la santé ?",
+                "automatisation_sante",
+            ),
+        ]
+
+        catalog_hub._CATALOG_SEEDED_WS.clear()
+        academy_hub._COHORTS_SEEDED_WS.clear()
+        cat_slugs = {it["slug"] for it in catalog_hub.list_items(1, active_only=True)}
+        coh_codes = {c["code"] for c in academy_hub.list_cohorts(1)}
+
+        for slug, flyer, title_kw, tokens, test_tier, exp_price, cat_slug, coh_code, wa_msg, wa_intent in specs:
+            self.assertTrue(os.path.isfile(f"static/flyers/{flyer}"))
+            r_img = self.client.get(f"/static/flyers/{flyer}")
+            self.assertEqual(r_img.status_code, 200)
+            r_img.close()
+
+            r_pg = self.client.get(f"/event/{slug}")
+            self.assertEqual(r_pg.status_code, 200)
+            body = _html.unescape(r_pg.get_data(as_text=True))
+            self.assertIn(title_kw, body)
+            self.assertIn("90 % Pratique", body)
+            for t in tokens:
+                self.assertIn(t, body)
+
+            r_reg = self.client.post(
+                f"/api/events/{slug}/register",
+                json={
+                    "full_name": f"Test {coh_code}",
+                    "phone": "+22890119988",
+                    "ticket_tier": test_tier,
+                    "attendance_mode": "En ligne",
+                },
+            )
+            self.assertEqual(r_reg.status_code, 201)
+            rj = r_reg.get_json()
+            self.assertEqual(rj["ticket_price"], exp_price)
+            self.assertEqual(self.client.get(f"/event/ticket/{rj['ticket_code']}").status_code, 200)
+
+            self.assertIn(cat_slug, cat_slugs)
+            self.assertIn(coh_code, coh_codes)
+            self.assertEqual(self.client.get(f"/espace-formateur/{coh_code}").status_code, 200)
+
+            r_wa = self.client.post(
+                "/api/future/wa-agent/simulate",
+                headers=hdrs,
+                json={"message": wa_msg, "push_name": "Koffi"},
+            )
+            self.assertEqual(r_wa.status_code, 200)
+            wj = r_wa.get_json()
+            self.assertEqual(wj["intent"], wa_intent)
+            self.assertIn(f"/event/{slug}", wj["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()
