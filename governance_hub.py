@@ -618,6 +618,7 @@ def get_instructor_portal(cohort_code: str) -> Optional[Dict[str, Any]]:
     code = (cohort_code or "").strip().upper()
     if not code:
         return None
+    academy_hub.ensure_default_cohorts_seeded(1)
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM academy_cohorts WHERE UPPER(code) = ? LIMIT 1", (code,)).fetchone()
     if not row:

@@ -52,7 +52,7 @@ DEFAULT_COHORTS = [
         "title": "Certificat Universitaire Puériculture & Petite Enfance (90 % Pratique)",
         "course_name": "Certificat Universitaire en Puériculture & Petite Enfance",
         "center": "Avédji",
-        "instructor_name": "Pôle Santé & Petite Enfance MSF",
+        "instructor_name": "Mawougna Marie-Claire (Bruxelles)",
         "schedule_label": "Ateliers Cliniques & Crèche (90 % Pratique)",
         "capacity": 30,
         "tuition_fee": 45000.0,
@@ -103,6 +103,14 @@ def ensure_default_cohorts_seeded(workspace_id: int = 1) -> None:
                     c["capacity"], c["tuition_fee"], c["status"], now,
                 ),
             )
+        conn.execute(
+            """
+            UPDATE academy_cohorts
+            SET instructor_name = 'Mawougna Marie-Claire (Bruxelles)'
+            WHERE COALESCE(workspace_id, 1) = ? AND code = 'CUPPE-2027' AND instructor_name NOT LIKE '%Mawougna%'
+            """,
+            (ws_id,),
+        )
     _COHORTS_SEEDED_WS.add(ckey)
 
 

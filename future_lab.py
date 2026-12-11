@@ -206,7 +206,7 @@ def analyze_and_draft_wa_reply(
         reply = (
             f"{greet}\n"
             "🍼 **Certificat Universitaire en Puériculture & Petite Enfance (90 % Pratique)** :\n"
-            "• Soins du nouveau-né sur poupon clinique, nutrition, urgences pédiatriques, éveil Montessori & gestion de crèche.\n"
+            "• Animée par **Mawougna Marie-Claire — Formatrice (Bruxelles)** : soins du nouveau-né, nutrition, urgences pédiatriques, éveil Montessori & gestion de crèche.\n"
             "• Tarifs : Étudiant **45 000 F** | Pro **75 000 F** | Pack Crèche (3) **180 000 F**.\n\n"
             f"👉 Dossier & inscription : {ctx['puericulture_url']}"
         )

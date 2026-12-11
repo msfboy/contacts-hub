@@ -299,8 +299,8 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
         "category": "pole_1",
         "pole_label": "Pôle 1 · Langues, Éducation & Certificats Universitaires",
         "title": "Certificat Universitaire en Puériculture et Petite Enfance (90 % Pratique)",
-        "subtitle": "Soins du nouveau-né, nutrition locale, urgences pédiatriques, éveil Montessori & gestion de crèche",
-        "description": "Formation certifiante 90 % manipulatoire sur mannequins cliniques et cas réels de crèche. Délivrance du Certificat authentifié par QR Code.",
+        "subtitle": "Formatrice : Mawougna Marie-Claire (Bruxelles) · Soins nouveau-né, éveil Montessori & crèche",
+        "description": "Formation certifiante 90 % manipulatoire dirigée par Mawougna Marie-Claire (Bruxelles) sur mannequins cliniques et cas réels de crèche. Certificat authentifié par QR Code.",
         "item_format": "service",
         "price": 45000,
         "delivery_url": "/event/certificat-puericulture-petite-enfance",
@@ -531,6 +531,15 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
                     now,
                 ),
             )
+            if item["slug"] == "pole1-certificat-puericulture-petite-enfance":
+                conn.execute(
+                    """
+                    UPDATE catalog_items
+                    SET subtitle = ?, description = ?, image_url = ?, featured = 1
+                    WHERE slug = ? AND subtitle NOT LIKE '%Mawougna%'
+                    """,
+                    (item["subtitle"], item["description"], item["image_url"], slug),
+                )
             if item["slug"] in ("pole1-msf-kid-programm", "pole1-programm-aspire") and item.get("image_url"):
                 conn.execute(
                     """

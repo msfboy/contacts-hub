@@ -165,127 +165,6 @@ def ensure_bootcamp_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
         return _hydrate_event(dict(row2))
 
 
-def _ia_recherche_defaults() -> Dict[str, Any]:
-    return {
-        "title": "IA Appliquée à la Recherche Scientifique — 90 % Pratique",
-        "subtitle": "Maîtrisez la revue de littérature sans hallucination, Zotero + IA, l'analyse statistique SPSS/R/Python et la rédaction IMRAD prête pour publication.",
-        "event_date": "2027-01-16",
-        "event_time": "6 Ateliers Pratiques (Sam. 16, 23 & 30 Jan. · 09h–13h · Hybride)",
-        "location": "Avédji Limousine (Face M. Thé), Lomé & En ligne",
-        "price": 25000.0,
-        "pro_price": 50000.0,
-        "capacity": 35,
-        "flyer_url": IA_RECHERCHE_FLYER_URL,
-        "contact_phones": "+228 78 26 10 96 / 71 80 12 64",
-        "speakers": [
-            {"name": "Atelier 1 (90% Lab)", "role": "Cadrage PICO/SPIDER & Recherche Bibliographique IA", "topic": "Requêtes PubMed, OpenAlex, Consensus & Semantic Scholar en 30 min avec 0 référence inventée."},
-            {"name": "Atelier 2 (90% Lab)", "role": "Pipeline Zotero + Extraction Critique de PDF", "topic": "Importer 30+ articles, générer une matrice comparative automatisée et vérifier chaque citation."},
-            {"name": "Atelier 3 (90% Lab)", "role": "Design Méthodologique & Collecte Digitale", "topic": "Protocole, calcul de taille d'échantillon, questionnaire KoboToolbox / Google Forms auto-validé."},
-            {"name": "Atelier 4 (90% Lab)", "role": "Analyse Statistique Assistée par l'IA (SPSS / R / Python)", "topic": "Nettoyage de base, tests d'hypothèses, régressions & graphiques haute résolution prêts à publier."},
-            {"name": "Atelier 5 (90% Lab)", "role": "Rédaction Scientifique IMRAD & Anti-Plagiat Éthique", "topic": "Structurer Introduction, Méthodes, Résultats et Discussion tout en gardant un style académique humain."},
-            {"name": "Atelier 6 (90% Lab)", "role": "Soumission Revue Indexée & Soutenance", "topic": "Choix de revue Scopus/PubMed, lettre à l'éditeur, réponse aux reviewers & diaporama de soutenance."},
-        ],
-        "perks": [
-            "📚 Kit de 40+ prompts scientifiques vérifiés (0 % hallucination)",
-            "🗂️ Bibliothèque Zotero configurée + Matrice de revue systématique prête à l'emploi",
-            "📊 Scripts & modèles d'analyse statistique + graphiques HD pour thèse/article",
-            "🎓 Certificat Pratique MSF GROUP (cohorte IARS-2027) · Accès replays + coaching",
-        ],
-    }
-
-
-def _puericulture_defaults() -> Dict[str, Any]:
-    return {
-        "title": "Certificat Universitaire en Puériculture et Petite Enfance — 90 % Pratique",
-        "subtitle": "Formation certifiante orientée gestes réels : soins du nouveau-né, allaitement & diversification, urgences pédiatriques, éveil Montessori et gestion de crèche.",
-        "event_date": "2027-01-18",
-        "event_time": "Parcours Certifiant 90 % Pratique · Soins, Éveil & Gestion de Crèche (Hybride)",
-        "location": "Centre MSF Avédji Limousine & Crèches Partenaires, Lomé",
-        "price": 45000.0,
-        "pro_price": 75000.0,
-        "capacity": 30,
-        "flyer_url": PUERICULTURE_FLYER_URL,
-        "contact_phones": "+228 78 26 10 96 / 71 80 12 64",
-        "speakers": [
-            {"name": "Module 1 (90% Pratique)", "role": "Accueil du Nouveau-Né & Soins Quotidiens", "topic": "Manipulation sécurisée sur poupon clinique : bain, soin du cordon, change, température & sommeil sûr."},
-            {"name": "Module 2 (90% Pratique)", "role": "Allaitement & Diversification Alimentaire Locale", "topic": "Positions d'allaitement, préparation concrète de bouillies enrichies et courbes de croissance OMS."},
-            {"name": "Module 3 (90% Pratique)", "role": "Gestes d'Urgence Pédiatrique & Hygiène", "topic": "Dégagement des voies aériennes (manœuvre nourrisson), conduite devant fièvre/convulsion, stérilisation."},
-            {"name": "Module 4 (90% Pratique)", "role": "Éveil Psychomoteur, Jeu & Pédagogie Montessori", "topic": "Atelier fabrication de matériel sensoriel, motricité 0–3 ans & détection précoce des troubles."},
-            {"name": "Module 5 (90% Pratique)", "role": "Psychologie Infantile & Communication Parents", "topic": "Gestion des pleurs, séparation douce, transmissions du soir & posture professionnelle empathique."},
-            {"name": "Module 6 (90% Pratique)", "role": "Montage & Gestion d'une Crèche / Garderie Rentable", "topic": "Normes d'hygiène, fiches de suivi journalier, budget prévisionnel, contrat parents & examen pratique final."},
-        ],
-        "perks": [
-            "🩺 Ateliers 100 % manipulatoires sur mannequins pédiatriques & cas réels de crèche",
-            "📒 Classeur complet des fiches de soins, menus 6–36 mois & protocoles d'urgence",
-            "🏫 Immersion pratique + Évaluation réelle devant jury pédiatrique/éducatif",
-            "🎓 Certificat Universitaire Authentifié par QR Code (cohorte CUPPE-2027)",
-        ],
-    }
-
-
-def _auto_sante_defaults() -> Dict[str, Any]:
-    return {
-        "title": "Automatisation & IA Appliquées à la Santé — 90 % Pratique",
-        "subtitle": "Déployez un secrétariat clinique automatisé sur WhatsApp, la gestion des RDV sans absence, les dossiers & ordonnances numériques et le suivi pharmacie/labo.",
-        "event_date": "2027-01-23",
-        "event_time": "6 Labs Techniques Santé (Sam. 23 & 30 Jan. · 09h–14h · Hybride)",
-        "location": "Avédji Limousine (Face M. Thé), Lomé & En ligne",
-        "price": 30000.0,
-        "pro_price": 65000.0,
-        "capacity": 35,
-        "flyer_url": AUTO_SANTE_FLYER_URL,
-        "contact_phones": "+228 78 26 10 96 / 71 80 12 64",
-        "speakers": [
-            {"name": "Lab 1 (90% Build)", "role": "Cartographie des Goulots Clinique / Pharmacie", "topic": "Audit express de vos pertes de temps (accueil, attente, ruptures de stock, impayés & dossiers perdus)."},
-            {"name": "Lab 2 (90% Build)", "role": "Bot WhatsApp Prise de RDV & Triage Patient 24/7", "topic": "Construisez en direct un assistant WhatsApp d'accueil, orientation spécialité & rappels H-24 / H-2."},
-            {"name": "Lab 3 (90% Build)", "role": "Dossier Patient Numérique & Comptes-Rendus Vocaux IA", "topic": "Dictée médicale vocale -> fiche consultation structurée, ordonnance PDF & historique patient en 30 sec."},
-            {"name": "Lab 4 (90% Build)", "role": "Suivi Observance, Résultats Labo & Pharmacie Auto", "topic": "Envoi sécurisé des résultats d'analyses, alertes de péremption/seuil stock et rappels de renouvellement."},
-            {"name": "Lab 5 (90% Build)", "role": "Facturation Mobile Money, Caisse & Tableau Direction", "topic": "Encaissement TMoney/Flooz automatisé, journal de caisse quotidien & tableau de bord médical temps réel."},
-            {"name": "Lab 6 (90% Build)", "role": "Confidentialité Éthique & Déploiement Live", "topic": "Protection des données patients, anonymisation avant IA, droits d'accès équipe & mise en production."},
-        ],
-        "perks": [
-            "🤖 Templates complets de Bot WhatsApp Santé & Rappels Patients prêts à cloner",
-            "🏥 Kit Tableau de Bord Clinique / Pharmacie / Labo (RDV, Stocks, Caisse, Observance)",
-            "🔒 Guide pratique de conformité & confidentialité des données médicales avec l'IA",
-            "🎓 Attestation Technique MSF Tech & Santé (cohorte AUTOSANTE-2027) + support déploiement",
-        ],
-    }
-
-
-def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
-    """Idempotently ensure the 3 flagship 90% practical formations exist in vip_events."""
-    ws_id = int(workspace_id or 1)
-    defs = [
-        (IA_RECHERCHE_SLUG, _ia_recherche_defaults()),
-        (PUERICULTURE_SLUG, _puericulture_defaults()),
-        (AUTO_SANTE_SLUG, _auto_sante_defaults()),
-    ]
-    now = _now()
-    with db.get_conn() as conn:
-        for base_slug, ev_d in defs:
-            slug = base_slug if ws_id == 1 else f"{base_slug}-ws{ws_id}"
-            row = conn.execute("SELECT id FROM vip_events WHERE slug = ?", (slug,)).fetchone()
-            if row:
-                continue
-            conn.execute(
-                """
-                INSERT INTO vip_events (
-                    slug, title, subtitle, event_date, event_time, location,
-                    price, pro_price, currency, capacity, flyer_url, contact_phones,
-                    speakers_json, perks_json, trial_days, workspace_id, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    slug, ev_d["title"], ev_d["subtitle"], ev_d["event_date"], ev_d["event_time"],
-                    ev_d["location"], ev_d["price"], ev_d["pro_price"], "FCFA", ev_d["capacity"],
-                    ev_d["flyer_url"], ev_d["contact_phones"],
-                    json.dumps(ev_d["speakers"], ensure_ascii=False),
-                    json.dumps(ev_d["perks"], ensure_ascii=False),
-                    7, ws_id, now,
-                ),
-            )
-
-
 def _workshop_avance_2027_defaults() -> Dict[str, Any]:
     return {
         "title": "Prenez de l'Avance sur 2027 — Workshop Pratique & IA",
@@ -378,10 +257,10 @@ def _ia_recherche_defaults() -> Dict[str, Any]:
 def _puericulture_defaults() -> Dict[str, Any]:
     return {
         "title": "Certificat Universitaire en Puériculture et Petite Enfance — 90 % Pratique",
-        "subtitle": "Formation certifiante orientée gestes réels : soins du nouveau-né, allaitement & diversification, urgences pédiatriques, éveil Montessori et gestion de crèche.",
+        "subtitle": "Formation certifiante 90 % pratique animée par Formatrice Mawougna Marie-Claire (Bruxelles) : soins du nouveau-né, nutrition, urgences pédiatriques, éveil Montessori et gestion de crèche.",
         "event_date": "2027-01-18",
-        "event_time": "Parcours Certifiant 90 % Pratique · Soins, Éveil & Gestion de Crèche (Hybride)",
-        "location": "Centre MSF Avédji Limousine & Crèches Partenaires, Lomé",
+        "event_time": "Parcours Certifiant 90 % Pratique · Formatrice Mawougna Marie-Claire (Bruxelles) · Hybride",
+        "location": "Centre MSF Avédji Limousine, Lomé & En ligne (Bruxelles – Lomé)",
         "price": 45000.0,
         "pro_price": 75000.0,
         "capacity": 30,
@@ -396,9 +275,9 @@ def _puericulture_defaults() -> Dict[str, Any]:
             {"name": "Module 6 (90% Pratique)", "role": "Montage & Gestion d'une Crèche / Garderie Rentable", "topic": "Normes d'hygiène, fiches de suivi journalier, budget prévisionnel, contrat parents & examen pratique final."},
         ],
         "perks": [
+            "👩‍🏫 Formatrice Principale : Mawougna Marie-Claire — Experte Puériculture & Petite Enfance (Bruxelles)",
             "🩺 Ateliers 100 % manipulatoires sur mannequins pédiatriques & cas réels de crèche",
-            "📒 Classeur complet des fiches de soins, menus 6–36 mois & protocoles d'urgence",
-            "🏫 Immersion pratique + Évaluation réelle devant jury pédiatrique/éducatif",
+            "📒 Classeur complet des fiches de soins, menus 0–5 ans & protocoles d'urgence",
             "🎓 Certificat Universitaire Authentifié par QR Code (cohorte CUPPE-2027)",
         ],
     }
@@ -445,8 +324,16 @@ def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
     with db.get_conn() as conn:
         for base_slug, ev_d in defs:
             slug = base_slug if ws_id == 1 else f"{base_slug}-ws{ws_id}"
-            row = conn.execute("SELECT id FROM vip_events WHERE slug = ?", (slug,)).fetchone()
+            row = conn.execute("SELECT id, subtitle FROM vip_events WHERE slug = ?", (slug,)).fetchone()
             if row:
+                if base_slug == PUERICULTURE_SLUG and "Mawougna" not in (row["subtitle"] or ""):
+                    conn.execute(
+                        """
+                        UPDATE vip_events SET subtitle = ?, event_time = ?, location = ?, flyer_url = ?, perks_json = ?
+                        WHERE id = ?
+                        """,
+                        (ev_d["subtitle"], ev_d["event_time"], ev_d["location"], ev_d["flyer_url"], json.dumps(ev_d["perks"], ensure_ascii=False), row["id"]),
+                    )
                 continue
             conn.execute(
                 """

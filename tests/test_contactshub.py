@@ -3874,7 +3874,7 @@ class ContactsHubTestSuite(unittest.TestCase):
                 "certificat-puericulture-petite-enfance",
                 "certificat-puericulture-petite-enfance.jpg",
                 "Puériculture",
-                ("45 000", "75 000", "180 000", "Montessori", "Nouveau-Né"),
+                ("45 000", "75 000", "180 000", "Montessori", "Nouveau-Né", "Mawougna Marie-Claire"),
                 "institution",
                 180000.0,
                 "pole1-certificat-puericulture-petite-enfance",
@@ -3931,7 +3931,10 @@ class ContactsHubTestSuite(unittest.TestCase):
 
             self.assertIn(cat_slug, cat_slugs)
             self.assertIn(coh_code, coh_codes)
-            self.assertEqual(self.client.get(f"/espace-formateur/{coh_code}").status_code, 200)
+            r_ip = self.client.get(f"/espace-formateur/{coh_code}")
+            self.assertEqual(r_ip.status_code, 200)
+            if coh_code == "CUPPE-2027":
+                self.assertIn("Mawougna Marie-Claire", r_ip.get_data(as_text=True))
 
             r_wa = self.client.post(
                 "/api/future/wa-agent/simulate",
