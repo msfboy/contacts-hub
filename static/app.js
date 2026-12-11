@@ -3,6 +3,7 @@ const state = {
   perPage: 50,
   contactChannel: "email",
   hasNameOnly: false,
+  activeViewId: null,
   contacts: [],
   selectedContactIds: new Set(),
   driveLoaded: false,
@@ -830,6 +831,24 @@ $("saveWaAutopilotBtn")?.addEventListener("click", async () => {
 async function loadWorkflows() {
   const tbody = $("wfTbody");
   if (!tbody) return;
+  const trigLabels = {
+    payment_received: "💳 Paiement encaissé",
+    form_submitted: "🎓 Inscription formation",
+    booking_created: "📅 RDV réservé",
+    contact_created: "👤 Contact créé",
+    contact_hot: "🔥 Lead Chaud",
+    relationship_cooling: "🟠 Relation refroidie",
+    wa_replied: "💬 Réponse WA",
+    event_registered: "🎟️ Événement VIP",
+  };
+  const actLabels = {
+    send_whatsapp: "💬 Message WA",
+    add_tag: "🏷️ Taguer",
+    create_task: "⏰ Tâche",
+    update_status: "🔄 Statut",
+    assign_rep: "👤 Assigner Rep",
+    log_activity: "📝 Note CRM",
+  };
   try {
     const data = await api("/api/workflows");
     const items = data.items || [];
@@ -838,17 +857,24 @@ async function loadWorkflows() {
       return;
     }
     tbody.innerHTML = items
-      .map(
-        (r) => `
+      .map((r) => {
+        const cond = r.condition || {};
+        const condTxt = cond.min_score ? `Score ≥ ${Number(cond.min_score)}` : "Toujours";
+        const actVal = Object.values(r.action_config || {})[0] || "";
+        return `
         <tr>
           <td><input type="checkbox" class="wf-toggle" data-id="${r.id}" ${r.enabled ? "checked" : ""} /></td>
           <td><strong>${esc(r.name)}</strong></td>
-          <td><code>${esc(r.trigger_event)}</code></td>
-          <td><code>${esc(r.action_type)}</code> <span class="subtitle">${esc(JSON.stringify(r.action_config || {}))}</span></td>
+          <td><div class="attio-wf-flow"><span class="attio-wf-pill">⚡ ${esc(trigLabels[r.trigger_event] || r.trigger_event)}</span><span class="subtitle">→ ${esc(condTxt)}</span></div></td>
+          <td><div class="attio-wf-flow"><span class="attio-wf-pill">🎯 ${esc(actLabels[r.action_type] || r.action_type)}</span>${actVal ? `<span class="subtitle">${esc(String(actVal).slice(0, 42))}</span>` : ""}</div></td>
           <td><span class="badge badge-tag">${Number(r.runs_count || 0)}×</span></td>
-          <td class="col-actions"><button class="icon-btn danger wf-del-btn" data-id="${r.id}">🗑</button></td>
-        </tr>`
-      )
+          <td class="col-actions" style="white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm wf-dry-btn" data-id="${r.id}" title="Simuler (Dry-Run)">🧪</button>
+            <button class="btn btn-primary btn-sm wf-run-btn" data-id="${r.id}" title="Exécuter maintenant">▶</button>
+            <button class="icon-btn danger wf-del-btn" data-id="${r.id}" title="Supprimer">🗑</button>
+          </td>
+        </tr>`;
+      })
       .join("");
     tbody.querySelectorAll(".wf-toggle").forEach((cb) => {
       cb.addEventListener("change", async () => {
@@ -858,6 +884,31 @@ async function loadWorkflows() {
           body: JSON.stringify({ enabled: cb.checked }),
         });
         toast(cb.checked ? "Automatisation activée" : "Automatisation mise en pause", "info");
+      });
+    });
+    tbody.querySelectorAll(".wf-dry-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await api(`/api/workflows/${btn.dataset.id}/run`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dry_run: true }),
+          });
+          toast(`Simulation Attio : ${res.matched_count} contact(s) ciblé(s).`, "info");
+        } catch (err) { toast(err.message, "error"); }
+      });
+    });
+    tbody.querySelectorAll(".wf-run-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await api(`/api/workflows/${btn.dataset.id}/run`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ dry_run: false }),
+          });
+          toast(`Workflow exécuté sur ${res.executed_count} contact(s) !`, "success");
+          loadWorkflows();
+        } catch (err) { toast(err.message, "error"); }
       });
     });
     tbody.querySelectorAll(".wf-del-btn").forEach((btn) => {
@@ -872,26 +923,41 @@ async function loadWorkflows() {
   }
 }
 $("wfRefreshBtn")?.addEventListener("click", loadWorkflows);
+document.querySelectorAll(".wf-tpl-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    if ($("wfName")) $("wfName").value = btn.dataset.name || "";
+    if ($("wfTrigger")) $("wfTrigger").value = btn.dataset.trig || "contact_hot";
+    if ($("wfAction")) $("wfAction").value = btn.dataset.act || "add_tag";
+    if ($("wfActionParam")) $("wfActionParam").value = btn.dataset.param || "";
+    if ($("wfMinScore")) $("wfMinScore").value = btn.dataset.min || "0";
+    toast("Modèle Attio chargé ! Vérifiez puis cliquez sur Créer.", "info");
+  });
+});
 $("wfCreateBtn")?.addEventListener("click", async () => {
   const name = ($("wfName")?.value || "").trim();
   const trigger_event = $("wfTrigger")?.value || "form_submitted";
   const rawAction = $("wfAction")?.value || "add_tag";
   const action_type = rawAction === "set_status" ? "update_status" : rawAction;
   const val = ($("wfActionParam")?.value || "").trim();
+  const minScore = Number($("wfMinScore")?.value || 0);
   if (!name || !val) return toast("Nom de la règle et valeur d'action requis.", "error");
   const action_config =
     action_type === "add_tag" ? { tag: val }
       : action_type === "create_task" ? { title: val, due_days: 0 }
         : action_type === "update_status" ? { status: val }
-          : { message: val };
+          : action_type === "assign_rep" ? { rep: val }
+            : action_type === "log_activity" ? { note: val }
+              : { message: val };
+  const condition = minScore > 0 ? { min_score: minScore } : {};
   try {
     await api("/api/workflows", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, trigger_event, action_type, action_config }),
+      body: JSON.stringify({ name, trigger_event, condition, action_type, action_config }),
     });
     if ($("wfName")) $("wfName").value = "";
     if ($("wfActionParam")) $("wfActionParam").value = "";
+    if ($("wfMinScore")) $("wfMinScore").value = "0";
     toast("Automatisation créée et activée !", "success");
     loadWorkflows();
   } catch (e) {
@@ -1087,9 +1153,97 @@ function getFilterParams() {
   if ($("filterTag").value) params.set("tag", $("filterTag").value);
   if ($("filterCountry").value) params.set("country", $("filterCountry").value);
   if (Number($("filterMinScore").value) > 0) params.set("min_score", $("filterMinScore").value);
+  if ($("filterStrength")?.value) params.set("strength", $("filterStrength").value);
   if ($("sortBy").value) params.set("sort_by", $("sortBy").value);
   if (nlHasPhone) params.set("has_phone", "1");
   return params;
+}
+
+function strengthBadgeHtml(cs) {
+  if (!cs || !cs.label) return "";
+  const repInfo = cs.strongest_rep ? ` · Proche : ${cs.strongest_rep}` : "";
+  const title = `Force relation : ${cs.label} (${cs.score || 0}/100) · ${cs.touchpoints || 0} interaction(s)${repInfo}`;
+  return `<span class="attio-strength-badge" style="color:${esc(cs.color || "#64748b")};" title="${esc(title)}">${esc(cs.icon || "⚪")} ${esc(cs.label)}</span>`;
+}
+
+function inlineStatusHtml(c) {
+  const cur = c.status || "new";
+  return `<select class="attio-inline-status" data-id="${c.id}" title="Changement rapide style Attio">
+    <option value="new" ${cur === "new" ? "selected" : ""}>Nouveau</option>
+    <option value="contacted" ${cur === "contacted" ? "selected" : ""}>Contacté</option>
+    <option value="followup" ${cur === "followup" ? "selected" : ""}>À relancer</option>
+    <option value="client" ${cur === "client" ? "selected" : ""}>Client</option>
+    <option value="unsubscribed" ${cur === "unsubscribed" ? "selected" : ""}>Ne plus contacter</option>
+  </select>`;
+}
+
+let _attioViewsCache = [];
+async function loadAttioViews() {
+  const box = $("attioViewsList");
+  if (!box) return;
+  try {
+    const res = await api("/api/attio/views");
+    _attioViewsCache = res.items || [];
+    if (!_attioViewsCache.length) {
+      box.innerHTML = '<span class="subtitle" style="font-size:12px;">Aucune vue enregistrée.</span>';
+      return;
+    }
+    box.innerHTML = _attioViewsCache
+      .map(
+        (v) => `
+        <button type="button" class="attio-view-pill ${state.activeViewId === v.id ? "active" : ""}" data-vid="${v.id}" title="${esc(v.description || v.name)}">
+          <span>${esc(v.icon || "📑")} ${esc(v.name)}</span>
+          <span class="attio-view-count">${Number(v.count || 0)}</span>
+          ${!v.is_system ? `<span class="attio-view-del" data-del-vid="${v.id}" title="Supprimer cette vue">×</span>` : ""}
+        </button>`
+      )
+      .join("");
+    box.querySelectorAll(".attio-view-del").forEach((delBtn) => {
+      delBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const vid = Number(delBtn.dataset.delVid);
+        await api(`/api/attio/views/${vid}`, { method: "DELETE" });
+        if (state.activeViewId === vid) state.activeViewId = null;
+        toast("Vue supprimée", "info");
+        loadAttioViews();
+      });
+    });
+    box.querySelectorAll(".attio-view-pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        const vid = Number(pill.dataset.vid);
+        const view = _attioViewsCache.find((x) => x.id === vid);
+        if (!view) return;
+        applyAttioView(view);
+      });
+    });
+  } catch (_) { }
+}
+
+function applyAttioView(view) {
+  if (state.activeViewId === view.id) {
+    $("resetFiltersBtn")?.click();
+    return;
+  }
+  state.activeViewId = view.id;
+  const f = view.filters || {};
+  ["searchInput", "nlSearchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain", "filterStrength"].forEach((id) => {
+    if ($(id)) $(id).value = "";
+  });
+  if ($("filterMinScore")) $("filterMinScore").value = String(f.min_score || 0);
+  if (f.channel) state.contactChannel = f.channel;
+  state.hasNameOnly = Boolean(f.has_name);
+  $("filterHasNameBtn")?.classList.toggle("active", state.hasNameOnly);
+  if (f.status && $("filterStatus")) $("filterStatus").value = f.status;
+  if (f.email_type && $("filterEmailType")) $("filterEmailType").value = f.email_type;
+  if (f.strength && $("filterStrength")) $("filterStrength").value = f.strength;
+  if (f.tag && $("filterTag")) $("filterTag").value = f.tag;
+  if (f.country && $("filterCountry")) $("filterCountry").value = f.country;
+  if (f.q && $("searchInput")) $("searchInput").value = f.q;
+  if (view.sort_by && $("sortBy")) $("sortBy").value = view.sort_by;
+  state.page = 1;
+  switchTab("contacts");
+  loadAttioViews();
+  loadContacts();
 }
 
 function scoreBadge(score) {
@@ -1208,7 +1362,7 @@ async function loadContacts() {
                 </td>
                 <td>${tagsHtml}</td>
                 <td>
-                  <div>${statusBadge(c.status)}</div>
+                  <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">${inlineStatusHtml(c)}${strengthBadgeHtml(c.connection_strength)}</div>
                   <div style="margin-top:3px;">${scoreBadge(c.lead_score)}</div>
                 </td>
                 <td class="col-actions">
@@ -1245,7 +1399,7 @@ async function loadContacts() {
                 <div class="contact-role">${[c.country ? `${flag ? flag + " " : ""}${c.country}` : "", (c.role && prettyPhone) ? prettyPhone : ""].filter(Boolean).map(esc).join(" · ") || ""}</div>
               </td>
               <td>
-                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">${scoreBadge(c.lead_score)}${statusBadge(c.status)}</div>
+                <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap;">${scoreBadge(c.lead_score)}${inlineStatusHtml(c)}${strengthBadgeHtml(c.connection_strength)}</div>
               </td>
               <td>
                 <div>${tagsHtml}</div>
@@ -1317,6 +1471,22 @@ async function loadContacts() {
     });
     tbody.querySelectorAll("[data-edit]").forEach((btn) => {
       btn.addEventListener("click", () => openEditModal(Number(btn.dataset.edit)));
+    });
+    tbody.querySelectorAll(".attio-inline-status").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          const cid = Number(sel.dataset.id);
+          await api(`/api/attio/contacts/${cid}/quick`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: sel.value }),
+          });
+          toast("Statut enregistré instantanément", "success");
+          loadAttioViews();
+        } catch (err) {
+          toast(err.message, "error");
+        }
+      });
     });
     tbody.querySelectorAll("[data-del]").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -1404,20 +1574,48 @@ $("searchInput").addEventListener("input", () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => { state.page = 1; loadContacts(); }, 220);
 });
-["sortBy", "filterMinScore", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => {
-  $(id).addEventListener("change", () => { state.page = 1; loadContacts(); });
+["sortBy", "filterMinScore", "filterStrength", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => {
+  $(id)?.addEventListener("change", () => { state.activeViewId = null; state.page = 1; loadAttioViews(); loadContacts(); });
 });
 $("resetFiltersBtn").addEventListener("click", () => {
-  ["searchInput", "nlSearchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => {
+  ["searchInput", "nlSearchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain", "filterStrength"].forEach((id) => {
     if ($(id)) $(id).value = "";
   });
   $("filterMinScore").value = "0";
   nlHasPhone = false;
   state.hasNameOnly = false;
+  state.activeViewId = null;
   $("filterHasNameBtn")?.classList.remove("active");
   $("nlBadges").classList.add("hidden");
   state.page = 1;
+  loadAttioViews();
   loadContacts();
+});
+$("attioSaveViewBtn")?.addEventListener("click", async () => {
+  const name = window.prompt("Nom de votre nouvelle vue Attio :", "Ma vue ciblée");
+  if (!name || !name.trim()) return;
+  const filters = {
+    channel: state.contactChannel || "email",
+    has_name: state.hasNameOnly ? 1 : 0,
+    q: $("searchInput")?.value.trim() || "",
+    status: $("filterStatus")?.value || "",
+    email_type: $("filterEmailType")?.value || "",
+    strength: $("filterStrength")?.value || "",
+    tag: $("filterTag")?.value || "",
+    country: $("filterCountry")?.value || "",
+    min_score: Number($("filterMinScore")?.value || 0),
+  };
+  try {
+    await api("/api/attio/views", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: name.trim(), icon: "⭐", filters, sort_by: $("sortBy")?.value || "score_desc" }),
+    });
+    toast(`Vue Attio "${name.trim()}" sauvegardée !`, "success");
+    loadAttioViews();
+  } catch (err) {
+    toast(err.message, "error");
+  }
 });
 
 document.querySelectorAll("#contactChannelSwitcher .channel-tab").forEach((btn) => {
@@ -3353,17 +3551,81 @@ async function loadSegments() {
 // 360 Contact Profile Modal
 $("closeProfileBtn").addEventListener("click", () => $("profileModal").classList.add("hidden"));
 
+let _currentProfileTimeline = [];
+function renderProfileTimeline(channelFilter = "all") {
+  const box = $("profTimeline");
+  if (!box) return;
+  const filtered = channelFilter === "all"
+    ? _currentProfileTimeline
+    : _currentProfileTimeline.filter((x) => (x.channel || "notes") === channelFilter);
+  box.innerHTML = filtered.length
+    ? filtered.map((i) => `<div class="timeline-item">${i.html}</div>`).join("")
+    : '<div class="empty-cell">Aucune activité enregistrée dans cette catégorie.</div>';
+}
+
+document.querySelectorAll("#profTimelineFilters .attio-tl-tab").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll("#profTimelineFilters .attio-tl-tab").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    renderProfileTimeline(btn.dataset.ch || "all");
+  });
+});
+
+$("profAiBriefBtn")?.addEventListener("click", async () => {
+  const cid = Number($("profContactId")?.value || 0);
+  const box = $("profAiBriefBox");
+  if (!cid || !box) return;
+  box.classList.remove("hidden");
+  box.innerHTML = '<div class="subtitle">Génération du brief IA Attio…</div>';
+  try {
+    const res = await api(`/api/attio/contacts/${cid}/brief`);
+    const nba = res.next_best_action || {};
+    box.innerHTML = `
+      <div style="font-weight:700;font-size:13.5px;margin-bottom:6px;">✨ ${esc(res.headline || "")}</div>
+      <ul style="margin:0 0 8px 18px;font-size:12.5px;color:#334155;">
+        ${(res.highlights || []).map((h) => `<li>${esc(h)}</li>`).join("")}
+      </ul>
+      <div style="background:#fff;border:1px solid #cbd5e1;border-radius:8px;padding:8px 10px;">
+        <div style="font-size:12px;font-weight:700;color:#1d4ed8;">🎯 ${esc(nba.title || "Prochaine action")} · ${esc((nba.channel || "").toUpperCase())}</div>
+        <div class="subtitle" style="font-size:11.5px;margin:2px 0 6px;">${esc(nba.reason || "")}</div>
+        <div style="font-size:12px;color:#0f172a;white-space:pre-line;">${esc(nba.draft_message || "")}</div>
+        <button type="button" class="btn btn-secondary btn-sm" id="copyNbaMsgBtn" style="margin-top:6px;">📋 Copier le message</button>
+      </div>`;
+    $("copyNbaMsgBtn")?.addEventListener("click", () => {
+      navigator.clipboard.writeText(nba.draft_message || "");
+      toast("Message suggéré copié !", "success");
+    });
+  } catch (err) {
+    box.innerHTML = `<div class="subtitle" style="color:#dc2626;">${esc(err.message)}</div>`;
+  }
+});
+
 async function openProfileModal(cid) {
   try {
     const data = await api(`/api/contacts/${cid}/profile`);
     const c = data.contact;
+    const cs = data.connection_strength || {};
+    const m = data.metrics || {};
     $("profContactId").value = c.id;
     $("profName").textContent = c.full_name || c.email;
     $("profSub").textContent = [c.email, c.company, c.country, c.phone].filter(Boolean).join(" · ");
     $("profTaskDate").value = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10);
+    if ($("profAiBriefBox")) { $("profAiBriefBox").classList.add("hidden"); $("profAiBriefBox").innerHTML = ""; }
+
+    const hero = $("attioProfileHero");
+    if (hero) {
+      hero.classList.remove("hidden");
+      const spentTxt = `${Number(m.total_spent || cs.total_spent || 0).toLocaleString("fr-FR")} FCFA`;
+      const lastTxt = cs.last_interaction_at ? String(cs.last_interaction_at).slice(0, 10) : "Aucun";
+      hero.innerHTML = `
+        <div><div class="attio-360-kpi-lbl">Force de relation</div><div class="attio-360-kpi-val">${strengthBadgeHtml(cs)} <span class="subtitle" style="font-size:11.5px;">(${Number(cs.score || 0)}/100)</span></div></div>
+        <div><div class="attio-360-kpi-lbl">Référent le plus proche</div><div class="attio-360-kpi-val">${esc(cs.strongest_rep || c.assigned_to || "Équipe MSF")}</div></div>
+        <div><div class="attio-360-kpi-lbl">CA / Paiements cumulés</div><div class="attio-360-kpi-val">${esc(spentTxt)}</div></div>
+        <div><div class="attio-360-kpi-lbl">Dernier échange</div><div class="attio-360-kpi-val">${esc(lastTxt)}</div></div>`;
+    }
 
     $("profMetaBar").innerHTML =
-      `${scoreBadge(c.lead_score)} ${emailTypeBadge(c.email_type)} ${mxBadge(c.mx_status)} ${statusBadge(c.status)}` +
+      `${scoreBadge(c.lead_score)} ${emailTypeBadge(c.email_type)} ${mxBadge(c.mx_status)} ${statusBadge(c.status)} ${strengthBadgeHtml(cs)}` +
       (c.phone ? ` <button class="btn btn-primary btn-sm" id="profCallBtn" title="Appeler ${esc(c.phone)}">📞 Appeler</button>` : "") +
       (c.phone ? ` <button class="btn btn-secondary btn-sm" id="profWaBtn" title="Ouvrir WhatsApp interne">💬 WhatsApp</button>` : "") +
       (c.email && !c.email.endsWith(".local") ? ` <button class="btn btn-secondary btn-sm" id="profEmailBtn" title="Envoyer un email direct à ${esc(c.email)}">✉️ Email</button>` : "") +
@@ -3393,31 +3655,44 @@ async function openProfileModal(cid) {
       });
     }
 
+    const unified = Array.isArray(data.unified_timeline) ? data.unified_timeline : [];
     const items = [];
-    (data.tasks || []).forEach((t) => {
-      items.push({
-        date: t.created_at,
-        html: `<span>⏰ <strong>Rappel (${esc(t.due_date)}) :</strong> ${esc(t.title)} ${t.done ? "✅" : ""}</span><span class="subtitle">${esc(t.created_at.slice(0, 10))}</span>`,
+    if (unified.length) {
+      unified.forEach((u) => {
+        items.push({
+          date: u.at || "",
+          channel: u.channel || "notes",
+          html: `<span>${esc(u.icon || "📌")} <strong>${esc(u.title || "")}</strong> — ${esc(u.detail || "")}</span><span class="subtitle">${esc(String(u.at || "").replace("T", " ").slice(0, 16))}</span>`,
+        });
       });
-    });
-    (data.activities || []).forEach((a) => {
-      const icon = a.kind === "call" ? "📞" : a.kind === "meeting" ? "🤝" : a.kind === "status_change" ? "📌" : "📝";
-      items.push({
-        date: a.created_at,
-        html: `<span>${icon} ${esc(a.content)}</span><span class="subtitle">${esc(a.created_at.replace("T", " "))}</span>`,
+    } else {
+      (data.tasks || []).forEach((t) => {
+        items.push({
+          date: t.created_at,
+          channel: "notes",
+          html: `<span>⏰ <strong>Rappel (${esc(t.due_date)}) :</strong> ${esc(t.title)} ${t.done ? "✅" : ""}</span><span class="subtitle">${esc(t.created_at.slice(0, 10))}</span>`,
+        });
       });
-    });
-    (data.emails || []).forEach((em) => {
-      items.push({
-        date: em.sent_at,
-        html: `<span>✉️ <strong>Email :</strong> ${esc(em.subject)} ${em.opened_count > 0 ? `(👁 ${em.opened_count})` : ""}</span><span class="subtitle">${esc(em.sent_at.replace("T", " "))}</span>`,
+      (data.activities || []).forEach((a) => {
+        const icon = a.kind === "call" ? "📞" : a.kind === "meeting" ? "🤝" : a.kind === "status_change" ? "📌" : "📝";
+        items.push({
+          date: a.created_at,
+          channel: "notes",
+          html: `<span>${icon} ${esc(a.content)}</span><span class="subtitle">${esc(a.created_at.replace("T", " "))}</span>`,
+        });
       });
-    });
-    items.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-
-    $("profTimeline").innerHTML = items.length
-      ? items.map((i) => `<div class="timeline-item">${i.html}</div>`).join("")
-      : '<div class="empty-cell">Aucune activité enregistrée pour ce contact.</div>';
+      (data.emails || []).forEach((em) => {
+        items.push({
+          date: em.sent_at,
+          channel: "emails",
+          html: `<span>✉️ <strong>Email :</strong> ${esc(em.subject)} ${em.opened_count > 0 ? `(👁 ${em.opened_count})` : ""}</span><span class="subtitle">${esc(em.sent_at.replace("T", " "))}</span>`,
+        });
+      });
+      items.sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+    }
+    _currentProfileTimeline = items;
+    document.querySelectorAll("#profTimelineFilters .attio-tl-tab").forEach((b) => b.classList.toggle("active", b.dataset.ch === "all"));
+    renderProfileTimeline("all");
 
     $("profileModal").classList.remove("hidden");
   } catch (e) {
@@ -5451,6 +5726,7 @@ $("obFinishBtn")?.addEventListener("click", async () => {
 
 function refreshAll() {
   loadStats();
+  loadAttioViews();
   loadContacts();
 }
 
@@ -7747,42 +8023,115 @@ $("resetForecastBtn")?.addEventListener("click", loadForecastAndAtRisk);
   };
 
   let searchTimer = null;
+  let flatRunners = [];
+  let selIdx = 0;
+
+  function highlightCmd() {
+    results.querySelectorAll(".cmd-nav-item").forEach((el, idx) => {
+      el.classList.toggle("cmd-selected", idx === selIdx);
+      if (idx === selIdx) el.scrollIntoView({ block: "nearest" });
+    });
+  }
+
   async function render(q) {
     const ql = q.trim().toLowerCase();
     const matchedActions = ACTIONS.filter((a) => !ql || a.label.toLowerCase().includes(ql));
-    let contactRows = [];
+    let multi = { contacts: [], companies: [], events: [], cohorts: [], views: [] };
     if (ql.length >= 2) {
       try {
-        const res = await api(`/api/contacts?q=${encodeURIComponent(ql)}&per_page=6`);
-        contactRows = res.contacts || [];
+        multi = await api(`/api/attio/search?q=${encodeURIComponent(ql)}`);
       } catch (_) { }
     }
-    const html = [
-      ...matchedActions.map(
-        (a, i) => `<div class="notif-item cmd-act" data-idx="${i}"><div class="notif-icon">${a.icon}</div><div class="notif-title">${esc(a.label)}</div></div>`
-      ),
-      ...contactRows.map(
-        (c) => `<div class="notif-item cmd-contact" data-id="${c.id}"><div class="notif-icon">👤</div><div><div class="notif-title">${esc(c.full_name || c.email)}</div><div class="notif-sub">${esc(c.email)} ${c.phone ? "· " + esc(c.phone) : ""}</div></div></div>`
-      ),
-    ].join("");
-    results.innerHTML = html || '<div class="empty-cell">Aucun résultat.</div>';
-    results.querySelectorAll(".cmd-act").forEach((el) => {
+    flatRunners = [];
+    const blocks = [];
+
+    if (matchedActions.length) {
+      blocks.push('<div class="cmd-section-title">⚡ Actions Rapides</div>');
+      matchedActions.slice(0, 6).forEach((a) => {
+        const idx = flatRunners.length;
+        flatRunners.push(a.run);
+        blocks.push(`<div class="notif-item cmd-nav-item" data-ridx="${idx}"><div class="notif-icon">${a.icon}</div><div class="notif-title">${esc(a.label)}</div></div>`);
+      });
+    }
+    if ((multi.contacts || []).length) {
+      blocks.push('<div class="cmd-section-title">👥 Contacts</div>');
+      multi.contacts.forEach((c) => {
+        const idx = flatRunners.length;
+        flatRunners.push(() => { if (typeof openProfileModal === "function") openProfileModal(Number(c.id)); });
+        const cs = c.connection_strength || {};
+        blocks.push(`<div class="notif-item cmd-nav-item" data-ridx="${idx}"><div class="notif-icon">👤</div><div style="flex:1;"><div class="notif-title">${esc(c.full_name || c.email)} ${cs.icon || ""}</div><div class="notif-sub">${esc(c.email)} ${c.phone ? "· " + esc(c.phone) : ""} ${c.company ? "· " + esc(c.company) : ""}</div></div></div>`);
+      });
+    }
+    if ((multi.companies || []).length) {
+      blocks.push('<div class="cmd-section-title">🏢 Entreprises B2B</div>');
+      multi.companies.forEach((co) => {
+        const idx = flatRunners.length;
+        flatRunners.push(() => {
+          if ($("searchInput")) $("searchInput").value = co.company || "";
+          state.page = 1;
+          switchTab("contacts");
+          loadContacts();
+        });
+        blocks.push(`<div class="notif-item cmd-nav-item" data-ridx="${idx}"><div class="notif-icon">🏢</div><div><div class="notif-title">${esc(co.company)}</div><div class="notif-sub">${Number(co.cnt || 0)} contact(s) ${co.industry ? "· " + esc(co.industry) : ""}</div></div></div>`);
+      });
+    }
+    if ((multi.events || []).length) {
+      blocks.push('<div class="cmd-section-title">🎟️ Formations &amp; Événements</div>');
+      multi.events.forEach((ev) => {
+        const idx = flatRunners.length;
+        flatRunners.push(() => window.open(`/event/${encodeURIComponent(ev.slug)}`, "_blank", "noopener"));
+        blocks.push(`<div class="notif-item cmd-nav-item" data-ridx="${idx}"><div class="notif-icon">🎟️</div><div><div class="notif-title">${esc(ev.title)}</div><div class="notif-sub">/event/${esc(ev.slug)} · ${Number(ev.price || 0).toLocaleString("fr-FR")} F</div></div></div>`);
+      });
+    }
+    if ((multi.cohorts || []).length) {
+      blocks.push('<div class="cmd-section-title">🎓 Cohortes Académie</div>');
+      multi.cohorts.forEach((coh) => {
+        const idx = flatRunners.length;
+        flatRunners.push(() => window.open(`/espace-formateur/${encodeURIComponent(coh.code)}`, "_blank", "noopener"));
+        blocks.push(`<div class="notif-item cmd-nav-item" data-ridx="${idx}"><div class="notif-icon">🎓</div><div><div class="notif-title">${esc(coh.code)} — ${esc(coh.title)}</div><div class="notif-sub">${esc(coh.center || "MSF")} · Portail Formateur</div></div></div>`);
+      });
+    }
+    if ((multi.views || []).length) {
+      blocks.push('<div class="cmd-section-title">⚡ Vues Attio</div>');
+      multi.views.forEach((v) => {
+        const idx = flatRunners.length;
+        flatRunners.push(() => applyAttioView(v));
+        blocks.push(`<div class="notif-item cmd-nav-item" data-ridx="${idx}"><div class="notif-icon">${esc(v.icon || "📑")}</div><div class="notif-title">${esc(v.name)}</div></div>`);
+      });
+    }
+
+    selIdx = 0;
+    results.innerHTML = blocks.join("") || '<div class="empty-cell">Aucun résultat.</div>';
+    results.querySelectorAll(".cmd-nav-item").forEach((el) => {
       el.addEventListener("click", () => {
         close();
-        matchedActions[Number(el.dataset.idx)]?.run();
+        flatRunners[Number(el.dataset.ridx)]?.();
       });
     });
-    results.querySelectorAll(".cmd-contact").forEach((el) => {
-      el.addEventListener("click", () => {
-        close();
-        if (typeof openProfile === "function") openProfile(el.dataset.id);
-      });
-    });
+    highlightCmd();
   }
 
   input.addEventListener("input", () => {
     clearTimeout(searchTimer);
-    searchTimer = setTimeout(() => render(input.value), 120);
+    searchTimer = setTimeout(() => render(input.value), 140);
+  });
+  input.addEventListener("keydown", (e) => {
+    if (!flatRunners.length) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      selIdx = (selIdx + 1) % flatRunners.length;
+      highlightCmd();
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      selIdx = (selIdx - 1 + flatRunners.length) % flatRunners.length;
+      highlightCmd();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      close();
+      flatRunners[selIdx]?.();
+    } else if (e.key === "Escape") {
+      close();
+    }
   });
   $("openCmdPaletteBtn")?.addEventListener("click", open);
   $("closeCmdPaletteBtn")?.addEventListener("click", close);

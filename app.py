@@ -22,6 +22,7 @@ import openpyxl
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session, url_for
 
 import ai_assistant
+import attio_hub
 import booking_hub
 import campaigns
 import catalog_hub
@@ -581,6 +582,62 @@ def api_workflows_delete(rid: int):
     return jsonify(workflows_engine.delete_rule(rid))
 
 
+@app.route("/api/workflows/<int:rid>/run", methods=["POST"])
+def api_workflows_run(rid: int):
+    data = request.get_json(silent=True) or {}
+    dry_run = bool(data.get("dry_run"))
+    res = workflows_engine.run_rule_now(rid, workspace_id=_current_workspace_id(), dry_run=dry_run)
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error")}), 404
+    return jsonify(res)
+
+
+# ---------------- ATTIO x MSF: VIEWS, STRENGTH, BRIEF & MULTI-OBJECT SEARCH ----------------
+
+
+@app.route("/api/attio/views", methods=["GET", "POST"])
+def api_attio_views():
+    ws_id = _current_workspace_id()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        res = attio_hub.create_saved_view(ws_id, data, created_by=session.get("username") or "admin")
+        if not res.get("ok"):
+            return jsonify({"error": res.get("error")}), 400
+        return jsonify(res), 201
+    return jsonify({"ok": True, "items": attio_hub.list_saved_views(workspace_id=ws_id)})
+
+
+@app.route("/api/attio/views/<int:vid>", methods=["DELETE"])
+def api_attio_delete_view(vid: int):
+    res = attio_hub.delete_saved_view(_current_workspace_id(), vid)
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error")}), 400
+    return jsonify(res)
+
+
+@app.route("/api/attio/contacts/<int:cid>/quick", methods=["PATCH", "POST"])
+def api_attio_quick_update(cid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = attio_hub.quick_update_contact(cid, data, workspace_id=_current_workspace_id())
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error")}), 404
+    return jsonify(res)
+
+
+@app.route("/api/attio/contacts/<int:cid>/brief", methods=["GET"])
+def api_attio_contact_brief(cid: int):
+    res = attio_hub.generate_ai_contact_brief(cid, workspace_id=_current_workspace_id())
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error")}), 404
+    return jsonify(res)
+
+
+@app.route("/api/attio/search", methods=["GET"])
+def api_attio_universal_search():
+    q = (request.args.get("q") or "").strip()
+    return jsonify(attio_hub.universal_search(q, workspace_id=_current_workspace_id()))
+
+
 @app.route("/")
 def index():
     return render_template("index.html", saas_mode=SAAS_MODE)
@@ -764,14 +821,28 @@ def api_list_contacts():
     page = max(1, int(request.args.get("page", 1)))
     per_page = min(200, max(10, int(request.args.get("per_page", 50))))
     sort_by = request.args.get("sort_by", "updated_desc")
+    ws_id = _current_workspace_id()
+    strength = (request.args.get("strength") or "").strip().lower()
 
-    items, total = db.query_contacts(
-        **_filter_args(),
-        workspace_id=_current_workspace_id(),
-        sort_by=sort_by,
-        page=page,
-        per_page=per_page,
-    )
+    if strength in ("very_strong", "strong", "cooling", "weak"):
+        items, total = attio_hub.list_contacts_by_strength(
+            strength,
+            _filter_args(),
+            workspace_id=ws_id,
+            sort_by=sort_by,
+            page=page,
+            per_page=per_page,
+        )
+    else:
+        items, total = db.query_contacts(
+            **_filter_args(),
+            workspace_id=ws_id,
+            sort_by=sort_by,
+            page=page,
+            per_page=per_page,
+        )
+        attio_hub.enrich_contacts_with_strength(items, workspace_id=ws_id)
+
     return jsonify(
         {
             "items": items,
@@ -2499,11 +2570,15 @@ def api_contact_profile(cid: int):
                 (cid,),
             ).fetchall()
         ]
+    attio_360 = attio_hub.get_contact_360_enrichment(cid, workspace_id=_current_workspace_id())
     return jsonify({
         "contact": dict(row),
         "activities": activities,
         "tasks": tasks,
         "emails": emails,
+        "connection_strength": attio_360.get("connection_strength") or {},
+        "unified_timeline": attio_360.get("unified_timeline") or [],
+        "metrics": attio_360.get("metrics") or {},
     })
 
 

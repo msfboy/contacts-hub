@@ -4018,6 +4018,145 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("35 000", wj["reply"])
         self.assertIn("/event/home-tuition-kids-8-16", wj["reply"])
 
+    def test_49_attio_pack_full_integration(self):
+        import attio_hub
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Default 5 Attio saved views + create + delete custom view
+        r_views = self.client.get("/api/attio/views")
+        self.assertEqual(r_views.status_code, 200)
+        v_items = r_views.get_json()["items"]
+        self.assertGreaterEqual(len(v_items), 5)
+        slugs = {v["slug"] for v in v_items}
+        for s in ("hot-leads", "cooling-relations", "b2b-pro-emails", "wa-actifs", "clients-vip"):
+            self.assertIn(s, slugs)
+
+        r_create_v = self.client.post(
+            "/api/attio/views",
+            headers=hdrs,
+            json={"name": "Top Prospects Togo", "icon": "🎯", "filters": {"channel": "whatsapp", "min_score": 40}},
+        )
+        self.assertEqual(r_create_v.status_code, 201)
+        new_vid = r_create_v.get_json()["view"]["id"]
+        self.assertEqual(self.client.delete(f"/api/attio/views/{new_vid}", headers=hdrs).status_code, 200)
+
+        # 2. Seed a rich contact + cooling contact to test connection strength, 360 profile, brief & quick edit
+        db.upsert_contacts(
+            records=[
+                {
+                    "email": "attio.vip@entreprise-togo.tg",
+                    "full_name": "Koffi Attio VIP",
+                    "phone": "+22890887766",
+                    "company": "FinTech Lomé",
+                    "lead_score": 82,
+                    "status": "contacted",
+                },
+                {
+                    "email": "attio.cool@entreprise-togo.tg",
+                    "full_name": "Ama Relation Refroidie",
+                    "phone": "+22890112233",
+                    "company": "FinTech Lomé",
+                    "lead_score": 45,
+                    "status": "contacted",
+                },
+            ],
+            source_type="manual",
+            source_name="Test Attio",
+            workspace_id=1,
+        )
+        with db.get_conn() as conn:
+            c_vip = conn.execute("SELECT id FROM contacts WHERE email = 'attio.vip@entreprise-togo.tg'").fetchone()
+            c_cool = conn.execute("SELECT id FROM contacts WHERE email = 'attio.cool@entreprise-togo.tg'").fetchone()
+            cid_vip, cid_cool = int(c_vip["id"]), int(c_cool["id"])
+            old_ts = "2026-10-01T10:00:00"
+            now_ts = "2026-12-11T10:00:00"
+            conn.execute(
+                "INSERT INTO whatsapp_messages (wa_msg_id, jid, phone, contact_id, from_me, body, sent_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
+                ("attio_m1", "22890887766@s.whatsapp.net", "+22890887766", cid_vip, "Je veux inscrire 2 personnes", now_ts, now_ts),
+            )
+            conn.execute(
+                "INSERT INTO student_payments (receipt_num, contact_id, student_name, course_name, total_fee, amount_paid, payment_method, workspace_id, paid_at, created_at) VALUES (?, ?, ?, ?, 45000, 45000, 'TMoney', 1, ?, ?)",
+                ("REC-ATTIO-1", cid_vip, "Koffi Attio VIP", "Anglais Pro", now_ts, now_ts),
+            )
+            conn.execute(
+                "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'call', 'Ancien appel oct', ?)",
+                (cid_cool, old_ts),
+            )
+
+        r_list = self.client.get("/api/contacts?q=attio.")
+        self.assertEqual(r_list.status_code, 200)
+        items_by_id = {c["id"]: c for c in r_list.get_json()["items"]}
+        self.assertIn("connection_strength", items_by_id[cid_vip])
+        self.assertGreaterEqual(items_by_id[cid_vip]["connection_strength"]["score"], 50)
+        self.assertEqual(items_by_id[cid_cool]["connection_strength"]["tier"], "cooling")
+
+        # Filter by strength=cooling
+        r_cool = self.client.get("/api/contacts?strength=cooling&channel=all")
+        self.assertEqual(r_cool.status_code, 200)
+        self.assertIn(cid_cool, {c["id"] for c in r_cool.get_json()["items"]})
+
+        # Quick inline update
+        r_q = self.client.patch(
+            f"/api/attio/contacts/{cid_vip}/quick",
+            headers=hdrs,
+            json={"status": "client", "deal_value": 45000, "assigned_to": "sylvestre", "add_tag": "Attio_VIP"},
+        )
+        self.assertEqual(r_q.status_code, 200)
+        qc = r_q.get_json()["contact"]
+        self.assertEqual(qc["status"], "client")
+        self.assertEqual(qc["connection_strength"]["strongest_rep"], "sylvestre")
+
+        # 360 Profile + AI Brief
+        r_prof = self.client.get(f"/api/contacts/{cid_vip}/profile")
+        self.assertEqual(r_prof.status_code, 200)
+        pj = r_prof.get_json()
+        self.assertTrue(any(u["kind"] == "payment" for u in pj["unified_timeline"]))
+        self.assertTrue(any(u["kind"] == "whatsapp" for u in pj["unified_timeline"]))
+        self.assertGreaterEqual(float(pj["metrics"]["total_spent"]), 45000.0)
+
+        r_brief = self.client.get(f"/api/attio/contacts/{cid_vip}/brief")
+        self.assertEqual(r_brief.status_code, 200)
+        bj = r_brief.get_json()
+        self.assertTrue(bj["ok"])
+        self.assertIn("Koffi Attio VIP", bj["headline"])
+        self.assertTrue(len(bj["next_best_action"]["draft_message"]) > 20)
+
+        # 4. Attio Workflows (relationship_cooling + dry_run + execute)
+        r_wf = self.client.post(
+            "/api/workflows",
+            headers=hdrs,
+            json={
+                "name": "Relance Auto Refroidissement",
+                "trigger_event": "relationship_cooling",
+                "action_type": "add_tag",
+                "action_config": {"tag": "Reactivation_Attio"},
+            },
+        )
+        self.assertEqual(r_wf.status_code, 201)
+        wf_id = r_wf.get_json()["id"]
+        r_dry = self.client.post(f"/api/workflows/{wf_id}/run", headers=hdrs, json={"dry_run": True})
+        self.assertEqual(r_dry.status_code, 200)
+        self.assertTrue(r_dry.get_json()["dry_run"])
+        self.assertGreaterEqual(r_dry.get_json()["matched_count"], 1)
+
+        r_exec = self.client.post(f"/api/workflows/{wf_id}/run", headers=hdrs, json={"dry_run": False})
+        self.assertEqual(r_exec.status_code, 200)
+        self.assertGreaterEqual(r_exec.get_json()["executed_count"], 1)
+
+        # 5. Universal Multi-Object Ctrl+K Search
+        r_srch = self.client.get("/api/attio/search?q=FinTech")
+        self.assertEqual(r_srch.status_code, 200)
+        sj = r_srch.get_json()
+        self.assertTrue(any(c["id"] == cid_vip for c in sj["contacts"]))
+        self.assertTrue(any("FinTech" in (co["company"] or "") for co in sj["companies"]))
+
+        r_srch2 = self.client.get("/api/attio/search?q=Home")
+        self.assertEqual(r_srch2.status_code, 200)
+        sj2 = r_srch2.get_json()
+        self.assertGreaterEqual(len(sj2["events"]), 1)
+        self.assertGreaterEqual(len(sj2["cohorts"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

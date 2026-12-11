@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261211-autonomy-pack3" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261211-attio-pack" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -1321,6 +1321,15 @@
           <div id="nlBadges" class="nl-badges hidden"></div>
         </div>
 
+        <!-- Attio Saved Views Bar -->
+        <div class="attio-views-bar card" id="attioViewsBar">
+          <span class="attio-views-label">⚡ Vues Attio :</span>
+          <div id="attioViewsList" class="attio-views-list">
+            <span class="subtitle" style="font-size:12px;">Chargement des vues…</span>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="attioSaveViewBtn" title="Sauvegarder les filtres actuels comme vue personnalisée Attio">+ Sauver vue</button>
+        </div>
+
         <!-- Filters -->
         <div class="toolbar card">
           <input type="text" id="searchInput" class="input search-input" placeholder="Filtrer par mot-clé (email, nom, entreprise, numéro, tag)…" />
@@ -1336,6 +1345,13 @@
             <option value="70">Score ≥ 70 (Chaud)</option>
             <option value="50">Score ≥ 50 (Qualifié)</option>
             <option value="30">Score ≥ 30</option>
+          </select>
+          <select id="filterStrength" class="select" title="Force de relation automatique style Attio">
+            <option value="">Relation : Toutes</option>
+            <option value="very_strong">🟢 Très forte (≥ 70)</option>
+            <option value="strong">🔵 Forte (40–69)</option>
+            <option value="cooling">🟠 En refroidissement</option>
+            <option value="weak">⚪ Faible (&lt; 40)</option>
           </select>
           <select id="filterCountry" class="select">
             <option value="">Tous les pays</option>
@@ -1543,6 +1559,10 @@
                   <option value="form_submitted">🎓 Nouvelle inscription formation</option>
                   <option value="booking_created">📅 Nouveau rendez-vous réservé</option>
                   <option value="contact_created">👤 Nouveau contact créé</option>
+                  <option value="contact_hot">🔥 Lead devient Chaud (score élevé)</option>
+                  <option value="relationship_cooling">🟠 Relation en refroidissement (&gt;14j)</option>
+                  <option value="wa_replied">💬 Réponse WhatsApp reçue</option>
+                  <option value="event_registered">🎟️ Inscription événement VIP</option>
                 </select>
               </div>
               <div class="field">
@@ -1552,19 +1572,30 @@
                   <option value="add_tag">🏷️ Ajouter un tag au contact</option>
                   <option value="create_task">⏰ Créer une tâche de suivi</option>
                   <option value="set_status">🔄 Changer le statut CRM</option>
+                  <option value="assign_rep">👤 Assigner un commercial</option>
+                  <option value="log_activity">📝 Journaliser une note CRM</option>
                 </select>
               </div>
             </div>
-            <div class="grid-2" style="margin-top:8px;gap:10px">
+            <div class="grid-3" style="margin-top:8px;gap:10px">
               <div class="field">
-                <label>Paramètre d'action (message WhatsApp, nom du tag, titre de tâche ou statut)</label>
-                <input type="text" id="wfActionParam" placeholder="Ex: Merci {name} pour votre confiance ! ou VIP_Paye">
+                <label>Paramètre d'action (message WA, tag, tâche, statut ou rep)</label>
+                <input type="text" id="wfActionParam" placeholder="Ex: Merci {nom} pour votre confiance ! ou VIP_Paye">
+              </div>
+              <div class="field">
+                <label>Condition optionnelle : Score min</label>
+                <input type="number" id="wfMinScore" min="0" max="100" value="0" placeholder="0">
               </div>
               <div class="field" style="display:flex;align-items:flex-end">
                 <button class="btn btn-primary" id="wfCreateBtn" style="width:100%">➕ Créer la règle automatique</button>
               </div>
             </div>
-            <div class="hint" style="margin-top:6px">Variables disponibles dans les messages/tâches : <code>{name}</code>, <code>{amount}</code>, <code>{currency}</code>, <code>{date}</code>, <code>{time}</code>, <code>{form_title}</code>.</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px;">
+              <span class="subtitle" style="font-size:12px;">Modèles Attio 1-clic :</span>
+              <button type="button" class="btn btn-secondary btn-sm wf-tpl-btn" data-name="🟠 Réactiver relations en refroidissement" data-trig="relationship_cooling" data-act="create_task" data-param="📞 Relance douce relation en refroidissement : {nom}" data-min="0">🟠 Tâche Réactivation Refroidissement</button>
+              <button type="button" class="btn btn-secondary btn-sm wf-tpl-btn" data-name="🔥 Tag & Suivi Lead B2B Chaud" data-trig="contact_hot" data-act="add_tag" data-param="Priorite_Closing" data-min="70">🔥 Tagger Leads ≥ 70</button>
+            </div>
+            <div class="hint" style="margin-top:6px">Variables : <code>{nom}</code>, <code>{prenom}</code>, <code>{email}</code>, <code>{phone}</code>, <code>{formation}</code>.</div>
           </div>
           <div class="card table-card">
             <div class="browser-header">
@@ -5126,12 +5157,15 @@ Virement</textarea></label>
       <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
         <input type="hidden" id="profContactId" />
         <div id="profMetaBar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px;"></div>
+        <div id="attioProfileHero" class="attio-360-hero hidden"></div>
+        <div id="profAiBriefBox" class="attio-brief-box hidden"></div>
         <div class="callout-soft" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px;padding:8px 12px;border-radius:8px;">
           <span class="subtitle" style="font-size:12.5px;font-weight:600;">👤 Commercial assigné :</span>
           <select id="profAssignSelect" class="select input-sm" style="min-width:170px;">
             <option value="">— Non assigné —</option>
           </select>
           <button type="button" class="btn btn-secondary btn-sm" id="profAssignBtn">Enregistrer</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="profAiBriefBtn">✨ Résumé IA</button>
           <button type="button" class="btn btn-primary btn-sm" id="profPortalBtn" style="margin-left:auto;" title="Copier le lien sécurisé du Portail Client VIP">🛡️ Copier lien Portail VIP</button>
         </div>
 
@@ -5159,7 +5193,16 @@ Virement</textarea></label>
           </div>
         </div>
 
-        <div style="font-weight:600;font-size:13px;margin-bottom:8px;">Chronologie & Activités</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+          <div style="font-weight:600;font-size:13px;">Chronologie Unifiée 360° (WhatsApp · Emails · Paiements · Événements · Notes)</div>
+          <div id="profTimelineFilters" class="attio-tl-filters">
+            <button type="button" class="attio-tl-tab active" data-ch="all">Tout</button>
+            <button type="button" class="attio-tl-tab" data-ch="whatsapp">💬 WhatsApp</button>
+            <button type="button" class="attio-tl-tab" data-ch="emails">✉️ Emails</button>
+            <button type="button" class="attio-tl-tab" data-ch="finances">💰 Finances</button>
+            <button type="button" class="attio-tl-tab" data-ch="notes">📝 Notes &amp; RDV</button>
+          </div>
+        </div>
         <div id="profTimeline" style="display:flex;flex-direction:column;gap:8px;"></div>
       </div>
     </div>
@@ -5424,7 +5467,7 @@ Virement</textarea></label>
     <div class="modal" style="max-width:560px;padding:0;overflow:hidden;">
       <div style="padding:12px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;">
         <span style="font-size:18px;">⌘</span>
-        <input type="text" id="cmdPaletteInput" class="input" style="border:0;box-shadow:none;flex:1;padding:6px 0;" placeholder="Tapez une commande ou cherchez un contact (War Room, Devis, Boardroom…)" autocomplete="off" />
+        <input type="text" id="cmdPaletteInput" class="input" style="border:0;box-shadow:none;flex:1;padding:6px 0;" placeholder="Rechercher Contacts, Entreprises, Formations, Cohortes, Vues ou Actions… (↑↓ Entrée)" autocomplete="off" />
         <button type="button" class="icon-btn" id="closeCmdPaletteBtn">Esc</button>
       </div>
       <div id="cmdPaletteResults" style="max-height:360px;overflow-y:auto;padding:8px;"></div>
@@ -5555,6 +5598,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261211-autonomy-pack3"></script>
+  <script src="/static/app.js?v=20261211-attio-pack"></script>
 </body>
 </html>
