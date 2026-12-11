@@ -22,6 +22,8 @@ PUERICULTURE_SLUG = "certificat-puericulture-petite-enfance"
 PUERICULTURE_FLYER_URL = "/static/flyers/certificat-puericulture-petite-enfance.jpg"
 AUTO_SANTE_SLUG = "automatisation-sante"
 AUTO_SANTE_FLYER_URL = "/static/flyers/automatisation-sante.jpg"
+HOME_TUITION_KIDS_SLUG = "home-tuition-kids-8-16"
+HOME_TUITION_KIDS_FLYER_URL = "/static/flyers/home-tuition-kids-8-16.jpg"
 BOOTCAMP_PHONES = "+228 78 26 10 96 / +228 71 80 12 64"
 
 
@@ -312,13 +314,42 @@ def _auto_sante_defaults() -> Dict[str, Any]:
     }
 
 
+def _home_tuition_kids_defaults() -> Dict[str, Any]:
+    return {
+        "title": "Home Tuition Kids & Ados (8 – 16 ans) — Cours à Domicile & En Ligne",
+        "subtitle": "Accompagnement personnalisé 2 séances par semaine (35 000 FCFA / mois) : anglais vivant, aide aux devoirs, méthodes d'apprentissage, éveil IA encadré et bilan parents chaque mois.",
+        "event_date": "2027-01-12",
+        "event_time": "2 séances / semaine (8 séances/mois) · Horaires flexibles · À domicile (Lomé) & En ligne",
+        "location": "À domicile (Lomé) · En ligne · Centre MSF Avédji Limousine",
+        "price": 35000.0,
+        "pro_price": 60000.0,
+        "capacity": 40,
+        "flyer_url": HOME_TUITION_KIDS_FLYER_URL,
+        "contact_phones": "+228 78 26 10 96 / 71 80 12 64",
+        "speakers": [
+            {"name": "Module 1 (Pratique)", "role": "Évaluation & Plan Sur Mesure (8–16 ans)", "topic": "Test de niveau gratuit, profil d'apprentissage de l'enfant et objectifs mensuels partagés avec les parents."},
+            {"name": "Module 2 (2×/Sem.)", "role": "Anglais Oral Vivant & Prononciation", "topic": "Jeux de rôle, lecture active, vocabulaire utile et prise de parole sans timidité dès la première semaine."},
+            {"name": "Module 3 (2×/Sem.)", "role": "Soutien Scolaire & Aide aux Devoirs", "topic": "Méthodologie de révision, organisation des devoirs, préparation aux compositions et renforcement des matières clés."},
+            {"name": "Module 4 (Projets)", "role": "Créativité, Culture Numérique & Initiation IA Encadrée", "topic": "Mini-projets ludiques, recherche encadrée, exposés structurés et bon usage pédagogique du numérique."},
+            {"name": "Module 5 (Parents)", "role": "Suivi Mensuel & Progression Mesurable", "topic": "Compte-rendu WhatsApp aux parents après les séances clés, évaluation mensuelle et attestation de niveau MSF."},
+        ],
+        "perks": [
+            "🏡 Professeur qualifié MSF à votre domicile (Lomé) ou en visio interactive en direct",
+            "📅 Rythme régulier et flexible : 2 séances par semaine (8 séances / mois) — Soir, Mercredi ou Samedi",
+            "🎯 Test de niveau initial offert + suivi personnalisé par groupe d'âge (8–11 ans & 12–16 ans)",
+            "📲 Compte-rendu régulier aux parents sur WhatsApp + certificat de progression (cohorte HOMEKIDS-2027)",
+        ],
+    }
+
+
 def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
-    """Idempotently ensure the 3 flagship 90% practical formations exist in vip_events."""
+    """Idempotently ensure flagship practical formations exist in vip_events."""
     ws_id = int(workspace_id or 1)
     defs = [
         (IA_RECHERCHE_SLUG, _ia_recherche_defaults()),
         (PUERICULTURE_SLUG, _puericulture_defaults()),
         (AUTO_SANTE_SLUG, _auto_sante_defaults()),
+        (HOME_TUITION_KIDS_SLUG, _home_tuition_kids_defaults()),
     ]
     now = _now()
     with db.get_conn() as conn:
@@ -472,7 +503,27 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
     is_ia_rech = IA_RECHERCHE_SLUG in slug_low
     is_puer = PUERICULTURE_SLUG in slug_low
     is_sante = AUTO_SANTE_SLUG in slug_low
-    if is_ia_rech:
+    is_home_kids = HOME_TUITION_KIDS_SLUG in slug_low
+    if is_home_kids:
+        ev["is_hybrid"] = True
+        ev["attendance_modes"] = [
+            {"value": "À domicile (Lomé)", "label": "🏡 À domicile (Lomé) — Professeur MSF chez vous"},
+            {"value": "En ligne", "label": "💻 En ligne — Visio interactive en direct"},
+            {"value": "Au centre MSF (Avédji)", "label": "🏫 Au centre MSF — Avédji Limousine, Lomé"},
+        ]
+        ev["tier1_short"] = "Mensuel 1 Enfant (2×/sem.)"
+        ev["tier1_icon"] = "🎒"
+        ev["tier1_label"] = "🎒 Mensuel 1 Enfant (2 séances / semaine)"
+        ev["tier2_short"] = "Pack Fratrie (2 enfants)"
+        ev["tier2_icon"] = "👨‍👧‍👦"
+        ev["tier2_label"] = "👨‍👧‍👦 Pack Fratrie 2 Enfants (même domicile)"
+        ev["program_heading"] = "📋 Programme Home Tuition Kids & Ados (8 – 16 ans · 2 séances / semaine)"
+        ev["tiers"] = [
+            {"key": "mensuel_1", "short": "Mensuel 1 Enfant (2×/sem.)", "icon": "🎒", "label": "🎒 Mensuel 1 Enfant — 2 séances/sem. (8 séances/mois)", "price": 35000.0},
+            {"key": "fratrie_2", "short": "Pack Fratrie (2 enfants)", "icon": "👨‍👧‍👦", "label": "👨‍👧‍👦 Pack Fratrie 2 Enfants (même domicile)", "price": 60000.0},
+            {"key": "trimestre", "short": "Pack Trimestre (3 mois)", "icon": "🏆", "label": "🏆 Pack Trimestre 1 Enfant (3 mois · 24 séances)", "price": 95000.0},
+        ]
+    elif is_ia_rech:
         ev["is_hybrid"] = True
         ev["tier1_short"] = "Étudiant / Chercheur"
         ev["tier1_icon"] = "🎓"
@@ -679,7 +730,9 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     rep_username = db.resolve_rep_username(raw_rep, ws_id)
     tier_lbl = _tier_label(ticket_tier, ev)
     ev_slug_low = (ev.get("slug") or "").lower()
-    if IA_RECHERCHE_SLUG in ev_slug_low:
+    if HOME_TUITION_KIDS_SLUG in ev_slug_low:
+        ev_tag_base = "Home Tuition Kids 8-16"
+    elif IA_RECHERCHE_SLUG in ev_slug_low:
         ev_tag_base = "IA Recherche Scientifique"
     elif PUERICULTURE_SLUG in ev_slug_low:
         ev_tag_base = "Certificat Puériculture"

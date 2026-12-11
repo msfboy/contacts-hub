@@ -131,6 +131,7 @@ def _live_offer_context(workspace_id: int = 1, rep_username: str = "") -> Dict[s
         "ia_recherche_url": f"{base}/event/ia-recherche-scientifique{sfx}",
         "puericulture_url": f"{base}/event/certificat-puericulture-petite-enfance{sfx}",
         "auto_sante_url": f"{base}/event/automatisation-sante{sfx}",
+        "home_tuition_url": f"{base}/event/home-tuition-kids-8-16{sfx}",
         "rdv_url": f"{base}/rdv{sfx}",
         "cba_url": f"{base}/cba{sfx}",
         "form_url": f"{base}/f/inscription{sfx}",
@@ -221,6 +222,17 @@ def analyze_and_draft_wa_reply(
             f"👉 Voir les 6 Labs & réserver : {ctx['auto_sante_url']}"
         )
         return {"intent": "automatisation_sante", "confidence": 95, "needs_handoff": False, "reply": reply}
+
+    if any(k in low for k in ("home tuition", "à domicile", "a domicile", "domicile", "enfant", "enfants", "kid", "kids", "8 à 16", "8-16", "cours particuliers", "soutien scolaire", "fratrie")):
+        reply = (
+            f"{greet}\n"
+            "🏡 **Home Tuition Kids & Ados (8 – 16 ans)** — Cours particuliers à domicile (Lomé) & en ligne :\n"
+            "• Rythme : **2 séances / semaine (8 séances / mois)** · Anglais oral, aide aux devoirs, éveil IA encadré & suivi parents WhatsApp.\n"
+            "• Tarifs : Mensuel 1 Enfant **35 000 FCFA / mois** | Pack Fratrie (2 enfants) **60 000 F** | Trimestre (3 mois) **95 000 F**.\n"
+            "• Test de niveau initial offert.\n\n"
+            f"👉 Inscrire votre enfant : {ctx['home_tuition_url']}"
+        )
+        return {"intent": "home_tuition_kids", "confidence": 95, "needs_handoff": False, "reply": reply}
 
     # 2. Bootcamp Express 2027
     if any(k in low for k in ("bootcamp", "2027", "ia", "intelligence artificielle", "express", "décembre", "decembre", "duo")):
@@ -1000,6 +1012,7 @@ _WHATIF_OFFER_PRESETS = {
     "ia_recherche": {"label": "IA Recherche Scientifique (90% Pratique)", "price": 25000, "comm_rate": 0.12},
     "puericulture": {"label": "Certificat Puériculture (90% Pratique)", "price": 45000, "comm_rate": 0.12},
     "auto_sante": {"label": "Automatisation Santé (90% Pratique)", "price": 30000, "comm_rate": 0.12},
+    "home_tuition_kids": {"label": "Home Tuition Kids 8-16 ans (Mensuel)", "price": 35000, "comm_rate": 0.12},
     "formation": {"label": "Formation Anglais Intensive", "price": 35000, "comm_rate": 0.15},
     "ebook": {"label": "Livre « Zéro Blocage »", "price": 5000, "comm_rate": 0.15},
     "b2b": {"label": "Contrat Intra-Entreprise B2B", "price": 350000, "comm_rate": 0.10},

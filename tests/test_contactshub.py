@@ -3946,6 +3946,78 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertEqual(wj["intent"], wa_intent)
             self.assertIn(f"/event/{slug}", wj["reply"])
 
+    def test_48_home_tuition_kids_8_16_full_integration(self):
+        import html as _html
+        import academy_hub
+        import catalog_hub
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Adapted French HD poster
+        self.assertTrue(os.path.isfile("static/flyers/home-tuition-kids-8-16.jpg"))
+        self.assertGreater(os.path.getsize("static/flyers/home-tuition-kids-8-16.jpg"), 50000)
+        r_img = self.client.get("/static/flyers/home-tuition-kids-8-16.jpg")
+        self.assertEqual(r_img.status_code, 200)
+        r_img.close()
+
+        # 2. Public event page
+        r_pg = self.client.get("/event/home-tuition-kids-8-16")
+        self.assertEqual(r_pg.status_code, 200)
+        body = _html.unescape(r_pg.get_data(as_text=True))
+        for tok in ("Home Tuition", "8", "16", "35 000", "60 000", "95 000", "2 séances", "À domicile (Lomé)"):
+            self.assertIn(tok, body)
+
+        # 3. Registration tiers + hybrid attendance_mode
+        for tier_key, expected_price, mode in [
+            ("mensuel_1", 35000.0, "À domicile (Lomé)"),
+            ("fratrie_2", 60000.0, "À domicile (Lomé)"),
+            ("trimestre", 95000.0, "En ligne"),
+        ]:
+            r_reg = self.client.post(
+                "/api/events/home-tuition-kids-8-16/register",
+                json={
+                    "full_name": f"Parent {tier_key}",
+                    "phone": "+22890127788",
+                    "ticket_tier": tier_key,
+                    "attendance_mode": mode,
+                },
+            )
+            self.assertEqual(r_reg.status_code, 201)
+            rj = r_reg.get_json()
+            self.assertEqual(rj["ticket_price"], expected_price)
+            self.assertEqual(self.client.get(f"/event/ticket/{rj['ticket_code']}").status_code, 200)
+
+        # 4. Catalog + Public /catalogue
+        catalog_hub._CATALOG_SEEDED_WS.clear()
+        items = catalog_hub.list_items(1, active_only=True)
+        ht_item = next((it for it in items if it["slug"] == "pole1-home-tuition-kids-8-16"), None)
+        self.assertIsNotNone(ht_item)
+        self.assertEqual(float(ht_item["price"]), 35000.0)
+        self.assertEqual(ht_item["image_url"], "/static/flyers/home-tuition-kids-8-16.jpg")
+        r_cat = self.client.get("/catalogue")
+        self.assertEqual(r_cat.status_code, 200)
+        self.assertIn("Home Tuition Kids", _html.unescape(r_cat.get_data(as_text=True)))
+
+        # 5. Academy Cohort HOMEKIDS-2027 + Instructor Portal
+        academy_hub._COHORTS_SEEDED_WS.clear()
+        cohs = academy_hub.list_cohorts(1)
+        hk_coh = next((c for c in cohs if c["code"] == "HOMEKIDS-2027"), None)
+        self.assertIsNotNone(hk_coh)
+        self.assertEqual(float(hk_coh["tuition_fee"]), 35000.0)
+        self.assertEqual(self.client.get("/espace-formateur/HOMEKIDS-2027").status_code, 200)
+
+        # 6. WhatsApp Agent 24/7 intent
+        r_wa = self.client.post(
+            "/api/future/wa-agent/simulate",
+            headers=hdrs,
+            json={"message": "Bonjour je cherche un home tuition pour mon enfant de 11 ans à domicile", "push_name": "Afi"},
+        )
+        self.assertEqual(r_wa.status_code, 200)
+        wj = r_wa.get_json()
+        self.assertEqual(wj["intent"], "home_tuition_kids")
+        self.assertIn("35 000", wj["reply"])
+        self.assertIn("/event/home-tuition-kids-8-16", wj["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()

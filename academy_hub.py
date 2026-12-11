@@ -69,6 +69,17 @@ DEFAULT_COHORTS = [
         "tuition_fee": 30000.0,
         "status": "active",
     },
+    {
+        "code": "HOMEKIDS-2027",
+        "title": "Home Tuition Kids & Ados (8 – 16 ans · 2 séances/sem.)",
+        "course_name": "Home Tuition Kids & Ados (8 – 16 ans)",
+        "center": "À domicile (Lomé) & En ligne",
+        "instructor_name": "Équipe Pédagogique Kids MSF",
+        "schedule_label": "2 séances / semaine (8 séances/mois) · Horaires flexibles",
+        "capacity": 40,
+        "tuition_fee": 35000.0,
+        "status": "active",
+    },
 ]
 
 _COHORTS_SEEDED_WS: set = set()

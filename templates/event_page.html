@@ -253,8 +253,14 @@
           <div class="field">
             <label>Mode de participation (Format Hybride)</label>
             <select class="select" id="fAttendanceMode">
-              <option value="En salle (Avédji)">🏫 En salle — Avédji Limousine (Face M. Thé), Lomé</option>
-              <option value="En ligne">💻 En ligne — Accès direct &amp; interactif</option>
+              {% if event.attendance_modes %}
+                {% for m in event.attendance_modes %}
+                  <option value="{{ m.value }}">{{ m.label }}</option>
+                {% endfor %}
+              {% else %}
+                <option value="En salle (Avédji)">🏫 En salle — Avédji Limousine (Face M. Thé), Lomé</option>
+                <option value="En ligne">💻 En ligne — Accès direct &amp; interactif</option>
+              {% endif %}
             </select>
           </div>
           {% endif %}
