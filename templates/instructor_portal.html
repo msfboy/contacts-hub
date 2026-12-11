@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Espace Formateur — {{ portal.cohort.title }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px 14px 48px; background: #f1f5f9; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    .hero { background: linear-gradient(135deg, #0f172a 0%, #006e89 100%); color: #fff; border-radius: 16px; padding: 22px 24px; margin-bottom: 16px; }
+    .hero .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #93c5fd; font-weight: 700; }
+    .hero h1 { margin: 6px 0 4px; font-size: 20px; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+    input, select { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; }
+    button { background: linear-gradient(135deg, #0f172a, #006e89); color: #fff; border: 0; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 13.5px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #e2e8f0; }
+    .toast { display: none; padding: 11px 14px; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-weight: 700; margin-bottom: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="over">{{ portal.workspace.name or 'MSF GROUP' }} · PORTAIL FORMATEUR</div>
+      <h1>👨‍🏫 {{ portal.cohort.title }}</h1>
+      <div style="font-size:13px;color:#e0f2fe;">Code : <code>{{ portal.cohort.code }}</code> · Centre : {{ portal.cohort.center }} · Formateur : {{ portal.cohort.instructor_name or '—' }}</div>
+    </div>
+
+    <div id="instToast" class="toast"></div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px;">📅 1. Ouvrir la séance du jour &amp; lien QR</h3>
+      <form id="instSessionForm" style="display:flex;gap:8px;flex-wrap:wrap;">
+        <input type="date" id="instDate" required />
+        <input type="text" id="instTopic" placeholder="Thème du cours du jour..." style="flex:1;min-width:200px;" required />
+        <button type="submit">+ Créer Séance</button>
+      </form>
+      <div id="qrHint" style="margin-top:10px;font-size:12.5px;color:#475569;">
+        {% if portal.sessions %}
+          Dernière séance : <strong>{{ portal.sessions[0].session_date }} — {{ portal.sessions[0].topic }}</strong> ·
+          Lien QR apprenants : <a href="/presence/{{ portal.sessions[0].checkin_token }}" target="_blank">/presence/{{ portal.sessions[0].checkin_token }}</a>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 10px;">✅ 2. Feuille d'Appel Rapide</h3>
+      <div style="margin-bottom:10px;">
+        <label style="font-size:12.5px;font-weight:700;">Séance ciblée :</label>
+        <select id="instSessionSelect" style="width:100%;margin-top:4px;">
+          {% for s in portal.sessions %}
+            <option value="{{ s.id }}">{{ s.session_date }} — {{ s.topic }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div id="studentsRoll">
+        {% for e in portal.enrollments %}
+          <div class="row" data-eid="{{ e.id }}">
+            <div><strong>{{ e.student_name }}</strong> <span style="font-size:12px;color:#64748b;">({{ e.level_start }} → {{ e.level_end or e.level_start }})</span></div>
+            <select class="att-status">
+              <option value="present">🟢 Présent</option>
+              <option value="late">🟠 Retard</option>
+              <option value="absent">🔴 Absent</option>
+              <option value="excused">⚪ Excusé</option>
+            </select>
+          </div>
+        {% else %}
+          <div style="color:#64748b;font-size:13px;">Aucun apprenant inscrit dans cette cohorte.</div>
+        {% endfor %}
+      </div>
+      {% if portal.enrollments %}
+        <button type="button" id="saveRollBtn" style="width:100%;margin-top:14px;">💾 Enregistrer la feuille d'appel</button>
+      {% endif %}
+    </div>
+  </div>
+
+  <script>
+    const code = "{{ portal.cohort.code }}";
+    const dEl = document.getElementById("instDate");
+    if (dEl) dEl.value = new Date().toISOString().slice(0, 10);
+    const showMsg = (txt) => {
+      const t = document.getElementById("instToast");
+      t.textContent = txt;
+      t.style.display = "block";
+    };
+
+    document.getElementById("instSessionForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const r = await fetch(`/espace-formateur/${encodeURIComponent(code)}/session`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          session_date: document.getElementById("instDate").value,
+          topic: document.getElementById("instTopic").value
+        })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        const sel = document.getElementById("instSessionSelect");
+        const opt = document.createElement("option");
+        opt.value = d.id;
+        opt.textContent = `${document.getElementById("instDate").value} — ${document.getElementById("instTopic").value}`;
+        sel.prepend(opt);
+        sel.value = String(d.id);
+        document.getElementById("qrHint").innerHTML = `Lien QR à projeter : <a href="/presence/${d.checkin_token}" target="_blank">${window.location.origin}/presence/${d.checkin_token}</a>`;
+        showMsg("✅ Séance créée ! Les apprenants peuvent scanner le lien QR ou vous pouvez cocher l'appel ci-dessous.");
+      }
+    });
+
+    document.getElementById("saveRollBtn")?.addEventListener("click", async () => {
+      const sid = Number(document.getElementById("instSessionSelect")?.value || 0);
+      if (!sid) { alert("Créez d'abord une séance."); return; }
+      const records = Array.from(document.querySelectorAll("#studentsRoll .row")).map((row) => ({
+        enrollment_id: Number(row.dataset.eid),
+        status: row.querySelector(".att-status")?.value || "present"
+      }));
+      const r = await fetch(`/espace-formateur/${encodeURIComponent(code)}/attendance`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sid, records })
+      });
+      const d = await r.json();
+      if (d.ok) showMsg(`✅ Feuille d'appel enregistrée (${d.saved} apprenant(s)).`);
+    });
+  </script>
+</body>
+</html>

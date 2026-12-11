@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Espace Apprenant Self-Service — {{ workspace.name or 'MSF GROUP' }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 22px 14px 48px; background: #f1f5f9; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; }
+    .wrap { max-width: 760px; margin: 0 auto; }
+    .hero { background: linear-gradient(135deg, #0f172a 0%, #006e89 100%); color: #fff; border-radius: 16px; padding: 24px 26px; margin-bottom: 16px; }
+    .hero .over { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #93c5fd; font-weight: 700; }
+    .hero h1 { margin: 6px 0 6px; font-size: 22px; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
+    .row-form { display: flex; gap: 10px; flex-wrap: wrap; }
+    input { flex: 1; min-width: 210px; padding: 11px 14px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14.5px; }
+    button, .btn-link { background: linear-gradient(135deg, #0f172a, #006e89); color: #fff; border: 0; padding: 11px 18px; border-radius: 10px; font-weight: 700; font-size: 14px; cursor: pointer; text-decoration: none; display: inline-block; }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .kpi { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 12px 14px; }
+    .kpi .lbl { font-size: 11.5px; color: #64748b; }
+    .kpi .val { font-size: 20px; font-weight: 800; margin-top: 4px; }
+    .item { padding: 11px 12px; border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; padding: 12px 14px; border-radius: 10px; font-size: 13.5px; display: none; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div class="over">{{ workspace.name or 'MSF GROUP' }} · PORTAIL APPRENANT 24/7</div>
+      <h1>🎓 Mon Espace Apprenant</h1>
+      <div style="font-size:13px;color:#e0f2fe;">Consultez vos formations, présence, notes, reçus officiels 12B, solde d'écolage, ebooks et certificats PDF.</div>
+    </div>
+
+    <div class="card">
+      <form id="lookupForm" class="row-form">
+        <input type="text" id="lookupQuery" placeholder="Votre numéro WhatsApp (ex: +228 90...) ou votre email" required />
+        <button type="submit" id="lookupBtn">🔍 Ouvrir mon dossier</button>
+      </form>
+      <div id="errBox" class="err" style="margin-top:12px;"></div>
+    </div>
+
+    <div id="portalResult" class="hidden">
+      <div class="kpis">
+        <div class="kpi"><div class="lbl">Apprenant</div><div class="val" id="resName">—</div></div>
+        <div class="kpi"><div class="lbl">Total Réglé</div><div class="val" id="resPaid" style="color:#059669;">0 F</div></div>
+        <div class="kpi"><div class="lbl">Reste à Solder</div><div class="val" id="resRem" style="color:#b91c1c;">0 F</div></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;">🏫 Mes Formations &amp; Certificats</h3>
+        <div id="resEnrolls"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;">🧾 Mes Reçus Officiels</h3>
+        <div id="resPayments"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin:0 0 10px;">📚 Mes Commandes &amp; Ebooks</h3>
+        <div id="resOrders"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const fmt = (n) => `${Math.round(Number(n || 0)).toLocaleString("fr-FR")} F`;
+    const esc = (s) => String(s || "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    document.getElementById("lookupForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = document.getElementById("lookupQuery").value.trim();
+      const errBox = document.getElementById("errBox");
+      const resBox = document.getElementById("portalResult");
+      errBox.style.display = "none";
+      resBox.classList.add("hidden");
+      try {
+        const r = await fetch("/espace-apprenant/lookup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: q })
+        });
+        const d = await r.json();
+        if (!d.ok) {
+          errBox.textContent = "⚠️ " + (d.error || "Dossier introuvable.");
+          errBox.style.display = "block";
+          return;
+        }
+        document.getElementById("resName").textContent = d.student_name || "Apprenant";
+        document.getElementById("resPaid").textContent = fmt(d.totals?.total_paid);
+        document.getElementById("resRem").textContent = fmt(d.totals?.remaining_balance);
+
+        const enrEl = document.getElementById("resEnrolls");
+        enrEl.innerHTML = (d.enrollments || []).length
+          ? d.enrollments.map((x) => `
+              <div class="item">
+                <div>
+                  <strong>${esc(x.course_name || x.cohort_title)}</strong> (${esc(x.center || "")})<br/>
+                  <span style="font-size:12.5px;color:#475569;">Assiduité : <strong>${x.attendance_pct ?? 100}%</strong> · Niveau : ${esc(x.level_start)} → <strong>${esc(x.level_end || x.level_start)}</strong> (${Math.round(x.score_end || 0)}/100)</span>
+                </div>
+                <div>${x.certificate_code ? `<a class="btn-link" target="_blank" href="/certificat/${encodeURIComponent(x.certificate_code)}">🏆 Certificat PDF</a>` : '<span style="font-size:12px;color:#0284c7;font-weight:700;">En cours</span>'}</div>
+              </div>`).join("")
+          : '<div style="color:#64748b;font-size:13px;">Aucune cohorte académique associée pour l\'instant.</div>';
+
+        const payEl = document.getElementById("resPayments");
+        payEl.innerHTML = (d.payments || []).length
+          ? d.payments.map((p) => `
+              <div class="item">
+                <div>
+                  <strong>${esc(p.course_name)}</strong><br/>
+                  <span style="font-size:12.5px;color:#475569;">Reçu <code>${esc(p.receipt_num)}</code> · ${esc(p.paid_at)} · ${esc(p.payment_method)}</span>
+                </div>
+                <strong style="color:#059669;">${fmt(p.amount_paid)}</strong>
+              </div>`).join("")
+          : '<div style="color:#64748b;font-size:13px;">Aucun reçu enregistré.</div>';
+
+        const ordEl = document.getElementById("resOrders");
+        ordEl.innerHTML = (d.orders || []).length
+          ? d.orders.map((o) => `
+              <div class="item">
+                <div>
+                  <strong>${esc(o.item_title)}</strong> (${esc(o.order_ref)})<br/>
+                  <span style="font-size:12.5px;color:#475569;">Statut : <strong>${esc(o.payment_status)}</strong> · ${fmt(o.total_amount)}</span>
+                </div>
+                <div>${o.download_token ? `<a class="btn-link" href="/catalogue/telecharger/${encodeURIComponent(o.download_token)}" target="_blank">📥 Télécharger</a>` : ""}</div>
+              </div>`).join("")
+          : '<div style="color:#64748b;font-size:13px;">Aucune commande catalogue.</div>';
+
+        resBox.classList.remove("hidden");
+      } catch (err) {
+        errBox.textContent = "⚠️ Erreur réseau, veuillez réessayer.";
+        errBox.style.display = "block";
+      }
+    });
+  </script>
+</body>
+</html>

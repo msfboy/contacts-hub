@@ -34,6 +34,7 @@ import events_hub
 import executive_brief
 import future_lab
 import gdrive_client
+import governance_hub
 import growth_hub
 import growth_pack
 import licensing
@@ -202,6 +203,10 @@ PUBLIC_PREFIXES = (
     "/rapport-equipe/",
     "/presence/",
     "/api/checkout/init",
+    "/espace-apprenant",
+    "/espace-formateur/",
+    "/pointage-equipe",
+    "/rejoindre-msf",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -228,6 +233,10 @@ CSRF_EXEMPT_PREFIXES = (
     "/rapport-equipe/",
     "/presence/",
     "/api/checkout/init",
+    "/espace-apprenant",
+    "/espace-formateur/",
+    "/pointage-equipe",
+    "/rejoindre-msf",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -6679,6 +6688,197 @@ def api_academy_mark_attendance(sid: int):
     res = academy_hub.mark_attendance_batch(_active_ws_id(), sid, data.get("records") or [])
     if not res.get("ok"):
         return jsonify(res), 400
+    return jsonify(res)
+
+
+# ---------------- PACK AUTONOMIE #3 (GOUVERNANCE, SOP, RH, PORTAILS SELF-SERVICE & CODIR) ----------------
+
+@app.route("/espace-apprenant", methods=["GET"])
+def public_student_portal_page():
+    ws = db.get_workspace(_active_ws_id())
+    return render_template("student_portal.html", workspace=ws)
+
+
+@app.route("/espace-apprenant/lookup", methods=["POST"])
+def public_student_portal_lookup():
+    if not _check_rate_limit("student_portal", max_hits=30, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de requêtes."}), 429
+    data = request.get_json(force=True, silent=True) or {}
+    return jsonify(governance_hub.lookup_student_portal(_active_ws_id(), data.get("query") or ""))
+
+
+@app.route("/espace-formateur/<cohort_code>", methods=["GET"])
+def public_instructor_portal_page(cohort_code: str):
+    portal = governance_hub.get_instructor_portal(cohort_code)
+    if not portal:
+        return "Cohorte introuvable.", 404
+    return render_template("instructor_portal.html", portal=portal)
+
+
+@app.route("/espace-formateur/<cohort_code>/session", methods=["POST"])
+def public_instructor_create_session(cohort_code: str):
+    portal = governance_hub.get_instructor_portal(cohort_code)
+    if not portal:
+        return jsonify({"ok": False, "error": "Cohorte introuvable."}), 404
+    coh = portal["cohort"]
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.create_session(int(coh.get("workspace_id") or 1), int(coh["id"]), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/espace-formateur/<cohort_code>/attendance", methods=["POST"])
+def public_instructor_mark_attendance(cohort_code: str):
+    portal = governance_hub.get_instructor_portal(cohort_code)
+    if not portal:
+        return jsonify({"ok": False, "error": "Cohorte introuvable."}), 404
+    coh = portal["cohort"]
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        sid = int(data.get("session_id") or 0)
+    except (TypeError, ValueError):
+        sid = 0
+    if sid <= 0:
+        return jsonify({"ok": False, "error": "Séance requise."}), 400
+    res = academy_hub.mark_attendance_batch(int(coh.get("workspace_id") or 1), sid, data.get("records") or [])
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/pointage-equipe", methods=["GET"])
+def public_team_checkin_page():
+    ws_id = _active_ws_id()
+    cfg = governance_hub.get_governance_settings(ws_id)
+    return render_template("team_checkin.html", workspace=db.get_workspace(ws_id), cutoff=cfg["late_cutoff_time"])
+
+
+@app.route("/pointage-equipe/submit", methods=["POST"])
+def public_team_checkin_submit():
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.record_team_checkin(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/rejoindre-msf", methods=["GET"])
+def public_careers_page():
+    return render_template("careers_apply.html", workspace=db.get_workspace(_active_ws_id()))
+
+
+@app.route("/rejoindre-msf/apply", methods=["POST"])
+def public_careers_apply():
+    if not _check_rate_limit("careers_apply", max_hits=15, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de soumissions."}), 429
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.create_candidate(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/governance/dashboard", methods=["GET"])
+def api_governance_dashboard():
+    return jsonify(governance_hub.get_governance_dashboard(_active_ws_id()))
+
+
+@app.route("/api/governance/settings", methods=["POST"])
+def api_governance_settings():
+    data = request.get_json(force=True, silent=True) or {}
+    cfg = governance_hub.save_governance_settings(data, workspace_id=_active_ws_id())
+    _log_audit("governance_settings", f"limit={cfg['auto_approve_expense_limit']} cutoff={cfg['late_cutoff_time']}")
+    return jsonify({"ok": True, "settings": cfg})
+
+
+@app.route("/api/governance/sops", methods=["POST"])
+def api_governance_add_sop():
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.save_sop(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/governance/sops/<int:sid>", methods=["PUT", "DELETE"])
+def api_governance_sop_item(sid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        return jsonify(governance_hub.delete_sop(ws_id, sid))
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.save_sop(ws_id, data, sop_id=sid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/governance/approvals", methods=["POST"])
+def api_governance_create_approval():
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.create_approval_request(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/governance/approvals/<int:aid>/decide", methods=["POST"])
+def api_governance_decide_approval(aid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    decided_by = session.get("user") or "Direction"
+    res = governance_hub.decide_approval(
+        _active_ws_id(),
+        aid,
+        data.get("decision") or "",
+        decided_by=decided_by,
+        note=data.get("note") or "",
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("governance_approval_decide", f"id={aid} status={res.get('status')}")
+    return jsonify(res)
+
+
+@app.route("/api/governance/hr/checkin", methods=["POST"])
+def api_governance_hr_checkin():
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.record_team_checkin(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/governance/hr/candidates", methods=["POST"])
+def api_governance_add_candidate():
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.create_candidate(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/governance/hr/candidates/<int:cid>", methods=["PUT"])
+def api_governance_update_candidate(cid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = governance_hub.update_candidate(_active_ws_id(), cid, data)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/governance/hr/candidates/<int:cid>/hire", methods=["POST"])
+def api_governance_hire_candidate(cid: int):
+    res = governance_hub.hire_candidate_to_team(_active_ws_id(), cid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("governance_hr_hire", f"candidate={cid} member={res.get('id')}")
+    return jsonify(res)
+
+
+@app.route("/api/governance/codir-digest/send", methods=["POST"])
+def api_governance_send_codir_digest():
+    res = governance_hub.dispatch_weekly_codir_digest(_active_ws_id(), force=True)
+    _log_audit("governance_codir_send", f"wa={res.get('wa_sent')} em={res.get('email_sent')}")
     return jsonify(res)
 
 

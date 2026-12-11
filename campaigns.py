@@ -950,6 +950,10 @@ def start_sequence_scheduler(interval_seconds: int = 45) -> None:
                 if tick % 7 == 4:
                     import autonomy_hub
                     autonomy_hub.run_scheduled_autonomy_tick(1)
+                # Every ~11 minutes, check Weekly CODIR Digest (Monday morning)
+                if tick % 15 == 6:
+                    import governance_hub
+                    governance_hub.run_scheduled_governance_tick(1)
             except Exception:
                 logger.exception("Erreur dans la boucle du scheduler de séquences")
 

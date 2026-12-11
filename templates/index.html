@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261211-autonomy-pack2" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261211-autonomy-pack3" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -76,6 +76,10 @@
         <button class="nav-item" data-tab="academy">
           <span class="nav-icon">🎓</span>
           <span>Académie &amp; Certificats</span>
+        </button>
+        <button class="nav-item" data-tab="governance">
+          <span class="nav-icon">⚖️</span>
+          <span>Gouvernance, RH &amp; SOP</span>
         </button>
 
         <div class="nav-section-label">CRM &amp; Croissance</div>
@@ -1047,6 +1051,176 @@
               <table class="data-table">
                 <thead><tr><th>Code Authentification</th><th>Diplômé</th><th>Formation / Cohorte</th><th>Score &amp; Assiduité</th><th>Date</th><th>Lien PDF</th></tr></thead>
                 <tbody id="acadCertsTbody"><tr><td colspan="6" class="empty-cell">Aucun certificat émis pour le moment.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: GOUVERNANCE, RH, SOP & PORTAILS (PACK AUTONOMIE #3) -->
+      <section class="tab-panel" id="tab-governance">
+        <header class="page-header">
+          <div>
+            <h1>Gouvernance, RH &amp; Autonomie Totale — Pack #3</h1>
+            <p class="subtitle">Score d'autonomie 0–100 % · Manuel SOP &amp; Approbations déléguées · Pointage &amp; Recrutement RH · Portails Self-Service · CODIR Hebdo Auto.</p>
+          </div>
+          <div class="header-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
+            <a href="/espace-apprenant" target="_blank" class="btn btn-secondary btn-sm">🎓 Portail Apprenant</a>
+            <a href="/pointage-equipe" target="_blank" class="btn btn-secondary btn-sm">⏱️ Pointage Équipe</a>
+            <button type="button" class="btn btn-primary btn-sm" id="govSendCodirBtn">📩 Envoyer CODIR 7j</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card">
+            <div class="kpi-label">Score d'Autonomie</div>
+            <div class="kpi-value" id="govKpiScore">0 %</div>
+            <div class="subtitle" id="govKpiScoreSub">0 / 8 piliers actifs</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Approbations en Attente</div>
+            <div class="kpi-value" id="govKpiPending">0</div>
+            <div class="subtitle">Décisions hors seuil SOP</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Présence Équipe du Jour</div>
+            <div class="kpi-value" id="govKpiAttendance">0</div>
+            <div class="subtitle" id="govKpiAttendanceSub">Pointages enregistrés</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Candidats Pipeline RH</div>
+            <div class="kpi-value" id="govKpiCandidates">0</div>
+            <div class="subtitle">Recrutements suivis</div>
+          </div>
+        </div>
+
+        <div class="subtabs" id="govSubtabs" style="margin-bottom:14px;">
+          <button type="button" class="subtab-btn active" data-gov-sub="score">🎯 Score 100 % &amp; CODIR Hebdo</button>
+          <button type="button" class="subtab-btn" data-gov-sub="sop">📖 Manuel SOP &amp; Approbations</button>
+          <button type="button" class="subtab-btn" data-gov-sub="hr">🧑‍💼 Pointage &amp; Recrutement RH</button>
+          <button type="button" class="subtab-btn" data-gov-sub="portals">🌐 Portails Self-Service</button>
+        </div>
+
+        <!-- SUB 1: READINESS SCORE & CODIR WEEKLY -->
+        <div class="subtab-panel active" id="gov-sub-score">
+          <div class="auto-grid-2" style="margin-bottom:14px;">
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 10px;">✅ Checklist Autonomie Entreprise (8 piliers)</h3>
+              <div id="govChecklist" style="display:flex;flex-direction:column;gap:8px;"></div>
+            </div>
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 10px;">⚙️ Seuils de Délégation &amp; CODIR Lundi</h3>
+              <form id="govSettingsForm" style="display:grid;gap:10px;">
+                <div><label class="field-label">Auto-approuver dépenses ≤ (FCFA)</label><input type="number" id="govExpLimit" class="input input-sm" value="10000" /></div>
+                <div><label class="field-label">Auto-approuver remises ≤ (%)</label><input type="number" id="govDiscLimit" class="input input-sm" value="5" /></div>
+                <div><label class="field-label">Heure limite pointage équipe (retard après)</label><input type="time" id="govLateCutoff" class="input input-sm" value="08:30" /></div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
+                  <input type="checkbox" id="govCodirEnabled" checked /> Envoi automatique Bilan CODIR chaque Lundi matin
+                </label>
+                <div><label class="field-label">Heure CODIR Lundi</label><input type="time" id="govCodirHour" class="input input-sm" value="08:00" /></div>
+                <button type="submit" class="btn btn-primary btn-sm">💾 Enregistrer Règles &amp; Seuils</button>
+              </form>
+              <div style="margin-top:14px;">
+                <div style="font-weight:700;font-size:12.5px;margin-bottom:6px;">👁️ Aperçu Synthèse CODIR 7j (WhatsApp)</div>
+                <div id="govCodirPreview" class="tops-wa-bubble" style="max-height:220px;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 2: SOP HANDBOOK & APPROVALS -->
+        <div class="subtab-panel" id="gov-sub-sop">
+          <div class="card" style="padding:16px;margin-bottom:14px;">
+            <h3 style="margin:0 0 10px;">⚖️ Soumettre une Demande (Auto-validée si ≤ seuil SOP)</h3>
+            <form id="govApprovalForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:8px;align-items:end;">
+              <div><label class="field-label">Demandeur</label><input type="text" id="apReqName" class="input input-sm" placeholder="Assistante #1..." required /></div>
+              <div>
+                <label class="field-label">Type</label>
+                <select id="apKind" class="input input-sm">
+                  <option value="expense">Dépense Caisse</option>
+                  <option value="discount">Remise Client (%)</option>
+                  <option value="leave">Permission / Congé</option>
+                  <option value="stock">Réassort Stock</option>
+                </select>
+              </div>
+              <div><label class="field-label">Centre</label><select id="apCenter" class="input input-sm"><option value="Global">Global</option><option value="Avédji">Avédji</option><option value="Agoè">Agoè</option></select></div>
+              <div><label class="field-label">Objet</label><input type="text" id="apTitle" class="input input-sm" placeholder="Achat ramettes /..." required /></div>
+              <div><label class="field-label">Montant / %</label><input type="number" id="apAmount" class="input input-sm" value="5000" /></div>
+              <div><button type="submit" class="btn btn-primary btn-sm" style="width:100%;">Soumettre</button></div>
+            </form>
+          </div>
+
+          <div class="card table-card" style="margin-bottom:14px;">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Demandeur</th><th>Objet</th><th>Valeur</th><th>Statut</th><th>Actions</th></tr></thead>
+                <tbody id="govApprovalsTbody"><tr><td colspan="6" class="empty-cell">Aucune demande.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card" style="padding:16px;">
+            <h3 style="margin:0 0 10px;">📖 Procédures Officielles (SOP MSF GROUP)</h3>
+            <div id="govSopsList" style="display:grid;gap:10px;"></div>
+          </div>
+        </div>
+
+        <!-- SUB 3: HR ATTENDANCE & RECRUITMENT -->
+        <div class="subtab-panel" id="gov-sub-hr">
+          <div class="auto-grid-2">
+            <div class="card table-card" style="padding:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="margin:0;">⏱️ Pointage Équipe Aujourd'hui</h3>
+                <a href="/pointage-equipe" target="_blank" class="btn btn-secondary btn-sm">📱 Ouvrir Pointage</a>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Collaborateur</th><th>Lieu</th><th>Arrivée</th><th>Départ</th><th>Statut</th></tr></thead>
+                  <tbody id="govAttendanceTbody"><tr><td colspan="5" class="empty-cell">Aucun pointage aujourd'hui.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div class="card table-card" style="padding:14px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+                <h3 style="margin:0;">💼 Pipeline Recrutement RH</h3>
+                <a href="/rejoindre-msf" target="_blank" class="btn btn-secondary btn-sm">🔗 Lien Candidature</a>
+              </div>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Candidat</th><th>Poste &amp; Zone</th><th>Étape</th><th>Action</th></tr></thead>
+                  <tbody id="govCandidatesTbody"><tr><td colspan="4" class="empty-cell">Aucun candidat pour le moment.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 4: SELF-SERVICE PORTALS -->
+        <div class="subtab-panel" id="gov-sub-portals">
+          <div class="auto-grid-3" style="margin-bottom:14px;">
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 6px;">🎓 Portail Self-Service Apprenants</h3>
+              <p class="subtitle" style="font-size:12.5px;">L'apprenant saisit son WhatsApp/email et accède 24/7 à ses notes, reçus 12B, solde, ebooks et certificats PDF.</p>
+              <a href="/espace-apprenant" target="_blank" class="btn btn-primary btn-sm">Ouvrir /espace-apprenant</a>
+            </div>
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 6px;">⏱️ Pointage Équipe Mobile</h3>
+              <p class="subtitle" style="font-size:12.5px;">Arrivée / Départ quotidien avec détection automatique des retards pour le Pro RH.</p>
+              <a href="/pointage-equipe" target="_blank" class="btn btn-primary btn-sm">Ouvrir /pointage-equipe</a>
+            </div>
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 6px;">💼 Page Publique Recrutement</h3>
+              <p class="subtitle" style="font-size:12.5px;">Collecte automatique des candidatures Commerciaux &amp; Formateurs directement dans le pipeline RH.</p>
+              <a href="/rejoindre-msf" target="_blank" class="btn btn-primary btn-sm">Ouvrir /rejoindre-msf</a>
+            </div>
+          </div>
+          <div class="card table-card" style="padding:14px;">
+            <h3 style="margin:0 0 10px;">👨‍🏫 Liens Directs Portails Formateurs (par cohorte)</h3>
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Code</th><th>Cohorte</th><th>Centre</th><th>Lien Portail Formateur</th></tr></thead>
+                <tbody id="govInstructorPortalsTbody"><tr><td colspan="4" class="empty-cell">Chargement des cohortes…</td></tr></tbody>
               </table>
             </div>
           </div>
@@ -5381,6 +5555,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261211-autonomy-pack2"></script>
+  <script src="/static/app.js?v=20261211-autonomy-pack3"></script>
 </body>
 </html>

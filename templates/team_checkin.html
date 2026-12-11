@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pointage Équipe — {{ workspace.name or 'MSF GROUP' }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 20px 14px; min-height: 100vh; background: linear-gradient(135deg, #0f172a, #006e89); font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; display: flex; align-items: center; justify-content: center; }
+    .card { width: 100%; max-width: 460px; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 22px 48px rgba(0, 0, 0, 0.35); }
+    .head { background: #0f172a; color: #fff; padding: 20px 22px; }
+    .head .over { font-size: 11px; letter-spacing: 1.4px; color: #93c5fd; text-transform: uppercase; font-weight: 700; }
+    .head h1 { margin: 6px 0 4px; font-size: 20px; }
+    .body { padding: 22px; }
+    label { display: block; font-size: 12px; font-weight: 700; margin-bottom: 5px; color: #334155; }
+    input, select { width: 100%; padding: 11px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14.5px; margin-bottom: 12px; }
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    button { padding: 13px; border: 0; border-radius: 10px; font-weight: 800; font-size: 14px; cursor: pointer; color: #fff; }
+    .btn-in { background: #059669; }
+    .btn-out { background: #dc2626; }
+    .msg { margin-top: 14px; padding: 12px; border-radius: 10px; font-size: 13.5px; font-weight: 700; display: none; }
+    .msg.ok { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .msg.err { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <div class="over">{{ workspace.name or 'MSF GROUP' }} · PORTAIL RH</div>
+      <h1>⏱️ Pointage Équipe Quotidien</h1>
+      <div style="font-size:12.5px;color:#cbd5e1;">Heure limite d'arrivée : <strong>{{ cutoff }}</strong> · Suivi automatique par le Pro RH</div>
+    </div>
+    <div class="body">
+      <label for="teamQuery">Votre Nom complet ou N° WhatsApp</label>
+      <input type="text" id="teamQuery" placeholder="Ex: Assistante #1 ou +228 90..." required />
+      <label for="teamLoc">Lieu / Poste du jour</label>
+      <select id="teamLoc">
+        <option value="Avédji">Centre Avédji</option>
+        <option value="Agoè">Centre Agoè</option>
+        <option value="Terrain">Prospection Terrain</option>
+        <option value="Télétravail">En ligne / Télétravail</option>
+      </select>
+      <div class="btn-row">
+        <button type="button" class="btn-in" id="btnCheckIn">🟢 Pointer Arrivée</button>
+        <button type="button" class="btn-out" id="btnCheckOut">🔴 Pointer Départ</button>
+      </div>
+      <div id="msgBox" class="msg"></div>
+    </div>
+  </div>
+  <script>
+    async function sendPointage(action) {
+      const box = document.getElementById("msgBox");
+      const query = document.getElementById("teamQuery").value.trim();
+      const location = document.getElementById("teamLoc").value;
+      if (!query) { alert("Entrez votre nom ou numéro."); return; }
+      const r = await fetch("/pointage-equipe/submit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ query, location, action })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        box.className = "msg ok";
+        box.textContent = action === "in"
+          ? `✅ Arrivée enregistrée pour ${d.full_name} à ${d.time} (${d.status === "late" ? "Retard signalé au Pro RH" : "À l'heure"}).`
+          : `👋 Départ enregistré pour ${d.full_name} à ${d.time}.`;
+      } else {
+        box.className = "msg err";
+        box.textContent = "⚠️ " + (d.error || "Erreur.");
+      }
+    }
+    document.getElementById("btnCheckIn").addEventListener("click", () => sendPointage("in"));
+    document.getElementById("btnCheckOut").addEventListener("click", () => sendPointage("out"));
+  </script>
+</body>
+</html>

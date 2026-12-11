@@ -191,6 +191,7 @@ function switchTab(tab) {
   if (tab === "team-ops") loadTeamOpsHub();
   if (tab === "autonomy") loadAutonomyHub();
   if (tab === "academy") loadAcademyHub();
+  if (tab === "governance") loadGovernanceHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -12646,6 +12647,224 @@ $("acadSessionForm")?.addEventListener("submit", async (ev) => {
     loadAcademyHub();
   } catch (e) { toast(e.message, "error"); }
 });
+
+// ==============================================================================
+// PACK AUTONOMIE #3 — GOUVERNANCE, SOP, RH, PORTAILS & CODIR HEBDO AUTO
+// ==============================================================================
+function switchGovSubtab(sub) {
+  document.querySelectorAll("#govSubtabs .subtab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.govSub === sub);
+  });
+  ["score", "sop", "hr", "portals"].forEach((k) => {
+    const p = $(`gov-sub-${k}`);
+    if (p) p.classList.toggle("active", k === sub);
+  });
+}
+
+document.querySelectorAll("#govSubtabs .subtab-btn").forEach((b) => {
+  b.addEventListener("click", () => switchGovSubtab(b.dataset.govSub));
+});
+
+async function loadGovernanceHub() {
+  try {
+    const [d, acad] = await Promise.all([
+      api("/api/governance/dashboard"),
+      api("/api/academy/dashboard"),
+    ]);
+    const sc = d.score || {};
+    const cfg = d.settings || {};
+
+    if ($("govKpiScore")) {
+      $("govKpiScore").textContent = `${sc.score_pct ?? 0} %`;
+      $("govKpiScore").style.color = (sc.score_pct || 0) >= 75 ? "#059669" : "#d97706";
+    }
+    if ($("govKpiScoreSub")) $("govKpiScoreSub").textContent = `${sc.passed || 0} / ${sc.total || 8} piliers actifs`;
+    if ($("govKpiPending")) $("govKpiPending").textContent = String(d.pending_approvals_count || 0);
+    if ($("govKpiAttendance")) $("govKpiAttendance").textContent = String((d.attendance || []).length);
+    if ($("govKpiCandidates")) $("govKpiCandidates").textContent = String((d.candidates || []).length);
+
+    if ($("govExpLimit")) $("govExpLimit").value = String(Math.round(cfg.auto_approve_expense_limit ?? 10000));
+    if ($("govDiscLimit")) $("govDiscLimit").value = String(cfg.auto_approve_discount_pct ?? 5);
+    if ($("govLateCutoff")) $("govLateCutoff").value = cfg.late_cutoff_time || "08:30";
+    if ($("govCodirEnabled")) $("govCodirEnabled").checked = Boolean(cfg.codir_weekly_enabled);
+    if ($("govCodirHour")) $("govCodirHour").value = cfg.codir_weekly_hour || "08:00";
+    if ($("govCodirPreview")) $("govCodirPreview").textContent = d.codir_preview?.whatsapp || "";
+
+    const chkDiv = $("govChecklist");
+    if (chkDiv) {
+      chkDiv.innerHTML = (sc.checks || []).map((c) => `
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:8px;border:1px solid ${c.done ? "#a7f3d0" : "#fed7aa"};background:${c.done ? "#ecfdf5" : "#fff7ed"};">
+          <div>
+            <div style="font-weight:700;font-size:12.5px;">${c.done ? "✅" : "⏳"} ${esc(c.label)}</div>
+            <div class="subtitle" style="font-size:11px;">${esc(c.tip || "")}</div>
+          </div>
+          <span class="badge">${c.done ? "Actif" : "À activer"}</span>
+        </div>`).join("");
+    }
+
+    const sopsEl = $("govSopsList");
+    if (sopsEl) {
+      sopsEl.innerHTML = (d.sops || []).map((s) => `
+        <div style="padding:10px 12px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+            <strong><code>${esc(s.code)}</code> · ${esc(s.title)}</strong>
+            <span class="badge">${esc(s.owner_role)}</span>
+          </div>
+          <div style="font-size:12.5px;color:#334155;margin-top:4px;line-height:1.45;">${esc(s.rules_text)}</div>
+        </div>`).join("");
+    }
+
+    const apBody = $("govApprovalsTbody");
+    if (apBody) {
+      const aps = d.approvals || [];
+      apBody.innerHTML = aps.length
+        ? aps.map((a) => `
+            <tr>
+              <td style="font-size:11.5px;">${esc((a.created_at || "").replace("T", " ").slice(0, 16))}</td>
+              <td><strong>${esc(a.requester_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(a.center)}</div></td>
+              <td><strong>${esc(a.title)}</strong><div class="subtitle" style="font-size:11px;">${esc(a.kind)}</div></td>
+              <td style="font-weight:700;">${a.kind === "discount" ? `${a.amount} %` : _autoFmtF(a.amount)}</td>
+              <td><span class="badge">${esc(a.status)}</span></td>
+              <td style="white-space:nowrap;">
+                ${a.status === "pending" ? `<button type="button" class="btn btn-primary btn-sm gov-ap-dec" data-id="${a.id}" data-dec="approved">✓</button> <button type="button" class="btn btn-secondary btn-sm gov-ap-dec" data-id="${a.id}" data-dec="rejected">✕</button>` : `<span class="subtitle" style="font-size:11px;">${esc(a.decided_by || "")}</span>`}
+              </td>
+            </tr>`).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucune demande enregistrée.</td></tr>';
+
+      apBody.querySelectorAll(".gov-ap-dec").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await api(`/api/governance/approvals/${btn.dataset.id}/decide`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ decision: btn.dataset.dec }),
+            });
+            toast("Décision enregistrée.", "success");
+            loadGovernanceHub();
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+    }
+
+    const atBody = $("govAttendanceTbody");
+    if (atBody) {
+      const att = d.attendance || [];
+      atBody.innerHTML = att.length
+        ? att.map((x) => `
+            <tr>
+              <td><strong>${esc(x.full_name)}</strong></td>
+              <td>${esc(x.location)}</td>
+              <td>${esc(x.check_in_time || "—")}</td>
+              <td>${esc(x.check_out_time || "—")}</td>
+              <td><span class="badge">${esc(x.status)}</span></td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" class="empty-cell">Aucun pointage aujourd\'hui.</td></tr>';
+    }
+
+    const cBody = $("govCandidatesTbody");
+    if (cBody) {
+      const cands = d.candidates || [];
+      cBody.innerHTML = cands.length
+        ? cands.map((c) => `
+            <tr>
+              <td><strong>${esc(c.full_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(c.phone)}</div></td>
+              <td>${esc(c.target_role)}<div class="subtitle" style="font-size:11px;">${esc(c.zone)}</div></td>
+              <td>
+                <select class="input input-sm gov-cand-stage" data-id="${c.id}" style="width:120px;">
+                  ${["new", "interview", "field_test", "hired", "rejected"].map((st) => `<option value="${st}" ${c.stage === st ? "selected" : ""}>${st}</option>`).join("")}
+                </select>
+              </td>
+              <td>${c.stage !== "hired" ? `<button type="button" class="btn btn-primary btn-sm gov-hire-btn" data-id="${c.id}">🤝 Recruter</button>` : '<span class="badge" style="background:#dcfce7;color:#166534;">Dans l\'équipe</span>'}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="4" class="empty-cell">Aucun candidat pour le moment.</td></tr>';
+
+      cBody.querySelectorAll(".gov-cand-stage").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          try {
+            await api(`/api/governance/hr/candidates/${sel.dataset.id}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ stage: sel.value }),
+            });
+            toast("Étape candidat mise à jour.", "success");
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+
+      cBody.querySelectorAll(".gov-hire-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          if (!confirm("Intégrer ce candidat directement dans l'équipe opérationnelle (Routines Matin/Soir) ?")) return;
+          try {
+            await api(`/api/governance/hr/candidates/${btn.dataset.id}/hire`, { method: "POST" });
+            toast("Candidat recruté et ajouté dans Routines Équipe !", "success");
+            loadGovernanceHub();
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+    }
+
+    const ipBody = $("govInstructorPortalsTbody");
+    if (ipBody) {
+      const cohorts = acad.cohorts || [];
+      ipBody.innerHTML = cohorts.length
+        ? cohorts.map((c) => `
+            <tr>
+              <td><code>${esc(c.code)}</code></td>
+              <td><strong>${esc(c.title)}</strong></td>
+              <td>${esc(c.center)}</td>
+              <td><a href="/espace-formateur/${encodeURIComponent(c.code)}" target="_blank" class="btn btn-secondary btn-sm">👨‍🏫 Ouvrir /espace-formateur/${esc(c.code)}</a></td>
+            </tr>`).join("")
+        : '<tr><td colspan="4" class="empty-cell">Aucune cohorte active.</td></tr>';
+    }
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("govSettingsForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/governance/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        auto_approve_expense_limit: Number($("govExpLimit")?.value || 10000),
+        auto_approve_discount_pct: Number($("govDiscLimit")?.value || 5),
+        late_cutoff_time: $("govLateCutoff")?.value || "08:30",
+        codir_weekly_enabled: Boolean($("govCodirEnabled")?.checked),
+        codir_weekly_hour: $("govCodirHour")?.value || "08:00",
+      }),
+    });
+    toast("Règles de gouvernance enregistrées !", "success");
+    loadGovernanceHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("govApprovalForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const r = await api("/api/governance/approvals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requester_name: $("apReqName")?.value || "",
+        kind: $("apKind")?.value || "expense",
+        center: $("apCenter")?.value || "Global",
+        title: $("apTitle")?.value || "",
+        amount: Number($("apAmount")?.value || 0),
+      }),
+    });
+    if ($("apTitle")) $("apTitle").value = "";
+    toast(r.status === "auto_approved" ? "✅ Auto-approuvé selon seuil SOP !" : "⏳ Demande soumise à la Direction.", "success");
+    loadGovernanceHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("govSendCodirBtn")?.addEventListener("click", async () => {
+  try {
+    const r = await api("/api/governance/codir-digest/send", { method: "POST" });
+    toast(`Synthèse CODIR envoyée : ${r.wa_sent || 0} WhatsApp · ${r.email_sent || 0} Email(s)`, "success");
+  } catch (e) { toast(e.message, "error"); }
+});
+
 
 
 

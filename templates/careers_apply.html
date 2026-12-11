@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rejoindre l'Équipe — {{ workspace.name or 'MSF GROUP' }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px 14px; background: linear-gradient(135deg, #0f172a, #006e89); min-height: 100vh; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; }
+    .card { max-width: 540px; margin: 0 auto; background: #fff; border-radius: 16px; overflow: hidden; box-shadow: 0 22px 48px rgba(0, 0, 0, 0.35); }
+    .head { background: #0f172a; color: #fff; padding: 22px 24px; }
+    .head .over { font-size: 11px; letter-spacing: 1.4px; color: #93c5fd; text-transform: uppercase; font-weight: 700; }
+    .head h1 { margin: 6px 0 4px; font-size: 21px; }
+    .body { padding: 22px 24px; }
+    label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 5px; color: #334155; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; margin-bottom: 12px; font-family: inherit; }
+    button { width: 100%; padding: 13px; border: 0; border-radius: 10px; background: linear-gradient(135deg, #0f172a, #006e89); color: #fff; font-weight: 800; font-size: 15px; cursor: pointer; }
+    .msg { margin-top: 14px; padding: 12px; border-radius: 10px; font-size: 13.5px; font-weight: 700; display: none; }
+    .msg.ok { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .msg.err { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <div class="over">{{ workspace.name or 'MSF GROUP' }} · RECRUTEMENT</div>
+      <h1>💼 Rejoindre l'Équipe MSF GROUP</h1>
+      <div style="font-size:12.5px;color:#cbd5e1;">Commerciaux Terrain, Formateurs d'Anglais &amp; Conseillers · Candidature transmise directement au Professionnel RH.</div>
+    </div>
+    <div class="body">
+      <form id="applyForm">
+        <label>Nom complet *</label>
+        <input type="text" id="candName" placeholder="Nom &amp; Prénoms" required />
+        <label>Numéro WhatsApp *</label>
+        <input type="text" id="candPhone" placeholder="+228 90 00 00 00" required />
+        <label>Email</label>
+        <input type="email" id="candEmail" placeholder="candidat@..." />
+        <label>Poste souhaité</label>
+        <select id="candRole">
+          <option value="Commercial Terrain">Commercial Terrain (Commission attractive)</option>
+          <option value="Commercial Digital &amp; B2B">Commercial Digital / B2B</option>
+          <option value="Formateur d'Anglais">Formateur / Coach d'Anglais</option>
+          <option value="Accueil &amp; Assistance">Accueil &amp; Assistance Clientèle</option>
+        </select>
+        <label>Zone géographique préférée</label>
+        <input type="text" id="candZone" value="Lomé — Avédji / Agoè" />
+        <label>Expérience &amp; motivations</label>
+        <textarea id="candExp" rows="3" placeholder="Présentez brièvement votre parcours..."></textarea>
+        <button type="submit">🚀 Envoyer ma candidature</button>
+      </form>
+      <div id="msgBox" class="msg"></div>
+    </div>
+  </div>
+  <script>
+    document.getElementById("applyForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const box = document.getElementById("msgBox");
+      const r = await fetch("/rejoindre-msf/apply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          full_name: document.getElementById("candName").value,
+          phone: document.getElementById("candPhone").value,
+          email: document.getElementById("candEmail").value,
+          target_role: document.getElementById("candRole").value,
+          zone: document.getElementById("candZone").value,
+          experience_summary: document.getElementById("candExp").value
+        })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        box.className = "msg ok";
+        box.textContent = "✅ Candidature enregistrée ! Notre Professionnel RH étudie votre profil et vous contactera sur WhatsApp.";
+        document.getElementById("applyForm").reset();
+      } else {
+        box.className = "msg err";
+        box.textContent = "⚠️ " + (d.error || "Erreur lors de l'envoi.");
+      }
+    });
+  </script>
+</body>
+</html>

@@ -3644,6 +3644,137 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn(cj["certificate_code"], html_cert)
         self.assertIn("88 / 100", html_cert)
 
+    def test_45_autonomy_pack3_governance_sop_hr_portals_and_codir_digest(self):
+        from unittest.mock import patch
+        import academy_hub
+        import campaigns
+        import db
+        import wa_client
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+
+        # 1. Governance dashboard auto-seeds 5 SOPs & computes autonomy readiness score
+        r_dash = self.client.get("/api/governance/dashboard")
+        self.assertEqual(r_dash.status_code, 200)
+        gd = r_dash.get_json()
+        self.assertTrue(gd["ok"])
+        self.assertEqual(len(gd["sops"]), 5)
+        self.assertGreaterEqual(gd["score"]["score_pct"], 0)
+        self.assertLessEqual(gd["score"]["score_pct"], 100)
+
+        # 2. Delegated approvals: auto-approved under 10k limit & pending + WA alert above 10k
+        r_auto = self.client.post(
+            "/api/governance/approvals",
+            headers=hdrs,
+            json={"requester_name": "Assistante #1", "kind": "expense", "center": "Avédji", "title": "Encre imprimante", "amount": 8000},
+        )
+        self.assertEqual(r_auto.status_code, 201)
+        aj = r_auto.get_json()
+        self.assertEqual(aj["status"], "auto_approved")
+        self.assertIsNotNone(aj["auto_logged_expense_id"])
+
+        with patch.object(wa_client, "send_message", return_value={"ok": True}):
+            r_pend = self.client.post(
+                "/api/governance/approvals",
+                headers=hdrs,
+                json={"requester_name": "Pro RH", "kind": "expense", "center": "Agoè", "title": "Sonorisation Journée", "amount": 75000},
+            )
+            self.assertEqual(r_pend.status_code, 201)
+            pj = r_pend.get_json()
+            self.assertEqual(pj["status"], "pending")
+
+        r_dec = self.client.post(
+            f"/api/governance/approvals/{pj['id']}/decide",
+            headers=hdrs,
+            json={"decision": "approved", "note": "Validé pour Agoè"},
+        )
+        self.assertEqual(r_dec.status_code, 200)
+        dj = r_dec.get_json()
+        self.assertEqual(dj["status"], "approved")
+        self.assertIsNotNone(dj["auto_logged_expense_id"])
+
+        # 3. Public team check-in (/pointage-equipe) + late detection
+        r_ptg = self.client.get("/pointage-equipe")
+        self.assertEqual(r_ptg.status_code, 200)
+        r_ptp = self.client.post(
+            "/pointage-equipe/submit",
+            json={"query": "Assistante #1", "location": "Avédji", "action": "in", "time_hhmm": "09:05"},
+        )
+        self.assertEqual(r_ptp.status_code, 200)
+        self.assertEqual(r_ptp.get_json()["status"], "late")
+        r_out = self.client.post(
+            "/pointage-equipe/submit",
+            json={"query": "Assistante #1", "action": "out", "time_hhmm": "18:05"},
+        )
+        self.assertEqual(r_out.status_code, 200)
+
+        # 4. Public careers page (/rejoindre-msf) + 1-click hire into team_ops_members
+        r_car = self.client.get("/rejoindre-msf")
+        self.assertEqual(r_car.status_code, 200)
+        r_app = self.client.post(
+            "/rejoindre-msf/apply",
+            json={
+                "full_name": "Yao Recrutement",
+                "phone": "+22893445566",
+                "email": "yao@msf-test.tg",
+                "target_role": "Commercial Terrain",
+                "zone": "Agoè",
+            },
+        )
+        self.assertEqual(r_app.status_code, 201)
+        cand_id = r_app.get_json()["id"]
+
+        r_hire = self.client.post(f"/api/governance/hr/candidates/{cand_id}/hire", headers=hdrs)
+        self.assertEqual(r_hire.status_code, 200)
+        self.assertTrue(r_hire.get_json()["ok"])
+        with db.get_conn() as conn:
+            m_row = conn.execute("SELECT * FROM team_ops_members WHERE full_name = 'Yao Recrutement'").fetchone()
+        self.assertIsNotNone(m_row)
+
+        # 5. Public Student Portal (/espace-apprenant) & Instructor Portal (/espace-formateur/<code>)
+        cohorts = academy_hub.list_cohorts(1)
+        target_code = cohorts[0]["code"]
+        academy_hub.enroll_student(1, {
+            "cohort_id": cohorts[0]["id"],
+            "student_name": "Ama Apprenante",
+            "student_phone": "+22891887766",
+            "student_email": "ama@msf-test.tg",
+            "level_start": "A1",
+        })
+
+        r_sp = self.client.get("/espace-apprenant")
+        self.assertEqual(r_sp.status_code, 200)
+        r_spl = self.client.post("/espace-apprenant/lookup", json={"query": "+22891887766"})
+        self.assertEqual(r_spl.status_code, 200)
+        sp_json = r_spl.get_json()
+        self.assertTrue(sp_json["ok"])
+        self.assertEqual(sp_json["student_name"], "Ama Apprenante")
+        self.assertGreaterEqual(len(sp_json["enrollments"]), 1)
+
+        r_ip = self.client.get(f"/espace-formateur/{target_code}")
+        self.assertEqual(r_ip.status_code, 200)
+        r_ips = self.client.post(
+            f"/espace-formateur/{target_code}/session",
+            json={"session_date": "2026-12-11", "topic": "Prononciation Business"},
+        )
+        self.assertEqual(r_ips.status_code, 201)
+        sid = r_ips.get_json()["id"]
+        enr_id = sp_json["enrollments"][0]["id"]
+        r_ipa = self.client.post(
+            f"/espace-formateur/{target_code}/attendance",
+            json={"session_id": sid, "records": [{"enrollment_id": enr_id, "status": "present"}]},
+        )
+        self.assertEqual(r_ipa.status_code, 200)
+        self.assertEqual(r_ipa.get_json()["saved"], 1)
+
+        # 6. Weekly CODIR Digest dispatch
+        with patch.object(wa_client, "send_message", return_value={"ok": True}), \
+             patch.object(campaigns, "send_direct_email", return_value={"ok": True}):
+            r_cod = self.client.post("/api/governance/codir-digest/send", headers=hdrs)
+            self.assertEqual(r_cod.status_code, 200)
+            self.assertTrue(r_cod.get_json()["ok"])
+
 
 if __name__ == "__main__":
     unittest.main()

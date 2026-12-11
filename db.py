@@ -1722,6 +1722,90 @@ def init_db() -> None:
             )
             """
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS governance_sops (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                code TEXT NOT NULL,
+                title TEXT NOT NULL,
+                owner_role TEXT DEFAULT '',
+                category TEXT DEFAULT 'Opérations',
+                delegation_limit_fcfa REAL DEFAULT 0,
+                rules_text TEXT NOT NULL,
+                is_active INTEGER DEFAULT 1,
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, code)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS governance_approvals (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                requester_name TEXT NOT NULL,
+                requester_role TEXT DEFAULT '',
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL,
+                amount REAL DEFAULT 0,
+                center TEXT DEFAULT 'Global',
+                justification TEXT DEFAULT '',
+                status TEXT DEFAULT 'pending',
+                decided_by TEXT DEFAULT '',
+                decision_note TEXT DEFAULT '',
+                auto_logged_expense_id INTEGER,
+                created_at TEXT NOT NULL,
+                decided_at TEXT DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_gov_approvals_ws ON governance_approvals(workspace_id, status, created_at)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS hr_team_attendance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                member_id INTEGER,
+                full_name TEXT NOT NULL,
+                work_date TEXT NOT NULL,
+                check_in_time TEXT DEFAULT '',
+                check_out_time TEXT DEFAULT '',
+                location TEXT DEFAULT 'Avédji',
+                status TEXT DEFAULT 'present',
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                UNIQUE(workspace_id, full_name, work_date)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_hr_att_date ON hr_team_attendance(workspace_id, work_date)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS hr_candidates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                full_name TEXT NOT NULL,
+                phone TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                target_role TEXT DEFAULT 'Commercial Terrain',
+                zone TEXT DEFAULT 'Lomé',
+                experience_summary TEXT DEFAULT '',
+                stage TEXT DEFAULT 'new',
+                score INTEGER DEFAULT 0,
+                notes TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_hr_cand_ws ON hr_candidates(workspace_id, stage, created_at)"
+        )
 
         # Seed default WhatsApp templates & English test capture form
         now_seed = datetime.now().isoformat(timespec="seconds")
