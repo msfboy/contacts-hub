@@ -18,18 +18,29 @@
     h1, h2 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
     .wrap { max-width: 560px; margin: 0 auto; }
     .card { background: #fff; border: 1px solid #cde9f6; border-radius: 18px; padding: 24px; box-shadow: 0 14px 36px rgba(2,40,61,0.1); }
-    .hero { background: linear-gradient(135deg, #02283d 0%, #006e89 70%, #0e89ab 100%); border-radius: 16px; padding: 20px; color: #fff; margin-bottom: 16px; border-bottom: 3px solid #facc15; }
+    .hero { background: linear-gradient(135deg, #02283d 0%, #006e89 70%, #0e89ab 100%); border-radius: 16px; padding: 20px; color: #fff; margin-bottom: 16px; border-bottom: 3px solid #facc15; display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .msf-logo { height: 48px; width: auto; max-width: 140px; object-fit: contain; background: #fff; padding: 4px 9px; border-radius: 10px; }
+    .logo-fallback { width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0; background: rgba(255,255,255,0.12); border: 2px solid #facc15; color: #facc15; font-weight: 800; font-size: 14px; display: grid; place-items: center; }
     label.f { display: block; font-size: 12.5px; font-weight: 600; margin: 10px 0 4px; }
     input, select, textarea { width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid #b8dfee; background: #f8fcff; font-size: 14px; font-family: inherit; }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: #0e89ab; background: #fff; box-shadow: 0 0 0 3px rgba(14, 137, 171, 0.16); }
     .btn-gold { width: 100%; margin-top: 16px; border: 0; border-radius: 10px; padding: 12px; background: linear-gradient(135deg, #facc15, #eab308); color: #02283d; font-weight: 700; font-size: 14.5px; cursor: pointer; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hero">
-      <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">🌐 Réseau Commercial CBA · MSF GROUP</div>
-      <h1 style="margin:4px 0;font-size:21px;">Enregistrement Prospect Qualifié</h1>
-      <p style="margin:0;font-size:13px;color:#e0f2fe;">Transmettez un prospect au service officiel des inscriptions avec attribution automatique à l'ambassadeur référent.</p>
+      {% if workspace and workspace.logo_url %}
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('cbLogoFallback').style.display='grid';" />
+        <div id="cbLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="cbLogoFallback" class="logo-fallback">MSF</div>
+      {% endif %}
+      <div style="flex:1;min-width:210px;">
+        <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">Réseau Commercial CBA · MSF GROUP</div>
+        <h1 style="margin:4px 0;font-size:21px;">Enregistrement Prospect Qualifié</h1>
+        <p style="margin:0;font-size:13px;color:#e0f2fe;">Transmettez un prospect au service officiel des inscriptions avec attribution automatique à l'ambassadeur référent.</p>
+      </div>
     </div>
     <div class="card">
       <form id="cbaProspForm">

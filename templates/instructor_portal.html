@@ -4,26 +4,70 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Espace Formateur — {{ portal.cohort.title }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; padding: 20px 14px 48px; background: #f1f5f9; font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; }
-    .wrap { max-width: 780px; margin: 0 auto; }
-    .hero { background: linear-gradient(135deg, #0f172a 0%, #006e89 100%); color: #fff; border-radius: 16px; padding: 22px 24px; margin-bottom: 16px; }
-    .hero .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #93c5fd; font-weight: 700; }
-    .hero h1 { margin: 6px 0 4px; font-size: 20px; }
-    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 18px 20px; margin-bottom: 14px; }
-    input, select { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 13.5px; }
-    button { background: linear-gradient(135deg, #0f172a, #006e89); color: #fff; border: 0; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 13.5px; }
-    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #e2e8f0; }
+    body {
+      margin: 0; padding: 24px 14px 52px;
+      background: linear-gradient(155deg, #f6f9fc 0%, #e0f2fe 60%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 800px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      color: #fff; border-radius: 18px; padding: 24px 26px; margin-bottom: 16px;
+      border-bottom: 3px solid #facc15;
+      box-shadow: 0 18px 44px rgba(2, 40, 61, 0.22);
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    .msf-logo { height: 52px; width: auto; max-width: 145px; object-fit: contain; background: #fff; padding: 5px 10px; border-radius: 12px; }
+    .logo-fallback {
+      width: 50px; height: 50px; border-radius: 14px; flex-shrink: 0;
+      background: rgba(255,255,255,0.12); border: 2px solid #facc15;
+      color: #facc15; font-weight: 800; font-size: 15px; display: grid; place-items: center;
+    }
+    .hero .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 5px 0 4px; font-size: 20px; }
+    .card {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.12);
+      border-radius: 16px; padding: 18px 20px; margin-bottom: 14px;
+      box-shadow: 0 6px 20px rgba(2, 40, 61, 0.06);
+    }
+    input, select {
+      padding: 9px 11px; border: 1px solid #b8dfee; background: #f8fcff;
+      color: #02283d; border-radius: 9px; font-size: 13.5px; font-family: inherit;
+    }
+    input:focus, select:focus { outline: none; border-color: #0e89ab; background: #fff; box-shadow: 0 0 0 3px rgba(14, 137, 171, 0.16); }
+    button {
+      background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; border: 0;
+      padding: 10px 16px; border-radius: 9px; font-weight: 700; cursor: pointer;
+      font-size: 13.5px; font-family: inherit; box-shadow: 0 4px 12px rgba(0, 110, 137, 0.20);
+    }
+    button:hover { background: linear-gradient(135deg, #02283d, #006e89); }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #e2e8f0; }
     .toast { display: none; padding: 11px 14px; border-radius: 10px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-weight: 700; margin-bottom: 12px; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="hero">
-      <div class="over">{{ portal.workspace.name or 'MSF GROUP' }} · PORTAIL FORMATEUR</div>
-      <h1>👨‍🏫 {{ portal.cohort.title }}</h1>
-      <div style="font-size:13px;color:#e0f2fe;">Code : <code>{{ portal.cohort.code }}</code> · Centre : {{ portal.cohort.center }} · Formateur : {{ portal.cohort.instructor_name or '—' }}</div>
+      {% set ws = portal.workspace or {} %}
+      {% if ws.logo_url %}
+        <img src="{{ ws.logo_url }}" alt="{{ ws.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('ipLogoFallback').style.display='grid';" />
+        <div id="ipLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="ipLogoFallback" class="logo-fallback">MSF</div>
+      {% endif %}
+      <div style="flex:1;min-width:220px;">
+        <div class="over">{{ ws.name or 'MSF GROUP' }} · PORTAIL FORMATEUR</div>
+        <h1>{{ portal.cohort.title }}</h1>
+        <div style="font-size:13px;color:#e0f2fe;">Code : <code>{{ portal.cohort.code }}</code> · Centre : {{ portal.cohort.center }} · Formateur : {{ portal.cohort.instructor_name or '—' }}</div>
+      </div>
     </div>
 
     <div id="instToast" class="toast"></div>

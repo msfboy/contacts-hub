@@ -10,12 +10,20 @@
   <style>
     * { box-sizing: border-box; }
     body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: linear-gradient(155deg, #f8fcff 0%, #dbf3fd 60%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(155deg, #f6f9fc 0%, #dbf3fd 60%, #eef9fe 100%);
       color: #02283d;
       margin: 0;
       padding: 28px 16px;
       min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .msf-logo { height: 48px; width: auto; max-width: 140px; object-fit: contain; background: #fff; padding: 4px 9px; border-radius: 10px; }
+    .logo-fallback {
+      width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0;
+      background: rgba(255,255,255,0.12); border: 2px solid #facc15;
+      color: #facc15; font-weight: 800; font-size: 14px; display: grid; place-items: center;
     }
     .card {
       max-width: 600px;
@@ -29,7 +37,8 @@
     .hero {
       background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
       color: #fff;
-      padding: 26px 28px;
+      padding: 24px 28px;
+      border-bottom: 3px solid #facc15;
     }
     .hero h1 { margin: 0 0 6px; font-size: 22px; }
     .hero p { margin: 0; opacity: 0.92; font-size: 13.5px; }
@@ -87,10 +96,18 @@
 </head>
 <body>
   <div class="card">
-    <div class="hero">
-      <h1>📅 {{ workspace.name }}</h1>
-      <p>Réservez votre Test de Niveau gratuit ou votre Entretien d'inscription</p>
-      <span class="loc-pill">📍 {{ location }}</span>
+    <div class="hero" style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+      {% if workspace and workspace.logo_url %}
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('bkLogoFallback').style.display='grid';" />
+        <div id="bkLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="bkLogoFallback" class="logo-fallback">MSF</div>
+      {% endif %}
+      <div style="flex:1;min-width:210px;">
+        <h1>{{ workspace.name or 'MSF GROUP' }}</h1>
+        <p>Réservez votre Test de Niveau gratuit ou votre Entretien d'inscription</p>
+        <span class="loc-pill">📍 {{ location }}</span>
+      </div>
     </div>
     <div class="body">
       {% if confirmed %}
@@ -105,7 +122,7 @@
           Une confirmation WhatsApp vient d'être envoyée sur votre numéro. À très bientôt !
         </p>
         <div style="margin-top:16px;">
-          <a href="/api/booking/ics/{{ booking_ref }}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:{{ workspace.primary_color or '#2563eb' }};color:#fff;text-decoration:none;font-weight:700;font-size:13.5px;">📅 Ajouter à mon calendrier (Google / Apple / Outlook)</a>
+          <a href="/api/booking/ics/{{ booking_ref }}" style="display:inline-block;padding:11px 18px;border-radius:10px;background:{{ workspace.primary_color or '#006e89' }};color:#fff;text-decoration:none;font-weight:700;font-size:13.5px;">📅 Ajouter à mon calendrier (Google / Apple / Outlook)</a>
         </div>
       </div>
       {% else %}

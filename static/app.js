@@ -1290,6 +1290,7 @@ function statusBadge(st) {
 
 async function loadContacts() {
   updateChannelChrome();
+  if (typeof updateAdvFilterBadge === "function") updateAdvFilterBadge();
   const ch = state.contactChannel || "email";
   const isWaView = ch === "whatsapp";
   const params = getFilterParams();
@@ -1613,10 +1614,72 @@ $("attioSaveViewBtn")?.addEventListener("click", async () => {
     });
     toast(`Vue Attio "${name.trim()}" sauvegardée !`, "success");
     loadAttioViews();
+    loadContacts();
   } catch (err) {
     toast(err.message, "error");
   }
 });
+
+// ---------------- BEAUTY SHELL: COLLAPSIBLE SIDEBAR, ACCORDION & FILTERS ----------------
+function updateAdvFilterBadge() {
+  const badge = $("advFilterCount");
+  if (!badge) return;
+  const ids = ["filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain", "filterStrength"];
+  let cnt = ids.reduce((acc, id) => acc + ($(id)?.value ? 1 : 0), 0);
+  if (Number($("filterMinScore")?.value || 0) > 0) cnt += 1;
+  badge.textContent = String(cnt);
+  badge.classList.toggle("hidden", cnt === 0);
+}
+
+(function initBeautyShell() {
+  try {
+    if (localStorage.getItem("msf_sidebar_collapsed") === "1") {
+      document.body.classList.add("sidebar-collapsed");
+    }
+  } catch (_) { }
+
+  document.querySelectorAll(".nav-item").forEach((btn) => {
+    const lbl = btn.querySelector("span:not(.nav-icon):not(.nav-badge):not(.badge)")?.textContent?.trim();
+    if (lbl && !btn.title) btn.title = lbl;
+  });
+
+  $("toggleSidebarCollapseBtn")?.addEventListener("click", () => {
+    const on = document.body.classList.toggle("sidebar-collapsed");
+    try { localStorage.setItem("msf_sidebar_collapsed", on ? "1" : "0"); } catch (_) { }
+  });
+
+  try {
+    const savedGroups = JSON.parse(localStorage.getItem("msf_nav_groups") || "{}");
+    document.querySelectorAll(".nav-group[data-nav-group]").forEach((grp) => {
+      const k = grp.dataset.navGroup;
+      if (typeof savedGroups[k] === "boolean") {
+        grp.classList.toggle("collapsed", !savedGroups[k]);
+      }
+    });
+  } catch (_) { }
+
+  document.querySelectorAll(".nav-section-toggle").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const grp = btn.closest(".nav-group");
+      if (!grp) return;
+      const isCol = grp.classList.toggle("collapsed");
+      try {
+        const cur = JSON.parse(localStorage.getItem("msf_nav_groups") || "{}");
+        cur[grp.dataset.navGroup] = !isCol;
+        localStorage.setItem("msf_nav_groups", JSON.stringify(cur));
+      } catch (_) { }
+    });
+  });
+
+  $("toggleAdvFiltersBtn")?.addEventListener("click", () => {
+    $("advFiltersWrap")?.classList.toggle("collapsed");
+  });
+  ["filterMinScore", "filterStrength", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => {
+    $(id)?.addEventListener("change", updateAdvFilterBadge);
+  });
+  $("resetFiltersBtn")?.addEventListener("click", () => setTimeout(updateAdvFilterBadge, 10));
+  updateAdvFilterBadge();
+})();
 
 document.querySelectorAll("#contactChannelSwitcher .channel-tab").forEach((btn) => {
   btn.addEventListener("click", () => {
@@ -5416,11 +5479,11 @@ let currentWorkspace = null;
 function applyWorkspaceBranding(ws) {
   if (!ws) return;
   currentWorkspace = ws;
-  const name = ws.name || "ContactsHub";
-  const tagline = ws.tagline || "CRM & Centralisation Email";
-  const color = ws.primary_color || "#2563eb";
+  const name = ws.name || "MSF GROUP";
+  const tagline = ws.tagline || "Learn. Innovate. Transform.";
+  const color = ws.primary_color || "#006e89";
   document.documentElement.style.setProperty("--primary", color);
-  document.title = `${name} — Plateforme CRM & Emailing`;
+  document.title = `${name} — Plateforme de Pilotage, CRM & Académie`;
   if ($("brandName")) $("brandName").textContent = name;
   if ($("mobileBrandTitle")) $("mobileBrandTitle").textContent = name;
   if ($("brandTagline")) $("brandTagline").textContent = tagline;

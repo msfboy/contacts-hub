@@ -30,6 +30,8 @@
       gap: 12px;
     }
     .brand { display: flex; align-items: center; gap: 14px; }
+    .msf-logo { height: 42px; width: auto; max-width: 130px; object-fit: contain; background: #fff; padding: 4px 8px; border-radius: 10px; }
+    .logo-fallback { width: 42px; height: 42px; border-radius: 10px; background: linear-gradient(135deg, #02283d, #006e89); border: 2px solid #d4af37; color: #f5d77a; font-weight: 800; font-size: 13px; display: grid; place-items: center; }
     .brand-badge {
       background: linear-gradient(135deg, #d4af37, #9a7420);
       color: #070a12;
@@ -125,9 +127,15 @@
 <body>
   <header class="topbar">
     <div class="brand">
+      {% if workspace and workspace.logo_url %}
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('wrLogoFallback').style.display='grid';" />
+        <div id="wrLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="wrLogoFallback" class="logo-fallback">MSF</div>
+      {% endif %}
       <span class="brand-badge">👑 WAR ROOM</span>
       <div>
-        <h1 id="wrBrand">{{ workspace.name }}</h1>
+        <h1 id="wrBrand">{{ workspace.name or 'MSF GROUP' }}</h1>
         <div class="live-pill"><span class="dot"></span> LIVE TELEMETRY · ACTUALISATION 15s</div>
       </div>
     </div>

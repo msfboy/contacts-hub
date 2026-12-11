@@ -4157,6 +4157,39 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertGreaterEqual(len(sj2["events"]), 1)
         self.assertGreaterEqual(len(sj2["cohorts"]), 1)
 
+    def test_50_beauty_metamorphosis_ui_and_portals(self):
+        # 1. Main app shell HTML has SVG sidebar icons, collapsible rail, accordion groups, collapsible filters & MSF branding
+        r_idx = self.client.get("/")
+        self.assertEqual(r_idx.status_code, 200)
+        idx_html = r_idx.get_data(as_text=True)
+        for tok in (
+            "toggleSidebarCollapseBtn",
+            "toggleAdvFiltersBtn",
+            "advFiltersWrap",
+            "nav-section-toggle",
+            "styles.css?v=20261211-beauty-msf",
+            "app.js?v=20261211-beauty-msf",
+            "<svg ",
+            "MSF GROUP",
+        ):
+            self.assertIn(tok, idx_html)
+
+        # 2. CSS Design System & full Boardroom support
+        r_css = self.client.get("/static/styles.css")
+        self.assertEqual(r_css.status_code, 200)
+        css_txt = r_css.get_data(as_text=True)
+        r_css.close()
+        for tok in ("#006e89", "#02283d", "sidebar-collapsed", "body.boardroom-mode .attio-views-bar", "adv-filters-wrap"):
+            self.assertIn(tok, css_txt)
+
+        # 3. Five upgraded public portals return 200 with MSF typography + logo fallback
+        for url in ("/espace-apprenant", "/espace-formateur/HOMEKIDS-2027", "/rdv", "/cba/prospect", "/war-room"):
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 200, f"Portal failed: {url}")
+            txt = resp.get_data(as_text=True)
+            self.assertIn("Plus Jakarta Sans", txt, f"Missing display font on {url}")
+            self.assertTrue("msf-logo" in txt or "logo-fallback" in txt, f"Missing MSF logo markup on {url}")
+
 
 if __name__ == "__main__":
     unittest.main()
