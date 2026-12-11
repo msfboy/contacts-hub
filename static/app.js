@@ -190,6 +190,7 @@ function switchTab(tab) {
   if (tab === "pilotage-exec") loadPilotageExecHub();
   if (tab === "team-ops") loadTeamOpsHub();
   if (tab === "autonomy") loadAutonomyHub();
+  if (tab === "academy") loadAcademyHub();
   if (tab === "quality") loadDuplicates();
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
@@ -11933,10 +11934,11 @@ function switchAutoSubtab(sub) {
   document.querySelectorAll("#autoSubtabs .subtab-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.autoSub === sub);
   });
-  ["ops", "finance", "payroll", "stock"].forEach((k) => {
+  ["ops", "finance", "payroll", "stock", "gateway"].forEach((k) => {
     const p = $(`auto-sub-${k}`);
     if (p) p.classList.toggle("active", k === sub);
   });
+  if (sub === "gateway") loadAutoGatewayTab();
 }
 
 document.querySelectorAll("#autoSubtabs .subtab-btn").forEach((b) => {
@@ -12352,5 +12354,298 @@ $("autoStockMoveForm")?.addEventListener("submit", async (ev) => {
     loadAutonomyHub();
   } catch (e) { toast(e.message, "error"); }
 });
+
+// ---------------- PASSERELLE MOBILE MONEY 24/7 ----------------
+async function loadAutoGatewayTab() {
+  try {
+    const [cfg, sessRes] = await Promise.all([
+      api("/api/payments/gateway"),
+      api("/api/payments/gateway/sessions"),
+    ]);
+    if ($("autoGwEnabled")) $("autoGwEnabled").checked = Boolean(cfg.enabled);
+    if ($("autoGwProvider")) $("autoGwProvider").value = cfg.provider || "fedapay";
+    if ($("autoGwMode")) $("autoGwMode").value = cfg.mode || "sandbox";
+    if ($("autoGwPublicKey")) $("autoGwPublicKey").value = cfg.public_key || "";
+    if ($("autoGwSiteId")) $("autoGwSiteId").value = cfg.site_id || "";
+    if ($("autoGwUrlTpl")) $("autoGwUrlTpl").value = cfg.checkout_url_template || "";
+    if ($("autoGwAutoReceipt")) $("autoGwAutoReceipt").checked = Boolean(cfg.auto_send_receipt !== false);
+    if ($("autoGwWebhookUrl")) $("autoGwWebhookUrl").value = cfg.webhook_url || "";
+
+    const tb = $("autoGwSessionsTbody");
+    if (tb) {
+      const list = sessRes.sessions || [];
+      tb.innerHTML = list.length
+        ? list.map((s) => `
+            <tr>
+              <td style="font-size:11.5px;white-space:nowrap;">${esc((s.created_at || "").replace("T", " ").slice(0, 16))}</td>
+              <td><code>${esc(s.order_ref || s.tx_reference || "")}</code></td>
+              <td>${esc(s.customer_name || "—")}</td>
+              <td style="font-weight:700;">${_autoFmtF(s.amount)}</td>
+              <td><span class="badge">${esc(s.provider)}</span></td>
+              <td>${s.status === "paid" ? '<span class="badge" style="background:#dcfce7;color:#166534;">✅ Payé</span>' : '<span class="badge">⏳ En attente</span>'}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucune session en ligne générée.</td></tr>';
+    }
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("autoGatewayForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const body = {
+      enabled: Boolean($("autoGwEnabled")?.checked),
+      provider: $("autoGwProvider")?.value || "fedapay",
+      mode: $("autoGwMode")?.value || "sandbox",
+      public_key: $("autoGwPublicKey")?.value || "",
+      site_id: $("autoGwSiteId")?.value || "",
+      checkout_url_template: $("autoGwUrlTpl")?.value || "",
+      auto_send_receipt: Boolean($("autoGwAutoReceipt")?.checked),
+    };
+    const sk = ($("autoGwSecretKey")?.value || "").trim();
+    const ws = ($("autoGwWebhookSecret")?.value || "").trim();
+    if (sk) body.secret_key = sk;
+    if (ws) body.webhook_secret = ws;
+    const res = await api("/api/payments/gateway", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if ($("autoGwWebhookUrl")) $("autoGwWebhookUrl").value = res.webhook_url || "";
+    if ($("autoGwSecretKey")) $("autoGwSecretKey").value = "";
+    toast("Passerelle Mobile Money enregistrée !", "success");
+    loadAutoGatewayTab();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("autoGwCopyWebhookBtn")?.addEventListener("click", () => {
+  const val = $("autoGwWebhookUrl")?.value || "";
+  if (!val) return;
+  navigator.clipboard?.writeText(val);
+  toast("URL Webhook copiée !", "success");
+});
+
+$("autoGwSimulateBtn")?.addEventListener("click", async () => {
+  try {
+    const r = await api("/api/payments/gateway/simulate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ amount: 10000, customer_name: "Client Test Mobile Money", course_name: "Livre Zéro Blocage (Test)" }),
+    });
+    toast(`Paiement automatique simulé · Reçu ${r.receipt_num || "OK"} !`, "success");
+    loadAutoGatewayTab();
+    loadAutonomyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+// ==============================================================================
+// PACK AUTONOMIE #2 — ACADEMIE, COHORTES, PRESENCES & CERTIFICATS OFFICIELS
+// ==============================================================================
+function switchAcadSubtab(sub) {
+  document.querySelectorAll("#acadSubtabs .subtab-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.acadSub === sub);
+  });
+  ["cohorts", "sessions", "certs"].forEach((k) => {
+    const p = $(`acad-sub-${k}`);
+    if (p) p.classList.toggle("active", k === sub);
+  });
+}
+
+document.querySelectorAll("#acadSubtabs .subtab-btn").forEach((b) => {
+  b.addEventListener("click", () => switchAcadSubtab(b.dataset.acadSub));
+});
+
+async function loadAcademyHub() {
+  try {
+    const d = await api("/api/academy/dashboard");
+    const k = d.kpis || {};
+    if ($("acadKpiCohorts")) $("acadKpiCohorts").textContent = String(k.active_cohorts ?? 0);
+    if ($("acadKpiStudents")) $("acadKpiStudents").textContent = String(k.total_students ?? 0);
+    if ($("acadKpiAttendance")) $("acadKpiAttendance").textContent = `${k.avg_attendance_pct ?? 100} %`;
+    if ($("acadKpiCerts")) $("acadKpiCerts").textContent = String(k.certificates_issued ?? 0);
+    if ($("sessDate") && !$("sessDate").value) $("sessDate").value = new Date().toISOString().slice(0, 10);
+
+    const cohorts = d.cohorts || [];
+    const optHtml = cohorts.map((c) => `<option value="${c.id}">${esc(c.code)} — ${esc(c.title)} (${esc(c.center)})</option>`).join("");
+    if ($("enrCohortSelect")) $("enrCohortSelect").innerHTML = optHtml;
+    if ($("sessCohortSelect")) $("sessCohortSelect").innerHTML = optHtml;
+
+    const cBody = $("acadCohortsTbody");
+    if (cBody) {
+      cBody.innerHTML = cohorts.length
+        ? cohorts.map((c) => `
+            <tr>
+              <td><code>${esc(c.code)}</code></td>
+              <td><strong>${esc(c.title)}</strong><div class="subtitle" style="font-size:11px;">${esc(c.schedule_label || "")}</div></td>
+              <td><span class="badge">${esc(c.center)}</span></td>
+              <td>${esc(c.instructor_name || "—")}</td>
+              <td><strong>${c.enrolled_count || 0}</strong> / ${c.capacity || 30}</td>
+              <td>${c.sessions_count || 0}</td>
+              <td>${c.certified_count || 0}</td>
+            </tr>`).join("")
+        : '<tr><td colspan="7" class="empty-cell">Aucune cohorte.</td></tr>';
+    }
+
+    const enrolls = d.enrollments || [];
+    const eBody = $("acadEnrollmentsTbody");
+    if (eBody) {
+      eBody.innerHTML = enrolls.length
+        ? enrolls.map((e) => `
+            <tr data-eid="${e.id}">
+              <td><strong>${esc(e.student_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(e.student_phone || e.student_email || "")}</div></td>
+              <td><code>${esc(e.cohort_code || "")}</code> ${esc(e.cohort_title || "")}</td>
+              <td><span class="badge">${e.attendance_pct ?? 100} % (${e.sessions_attended || 0}/${e.sessions_total || 0})</span></td>
+              <td style="white-space:nowrap;">${esc(e.level_start)} → <input type="text" class="input input-sm acad-lvl-end" style="width:65px;display:inline-block;" value="${esc(e.level_end || e.level_start)}" /></td>
+              <td><input type="number" class="input input-sm acad-score-end" style="width:75px;" min="0" max="100" value="${Math.round(e.score_end || 0)}" /></td>
+              <td>${e.certificate_code ? `<a href="/certificat/${encodeURIComponent(e.certificate_code)}" target="_blank" class="badge" style="background:#dcfce7;color:#166534;">🎓 ${esc(e.certificate_code)}</a>` : `<span class="badge">${esc(e.status)}</span>`}</td>
+              <td style="white-space:nowrap;">
+                <button type="button" class="btn btn-secondary btn-sm acad-save-eval" data-id="${e.id}" title="Enregistrer niveau/score">💾</button>
+                <button type="button" class="btn btn-primary btn-sm acad-cert-btn" data-id="${e.id}" title="Délivrer certificat PDF &amp; envoyer">🎓 Certifier</button>
+              </td>
+            </tr>`).join("")
+        : '<tr><td colspan="7" class="empty-cell">Aucun apprenant inscrit.</td></tr>';
+
+      eBody.querySelectorAll(".acad-save-eval").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const eid = btn.dataset.id;
+          const tr = eBody.querySelector(`tr[data-eid="${eid}"]`);
+          try {
+            await api(`/api/academy/enrollments/${eid}`, {
+              method: "PUT",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                level_end: tr?.querySelector(".acad-lvl-end")?.value || "B1",
+                score_end: Number(tr?.querySelector(".acad-score-end")?.value || 0),
+              }),
+            });
+            toast("Évaluation mise à jour.", "success");
+            loadAcademyHub();
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+
+      eBody.querySelectorAll(".acad-cert-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const eid = btn.dataset.id;
+          try {
+            const res = await api(`/api/academy/enrollments/${eid}/certificate`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ send_notifications: true }),
+            });
+            toast(`Certificat délivré : ${res.certificate_code}`, "success");
+            loadAcademyHub();
+            if (res.cert_url) window.open(res.cert_url, "_blank", "noopener");
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+    }
+
+    const sessList = d.sessions || [];
+    const sBody = $("acadSessionsTbody");
+    if (sBody) {
+      sBody.innerHTML = sessList.length
+        ? sessList.map((s) => `
+            <tr>
+              <td>${esc(s.session_date)}</td>
+              <td>${esc(s.cohort_title || "")}</td>
+              <td><strong>${esc(s.topic)}</strong></td>
+              <td><span class="badge">${s.present_count || 0} présent(s)</span></td>
+              <td style="white-space:nowrap;">
+                <a href="/presence/${encodeURIComponent(s.checkin_token)}" target="_blank" class="btn btn-secondary btn-sm">📱 Ouvrir Pointage QR</a>
+                <button type="button" class="icon-btn acad-copy-qr" data-tok="${esc(s.checkin_token)}" title="Copier lien pointage">🔗</button>
+              </td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" class="empty-cell">Aucune séance créée.</td></tr>';
+
+      sBody.querySelectorAll(".acad-copy-qr").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const u = `${window.location.origin}/presence/${btn.dataset.tok}`;
+          navigator.clipboard?.writeText(u);
+          toast("Lien pointage mobile copié !", "success");
+        });
+      });
+    }
+
+    const certs = d.certificates || [];
+    const certBody = $("acadCertsTbody");
+    if (certBody) {
+      certBody.innerHTML = certs.length
+        ? certs.map((c) => `
+            <tr>
+              <td><code>${esc(c.certificate_code)}</code></td>
+              <td><strong>${esc(c.student_name)}</strong></td>
+              <td>${esc(c.course_name || c.cohort_title || "")}</td>
+              <td>${esc(c.level_start)} → <strong>${esc(c.level_end || c.level_start)}</strong> (${Math.round(c.score_end || 0)}/100 · ${c.attendance_pct ?? 100} %)</td>
+              <td>${esc(c.certificate_issued_at || "")}</td>
+              <td><a href="/certificat/${encodeURIComponent(c.certificate_code)}" target="_blank" class="btn btn-primary btn-sm">🏆 Voir / PDF</a></td>
+            </tr>`).join("")
+        : '<tr><td colspan="6" class="empty-cell">Aucun certificat émis pour le moment.</td></tr>';
+    }
+  } catch (e) { toast(e.message, "error"); }
+}
+
+$("acadRefreshBtn")?.addEventListener("click", loadAcademyHub);
+
+$("acadCohortForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/academy/cohorts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        code: $("cohCode")?.value || "",
+        center: $("cohCenter")?.value || "Avédji",
+        title: $("cohTitle")?.value || "",
+        instructor_name: $("cohInstructor")?.value || "",
+        tuition_fee: Number($("cohFee")?.value || 0),
+      }),
+    });
+    if ($("cohTitle")) $("cohTitle").value = "";
+    if ($("cohCode")) $("cohCode").value = "";
+    toast("Cohorte créée !", "success");
+    loadAcademyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("acadEnrollForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/academy/enrollments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cohort_id: Number($("enrCohortSelect")?.value || 0),
+        student_name: $("enrName")?.value || "",
+        student_phone: $("enrPhone")?.value || "",
+        student_email: $("enrEmail")?.value || "",
+        level_start: $("enrLevel")?.value || "A1",
+      }),
+    });
+    if ($("enrName")) $("enrName").value = "";
+    if ($("enrPhone")) $("enrPhone").value = "";
+    if ($("enrEmail")) $("enrEmail").value = "";
+    toast("Apprenant inscrit dans la cohorte !", "success");
+    loadAcademyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
+$("acadSessionForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    await api("/api/academy/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        cohort_id: Number($("sessCohortSelect")?.value || 0),
+        session_date: $("sessDate")?.value || "",
+        topic: $("sessTopic")?.value || "",
+      }),
+    });
+    if ($("sessTopic")) $("sessTopic").value = "";
+    toast("Séance créée avec lien QR de pointage !", "success");
+    loadAcademyHub();
+  } catch (e) { toast(e.message, "error"); }
+});
+
 
 

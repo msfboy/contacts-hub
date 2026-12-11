@@ -469,7 +469,7 @@ def export_cashbook_xlsx(workspace_id: int = 1, month: str = "") -> bytes:
 # #5 Online Payment Gateway (FedaPay / CinetPay / PayGate / Stripe / Custom)
 # ---------------------------------------------------------------------------
 
-VALID_GATEWAY_PROVIDERS = {"fedapay", "cinetpay", "paygate", "stripe", "custom_link"}
+VALID_GATEWAY_PROVIDERS = {"fedapay", "cinetpay", "paygate", "kkiapay", "stripe", "custom_link"}
 
 
 def _gw_key(workspace_id: int) -> str:
@@ -489,6 +489,9 @@ def get_gateway_config(workspace_id: int = 1, include_secrets: bool = False) -> 
     out = {
         "enabled": bool(cfg.get("enabled", False)),
         "provider": cfg.get("provider") or "fedapay",
+        "mode": cfg.get("mode") if cfg.get("mode") in ("sandbox", "live") else "sandbox",
+        "site_id": cfg.get("site_id") or "",
+        "auto_send_receipt": bool(cfg.get("auto_send_receipt", True)),
         "public_key": cfg.get("public_key") or "",
         "checkout_url_template": cfg.get("checkout_url_template") or "",
         "instructions": cfg.get("instructions") or "",
@@ -506,6 +509,9 @@ def save_gateway_config(workspace_id: int, data: Dict[str, Any]) -> Dict[str, An
     provider = str(data.get("provider") or prev.get("provider") or "fedapay").strip().lower()
     if provider not in VALID_GATEWAY_PROVIDERS:
         provider = "custom_link"
+    mode = str(data.get("mode") or prev.get("mode") or "sandbox").strip().lower()
+    if mode not in ("sandbox", "live"):
+        mode = "sandbox"
     secret_key = str(data.get("secret_key") or "").strip() or prev.get("secret_key", "")
     webhook_secret = str(data.get("webhook_secret") or "").strip() or prev.get("webhook_secret", "")
     if not webhook_secret:
@@ -513,6 +519,9 @@ def save_gateway_config(workspace_id: int, data: Dict[str, Any]) -> Dict[str, An
     payload = {
         "enabled": bool(data.get("enabled", prev.get("enabled", False))),
         "provider": provider,
+        "mode": mode,
+        "site_id": str(data.get("site_id") if data.get("site_id") is not None else prev.get("site_id", "")).strip(),
+        "auto_send_receipt": bool(data.get("auto_send_receipt", prev.get("auto_send_receipt", True))),
         "public_key": str(data.get("public_key") if data.get("public_key") is not None else prev.get("public_key", "")).strip(),
         "checkout_url_template": str(
             data.get("checkout_url_template")
@@ -550,29 +559,247 @@ def build_payment_link(
     return url
 
 
+def create_gateway_checkout(
+    workspace_id: int,
+    amount: float,
+    ref: str = "",
+    customer_name: str = "",
+    customer_email: str = "",
+    customer_phone: str = "",
+    description: str = "Paiement MSF GROUP",
+    base_url: str = "",
+    provider: Optional[str] = None,
+) -> Dict[str, Any]:
+    import requests
+
+    ws_id = int(workspace_id or 1)
+    cfg = get_gateway_config(ws_id, include_secrets=True)
+    if not cfg.get("enabled"):
+        return {"ok": False, "error": "Passerelle de paiement en ligne désactivée."}
+    try:
+        amt = int(round(float(amount or 0)))
+    except (TypeError, ValueError):
+        amt = 0
+    if amt <= 0:
+        return {"ok": False, "error": "Montant invalide (> 0 requis)."}
+
+    prov = (provider or cfg.get("provider") or "fedapay").strip().lower()
+    if prov not in VALID_GATEWAY_PROVIDERS:
+        prov = cfg.get("provider") or "custom_link"
+    order_ref = (ref or f"PAY-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}").strip()[:80]
+    ws = db.get_workspace(ws_id)
+    pub = (base_url or ws.get("public_base_url") or "").strip().rstrip("/") or "https://web-production-fd47a0da.up.railway.app"
+    notify_url = f"{pub}/api/webhooks/gateway/{prov}?ws={ws_id}&secret={quote_plus(cfg.get('webhook_secret') or '')}"
+    return_url = f"{pub}/catalogue?paid_ref={quote_plus(order_ref)}"
+
+    checkout_url = ""
+    tx_ref = order_ref
+    raw_resp = ""
+    parts = (customer_name or "Client MSF").strip().split(" ", 1)
+    fname = parts[0]
+    lname = parts[1] if len(parts) > 1 else "Client"
+
+    if prov == "paygate":
+        token = (cfg.get("public_key") or cfg.get("secret_key") or "").strip()
+        if not token:
+            return {"ok": False, "error": "Jeton PayGateGlobal manquant (clé publique / auth_token)."}
+        checkout_url = (
+            f"https://paygateglobal.com/v1/page?token={quote_plus(token)}"
+            f"&amount={amt}&description={quote_plus(description[:120])}"
+            f"&identifier={quote_plus(order_ref)}&url={quote_plus(return_url)}"
+        )
+    elif prov == "fedapay":
+        skey = (cfg.get("secret_key") or "").strip()
+        if skey:
+            api_base = "https://sandbox-api.fedapay.com/v1" if cfg.get("mode") == "sandbox" else "https://api.fedapay.com/v1"
+            hdrs = {"Authorization": f"Bearer {skey}", "Content-Type": "application/json"}
+            tx_payload: Dict[str, Any] = {
+                "description": description[:160],
+                "amount": amt,
+                "currency": {"iso": "XOF"},
+                "callback_url": return_url,
+                "custom_metadata": {"order_ref": order_ref},
+            }
+            if customer_email or customer_phone or customer_name:
+                cust: Dict[str, Any] = {"firstname": fname, "lastname": lname}
+                if customer_email:
+                    cust["email"] = customer_email
+                if customer_phone:
+                    cust["phone_number"] = {"number": customer_phone, "country": "tg"}
+                tx_payload["customer"] = cust
+            try:
+                r = requests.post(f"{api_base}/transactions", json=tx_payload, headers=hdrs, timeout=15)
+                raw_resp = r.text[:800]
+                rj = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
+                tx_obj = rj.get("v1/transaction") or rj.get("transaction") or rj
+                tid = tx_obj.get("id") if isinstance(tx_obj, dict) else None
+                if tid:
+                    tx_ref = str(tx_obj.get("reference") or tid)
+                    r_tok = requests.post(f"{api_base}/transactions/{tid}/token", headers=hdrs, timeout=15)
+                    tj = r_tok.json() if r_tok.status_code in (200, 201) else {}
+                    checkout_url = (tj.get("url") or "").strip()
+            except Exception as exc:
+                raw_resp = str(exc)[:400]
+        if not checkout_url:
+            checkout_url = build_payment_link(amt, ref=order_ref, customer_name=customer_name, workspace_id=ws_id)
+    elif prov == "cinetpay":
+        apikey = (cfg.get("secret_key") or cfg.get("public_key") or "").strip()
+        site_id = (cfg.get("site_id") or "").strip()
+        if apikey and site_id:
+            try:
+                r = requests.post(
+                    "https://api-checkout.cinetpay.com/v2/payment",
+                    json={
+                        "apikey": apikey,
+                        "site_id": site_id,
+                        "transaction_id": order_ref,
+                        "amount": amt,
+                        "currency": "XOF",
+                        "description": description[:120],
+                        "notify_url": notify_url,
+                        "return_url": return_url,
+                        "channels": "ALL",
+                        "customer_name": fname,
+                        "customer_surname": lname,
+                        "customer_email": customer_email or "client@msfgroup.tg",
+                        "customer_phone_number": customer_phone or "+22890000000",
+                    },
+                    timeout=15,
+                )
+                raw_resp = r.text[:800]
+                rj = r.json()
+                checkout_url = ((rj.get("data") or {}).get("payment_url") or "").strip()
+            except Exception as exc:
+                raw_resp = str(exc)[:400]
+        if not checkout_url:
+            checkout_url = build_payment_link(amt, ref=order_ref, customer_name=customer_name, workspace_id=ws_id)
+    else:
+        checkout_url = build_payment_link(amt, ref=order_ref, customer_name=customer_name, workspace_id=ws_id)
+
+    if not checkout_url:
+        return {"ok": False, "error": f"Impossible de générer l'URL de paiement ({prov}). Vérifiez vos clés ou le modèle d'URL.", "detail": raw_resp}
+
+    now = _now()
+    with db.get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO payment_gateway_sessions (
+                workspace_id, provider, order_ref, tx_reference, amount, currency,
+                customer_name, customer_phone, customer_email, description,
+                checkout_url, status, raw_response, created_at
+            ) VALUES (?, ?, ?, ?, ?, 'XOF', ?, ?, ?, ?, ?, 'pending', ?, ?)
+            """,
+            (
+                ws_id, prov, order_ref, tx_ref, float(amt),
+                customer_name, customer_phone, customer_email, description[:200],
+                checkout_url, raw_resp[:800], now,
+            ),
+        )
+        sid = cur.lastrowid
+
+    return {
+        "ok": True,
+        "session_id": sid,
+        "provider": prov,
+        "order_ref": order_ref,
+        "tx_reference": tx_ref,
+        "checkout_url": checkout_url,
+    }
+
+
+def list_gateway_sessions(workspace_id: int = 1, limit: int = 50) -> List[Dict[str, Any]]:
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM payment_gateway_sessions
+            WHERE COALESCE(workspace_id, 1) = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (int(workspace_id or 1), int(limit)),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def _verify_gateway_signature(expected_secret: str, raw_body: bytes, signature: str) -> bool:
+    sig = (signature or "").strip()
+    if not sig:
+        return False
+    expected_hmac = hmac.new(expected_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
+    if (
+        hmac.compare_digest(sig, expected_secret)
+        or hmac.compare_digest(sig.lower(), expected_hmac.lower())
+        or hmac.compare_digest(sig.lower(), f"sha256={expected_hmac.lower()}")
+    ):
+        return True
+    # FedaPay style: "t=1700000000,s=<hmac(secret, f'{t}.'.encode() + raw_body)>"
+    if "t=" in sig and "s=" in sig:
+        parts = {}
+        for item in sig.split(","):
+            if "=" in item:
+                k, v = item.strip().split("=", 1)
+                parts[k.strip()] = v.strip()
+        ts = parts.get("t", "")
+        s_val = parts.get("s", "")
+        if ts and s_val:
+            signed_payload = f"{ts}.".encode("utf-8") + raw_body
+            fp_hmac = hmac.new(expected_secret.encode("utf-8"), signed_payload, hashlib.sha256).hexdigest()
+            if hmac.compare_digest(s_val.lower(), fp_hmac.lower()):
+                return True
+    return False
+
+
+def _send_auto_gateway_receipt(ws_id: int, pay_res: Dict[str, Any], student_name: str, student_phone: str, student_email: str, course_name: str, amount: float, method: str, tx_ref: str) -> None:
+    try:
+        ws = db.get_workspace(ws_id)
+        ws_name = ws.get("name") or "MSF GROUP"
+        currency = ws.get("currency") or "FCFA"
+        rnum = pay_res.get("receipt_num") or tx_ref
+        if student_phone:
+            msg = (
+                f"✅ *PAIEMENT CONFIRMÉ — {ws_name}*\n"
+                f"Merci {student_name.split(' ')[0]} !\n"
+                f"• Reçu officiel : *{rnum}*\n"
+                f"• Offre : {course_name}\n"
+                f"• Montant : *{_fmt_money(amount, currency)}*\n"
+                f"• Canal : {method} (Réf: {tx_ref})\n\n"
+                f"Votre règlement a été enregistré automatiquement 24/7. 🙏"
+            )
+            wa_client.send_message(phone=student_phone, text=msg)
+        if student_email and "@" in student_email:
+            import campaigns
+            body_html = (
+                f"<div style='font-family:Arial,sans-serif;max-width:580px;margin:0 auto;border:1px solid #cbd5e1;border-radius:12px;overflow:hidden;'>"
+                f"<div style='background:#0f172a;color:#fff;padding:18px 22px;'><h2 style='margin:0;font-size:18px;'>✅ Reçu de Paiement Automatique — {ws_name}</h2></div>"
+                f"<div style='padding:20px 22px;color:#0f172a;font-size:14px;line-height:1.55;'>"
+                f"<p>Bonjour <strong>{student_name}</strong>,</p>"
+                f"<p>Nous confirmons la réception de votre paiement en ligne :</p>"
+                f"<ul><li>N° Reçu : <strong>{rnum}</strong></li><li>Offre : <strong>{course_name}</strong></li>"
+                f"<li>Montant : <strong>{_fmt_money(amount, currency)}</strong></li><li>Référence : <strong>{tx_ref}</strong></li></ul>"
+                f"<p>Merci pour votre confiance !</p></div></div>"
+            )
+            campaigns.send_direct_email(to_email=student_email, subject=f"[{ws_name}] Reçu {rnum} — Paiement confirmé", body=body_html, to_name=student_name, workspace_id=ws_id)
+    except Exception:
+        pass
+
+
 def process_gateway_webhook(
     provider: str,
     payload: Dict[str, Any],
     raw_body: bytes,
     signature: str = "",
     workspace_id: int = 1,
+    base_url: str = "",
 ) -> Dict[str, Any]:
     cfg = get_gateway_config(workspace_id, include_secrets=True)
     expected_secret = (cfg.get("webhook_secret") or "").strip()
     if not expected_secret:
         return {"ok": False, "error": "Passerelle non configurée (secret webhook manquant).", "status": 403}
 
-    sig = (signature or "").strip()
-    expected_hmac = hmac.new(expected_secret.encode("utf-8"), raw_body, hashlib.sha256).hexdigest()
-    valid = (
-        hmac.compare_digest(sig, expected_secret)
-        or hmac.compare_digest(sig.lower(), expected_hmac.lower())
-        or hmac.compare_digest(sig.lower(), f"sha256={expected_hmac.lower()}")
-    )
-    if not valid:
+    if not _verify_gateway_signature(expected_secret, raw_body, signature):
         return {"ok": False, "error": "Signature webhook invalide.", "status": 401}
 
-    # Normalize common fields across FedaPay / CinetPay / PayGate / Stripe / Custom
+    # Normalize common fields across FedaPay / CinetPay / PayGate / Kkiapay / Stripe / Custom
     entity = payload.get("entity") if isinstance(payload.get("entity"), dict) else payload
     status_val = str(entity.get("status") or payload.get("status") or "approved").strip().lower()
     if status_val not in ("approved", "paid", "succeeded", "completed", "accepted", "success", "00"):
@@ -602,25 +829,108 @@ def process_gateway_webhook(
         or f"{provider.upper()}-{secrets.token_hex(4).upper()}"
     ).strip()
 
+    custom_meta = entity.get("custom_metadata") if isinstance(entity.get("custom_metadata"), dict) else {}
+    meta = entity.get("metadata") if isinstance(entity.get("metadata"), dict) else {}
+    order_ref = str(
+        entity.get("order_ref")
+        or entity.get("identifier")
+        or entity.get("cpm_trans_id")
+        or custom_meta.get("order_ref")
+        or meta.get("order_ref")
+        or ""
+    ).strip()
+
     prov_label = {
         "fedapay": "FedaPay (En ligne)",
         "cinetpay": "CinetPay (En ligne)",
         "paygate": "PayGate (Mobile Money)",
+        "kkiapay": "Kkiapay (Mobile Money)",
         "stripe": "Stripe (Carte)",
         "custom_link": "Paiement en ligne",
     }.get(provider.lower(), f"{provider} (En ligne)")
 
-    res = create_payment({
-        "student_name": str(student_name),
-        "student_phone": str(student_phone),
-        "student_email": str(student_email),
-        "course_name": str(course_name),
-        "total_fee": float(entity.get("total_fee") or amount),
-        "amount_paid": amount,
-        "payment_method": prov_label,
-        "payment_ref": tx_ref,
-        "notes": f"Encaissement automatique via {prov_label}",
-        "workspace_id": workspace_id,
-    })
+    fulfilled_type = "direct_payment"
+    res: Dict[str, Any] = {"ok": False}
+
+    # 1. Auto-fulfill matching Catalog Order (Ebook/Training delivery + stock + rep commission)
+    if order_ref:
+        with db.get_conn() as conn:
+            cat_row = conn.execute(
+                "SELECT id FROM catalog_orders WHERE COALESCE(workspace_id, 1) = ? AND order_ref = ? LIMIT 1",
+                (int(workspace_id or 1), order_ref),
+            ).fetchone()
+            ev_row = None if cat_row else conn.execute(
+                "SELECT * FROM event_registrations WHERE ticket_code = ? LIMIT 1",
+                (order_ref,),
+            ).fetchone()
+        if cat_row:
+            import catalog_hub
+            res = catalog_hub.confirm_order_payment(int(cat_row["id"]), payment_ref=tx_ref, base_url=base_url)
+            fulfilled_type = "catalog_order"
+        elif ev_row:
+            ev = dict(ev_row)
+            with db.get_conn() as conn:
+                conn.execute(
+                    "UPDATE event_registrations SET payment_status = 'paid', payment_ref = ? WHERE id = ?",
+                    (tx_ref, ev["id"]),
+                )
+            res = create_payment({
+                "student_name": ev.get("full_name") or str(student_name),
+                "student_phone": ev.get("phone") or str(student_phone),
+                "student_email": ev.get("email") or str(student_email),
+                "course_name": f"Billet Événement ({order_ref})",
+                "total_fee": amount or float(ev.get("amount_paid") or 0),
+                "amount_paid": amount or float(ev.get("amount_paid") or 0),
+                "payment_method": prov_label,
+                "payment_ref": tx_ref,
+                "rep_username": ev.get("rep_username") or "",
+                "order_ref": order_ref,
+                "notes": f"Billet confirmé automatiquement via {prov_label}",
+                "workspace_id": workspace_id,
+            })
+            fulfilled_type = "event_ticket"
+
+    # 2. Fallback direct payment creation
+    if fulfilled_type == "direct_payment":
+        res = create_payment({
+            "student_name": str(student_name),
+            "student_phone": str(student_phone),
+            "student_email": str(student_email),
+            "course_name": str(course_name),
+            "total_fee": float(entity.get("total_fee") or amount),
+            "amount_paid": amount,
+            "payment_method": prov_label,
+            "payment_ref": tx_ref,
+            "order_ref": order_ref,
+            "notes": f"Encaissement automatique via {prov_label}",
+            "workspace_id": workspace_id,
+        })
+        if res.get("ok") and not res.get("already_exists") and cfg.get("auto_send_receipt", True):
+            _send_auto_gateway_receipt(
+                int(workspace_id or 1), res, str(student_name), str(student_phone),
+                str(student_email), str(course_name), amount, prov_label, tx_ref,
+            )
+
+    if res.get("ok"):
+        now = _now()
+        with db.get_conn() as conn:
+            if order_ref:
+                conn.execute(
+                    "UPDATE payment_gateway_sessions SET status = 'paid', tx_reference = ?, paid_at = ? WHERE COALESCE(workspace_id, 1) = ? AND order_ref = ?",
+                    (tx_ref, now, int(workspace_id or 1), order_ref),
+                )
+        try:
+            import autonomy_hub
+            autonomy_hub.log_event(
+                int(workspace_id or 1),
+                "payment_auto",
+                "success",
+                f"Paiement {prov_label} auto-validé ({int(round(amount))} F)",
+                f"Ref={tx_ref} · Client={student_name} · Type={fulfilled_type}",
+            )
+        except Exception:
+            pass
+        res["fulfilled_type"] = fulfilled_type
+
     return res
 

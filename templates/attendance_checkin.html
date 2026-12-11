@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pointage Présence — {{ sess.cohort_title }}</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px 14px;
+      background: linear-gradient(135deg, #0f172a 0%, #006e89 100%);
+      min-height: 100vh;
+      font-family: 'Segoe UI', Arial, sans-serif;
+      color: #0f172a;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: #ffffff;
+      border-radius: 16px;
+      overflow: hidden;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+    .head {
+      background: #0f172a;
+      color: #ffffff;
+      padding: 20px 22px;
+    }
+    .head .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #93c5fd; font-weight: 700; }
+    .head h1 { margin: 6px 0 4px; font-size: 19px; }
+    .head .sub { font-size: 12.5px; color: #cbd5e1; }
+    .body { padding: 22px; }
+    label { display: block; font-size: 12.5px; font-weight: 700; margin-bottom: 6px; color: #334155; }
+    input {
+      width: 100%;
+      padding: 12px 14px;
+      border: 1px solid #cbd5e1;
+      border-radius: 10px;
+      font-size: 15px;
+      margin-bottom: 14px;
+    }
+    button {
+      width: 100%;
+      padding: 13px;
+      border: 0;
+      border-radius: 10px;
+      background: linear-gradient(135deg, #0f172a, #006e89);
+      color: #ffffff;
+      font-weight: 800;
+      font-size: 15px;
+      cursor: pointer;
+    }
+    .msg {
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      display: none;
+    }
+    .msg.ok { display: block; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .msg.err { display: block; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="head">
+      <div class="over">{{ workspace.name or 'MSF GROUP' }} · POINTAGE SÉANCE</div>
+      <h1>{{ sess.cohort_title }}</h1>
+      <div class="sub">📅 {{ sess.session_date }} · {{ sess.topic }} ({{ sess.center }})</div>
+    </div>
+    <div class="body">
+      <form id="checkinForm">
+        <label for="studentQuery">Votre numéro WhatsApp ou Nom complet</label>
+        <input type="text" id="studentQuery" placeholder="Ex: +228 90 12 34 56 ou Jean Koffi" required autofocus />
+        <button type="submit" id="submitBtn">✅ Confirmer ma présence</button>
+      </form>
+      <div id="msgBox" class="msg"></div>
+    </div>
+  </div>
+
+  <script>
+    document.getElementById("checkinForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById("submitBtn");
+      const box = document.getElementById("msgBox");
+      const q = document.getElementById("studentQuery").value.trim();
+      if (!q) return;
+      btn.disabled = true;
+      box.className = "msg";
+      try {
+        const res = await fetch("/presence/{{ sess.checkin_token }}/checkin", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ query: q })
+        });
+        const data = await res.json();
+        if (data.ok) {
+          box.className = "msg ok";
+          box.textContent = "✅ Présence enregistrée pour " + data.student_name + " ! Bonne séance.";
+        } else {
+          box.className = "msg err";
+          box.textContent = "⚠️ " + (data.error || "Erreur lors du pointage.");
+        }
+      } catch (err) {
+        box.className = "msg err";
+        box.textContent = "⚠️ Erreur réseau, réessayez.";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

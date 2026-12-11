@@ -821,18 +821,38 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
         )
         oid = cur.lastrowid
 
+    checkout_url = ""
+    try:
+        gw_cfg = payments_hub.get_gateway_config(ws_id, include_secrets=False)
+        if gw_cfg.get("enabled") and total_amount > 0:
+            gw = payments_hub.create_gateway_checkout(
+                workspace_id=ws_id,
+                amount=total_amount,
+                ref=order_ref,
+                customer_name=name,
+                customer_email=email,
+                customer_phone=phone,
+                description=f"{item_title} ({order_ref})",
+            )
+            if gw.get("ok"):
+                checkout_url = gw.get("checkout_url") or ""
+    except Exception:
+        checkout_url = ""
+
     try:
         if wa_client.is_bridge_alive():
             st = wa_client.bridge_get("/status", timeout=2.0)
             if st.get("state") == "connected":
+                pay_line = f"\n💳 Lien de paiement instantané : {checkout_url}\n" if checkout_url else "\n"
                 msg = (
                     f"🛍️ *COMMANDE ENREGISTRÉE — {order_ref}*\n"
                     f"Bonjour {name.split(' ')[0]} 👋\n"
                     f"• Article(s) : *{item_title}*\n"
                     + (f"• Réduction Bon {voucher_used} : *-{int(applied_discount):,} {primary['currency']}*\n" if voucher_used else "")
                     + f"• Total à régler : *{int(total_amount):,} {primary['currency']}*\n"
-                    f"• Mode : {pay_method}\n\n"
-                    f"Notre équipe valide votre règlement sous peu pour débloquer la livraison !"
+                    f"• Mode : {pay_method}\n"
+                    + pay_line
+                    + "Dès confirmation du règlement, votre livraison / accès est débloqué automatiquement !"
                 ).replace(",", " ")
                 wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
     except Exception:
@@ -847,6 +867,7 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
         "total_amount": total_amount,
         "voucher_code": voucher_used,
         "contact_id": cid,
+        "checkout_url": checkout_url,
     }
 
 

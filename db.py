@@ -1616,6 +1616,112 @@ def init_db() -> None:
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_inv_moves_ws ON inventory_movements(workspace_id, item_id, created_at)"
         )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS payment_gateway_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                provider TEXT NOT NULL,
+                order_ref TEXT DEFAULT '',
+                tx_reference TEXT DEFAULT '',
+                amount REAL NOT NULL,
+                currency TEXT DEFAULT 'XOF',
+                customer_name TEXT DEFAULT '',
+                customer_phone TEXT DEFAULT '',
+                customer_email TEXT DEFAULT '',
+                description TEXT DEFAULT '',
+                checkout_url TEXT DEFAULT '',
+                status TEXT DEFAULT 'pending',
+                raw_response TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                paid_at TEXT DEFAULT ''
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pgw_sessions_ws ON payment_gateway_sessions(workspace_id, order_ref, created_at)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS academy_cohorts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                code TEXT NOT NULL,
+                title TEXT NOT NULL,
+                course_name TEXT NOT NULL,
+                center TEXT DEFAULT 'Avédji',
+                instructor_name TEXT DEFAULT '',
+                schedule_label TEXT DEFAULT '',
+                start_date TEXT DEFAULT '',
+                end_date TEXT DEFAULT '',
+                capacity INTEGER DEFAULT 30,
+                tuition_fee REAL DEFAULT 0,
+                status TEXT DEFAULT 'active',
+                created_at TEXT NOT NULL,
+                UNIQUE(workspace_id, code)
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS academy_enrollments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                cohort_id INTEGER NOT NULL,
+                contact_id INTEGER,
+                student_name TEXT NOT NULL,
+                student_phone TEXT DEFAULT '',
+                student_email TEXT DEFAULT '',
+                level_start TEXT DEFAULT 'A1',
+                score_start REAL DEFAULT 0,
+                level_end TEXT DEFAULT '',
+                score_end REAL DEFAULT 0,
+                status TEXT DEFAULT 'active',
+                certificate_code TEXT DEFAULT '',
+                certificate_issued_at TEXT DEFAULT '',
+                notes TEXT DEFAULT '',
+                enrolled_at TEXT NOT NULL,
+                UNIQUE(cohort_id, student_name, student_phone)
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_acad_enroll_cohort ON academy_enrollments(workspace_id, cohort_id)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_acad_cert_code ON academy_enrollments(certificate_code)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS academy_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                cohort_id INTEGER NOT NULL,
+                session_date TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                instructor_name TEXT DEFAULT '',
+                checkin_token TEXT UNIQUE NOT NULL,
+                created_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_acad_sess_cohort ON academy_sessions(workspace_id, cohort_id, session_date)"
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS academy_attendance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER DEFAULT 1,
+                session_id INTEGER NOT NULL,
+                enrollment_id INTEGER NOT NULL,
+                status TEXT DEFAULT 'present',
+                checked_in_at TEXT NOT NULL,
+                notes TEXT DEFAULT '',
+                UNIQUE(session_id, enrollment_id)
+            )
+            """
+        )
 
         # Seed default WhatsApp templates & English test capture form
         now_seed = datetime.now().isoformat(timespec="seconds")

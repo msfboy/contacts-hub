@@ -3478,6 +3478,172 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(rep_adelin["on_hand"], 6)
         self.assertEqual(rep_adelin["cash_due_fcfa"], 60000.0)
 
+    def test_44_autonomy_pack2_mobile_money_gateway_and_academy_certificates(self):
+        import hashlib
+        import hmac
+        import json
+        from unittest.mock import patch
+        import academy_hub
+        import campaigns
+        import catalog_hub
+        import wa_client
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+
+        # 1. Configure PayGate Togo gateway & init checkout session + catalog order link
+        gw_secret = "whsec_pack2_test_999"
+        r_gw = self.client.post(
+            "/api/payments/gateway",
+            headers=hdrs,
+            json={
+                "enabled": True,
+                "provider": "paygate",
+                "mode": "sandbox",
+                "public_key": "pg_token_msf_demo",
+                "webhook_secret": gw_secret,
+                "auto_send_receipt": True,
+            },
+        )
+        self.assertEqual(r_gw.status_code, 200)
+        self.assertEqual(r_gw.get_json()["provider"], "paygate")
+
+        r_chk = self.client.post(
+            "/api/checkout/init",
+            json={
+                "amount": 10000,
+                "ref": "CMD-PG-44",
+                "customer_name": "Koffi Mensah",
+                "customer_phone": "+22890112244",
+                "description": "Livre Zéro Blocage",
+            },
+        )
+        self.assertEqual(r_chk.status_code, 201)
+        chk = r_chk.get_json()
+        self.assertIn("https://paygateglobal.com/v1/page", chk["checkout_url"])
+        self.assertIn("CMD-PG-44", chk["checkout_url"])
+
+        # 2. Catalog order auto-generates checkout_url & FedaPay HMAC t=...,s=... webhook fulfills order end-to-end
+        items = catalog_hub.list_items(1, active_only=True)
+        ord_res = catalog_hub.create_order({
+            "item_id": items[0]["id"],
+            "quantity": 1,
+            "customer_name": "Afiwa Togo",
+            "customer_phone": "+22891556677",
+            "customer_email": "afiwa@test.tg",
+            "payment_method": "TMoney",
+            "rep_username": "adelin",
+        }, workspace_id=1)
+        self.assertTrue(ord_res["ok"])
+        self.assertIn("paygateglobal.com", ord_res.get("checkout_url", ""))
+        oref = ord_res["order_ref"]
+
+        fp_payload = json.dumps({
+            "entity": {
+                "status": "approved",
+                "reference": f"FP-{oref}",
+                "amount": ord_res["total_amount"],
+                "custom_metadata": {"order_ref": oref},
+                "customer": {"firstname": "Afiwa", "lastname": "Togo", "email": "afiwa@test.tg"},
+            }
+        }).encode("utf-8")
+        ts = "1797000000"
+        sig_hex = hmac.new(gw_secret.encode("utf-8"), f"{ts}.".encode("utf-8") + fp_payload, hashlib.sha256).hexdigest()
+
+        with patch.object(wa_client, "send_message", return_value={"ok": True}), \
+             patch.object(campaigns, "send_direct_email", return_value={"ok": True}):
+            r_wh = self.client.post(
+                "/api/webhooks/gateway/fedapay?ws=1",
+                data=fp_payload,
+                content_type="application/json",
+                headers={"X-FedaPay-Signature": f"t={ts},s={sig_hex}"},
+            )
+            self.assertIn(r_wh.status_code, (200, 201))
+            wj = r_wh.get_json()
+            self.assertTrue(wj["ok"])
+            self.assertEqual(wj["fulfilled_type"], "catalog_order")
+
+        r_sim = self.client.post("/api/payments/gateway/simulate", headers=hdrs, json={"amount": 5000, "customer_name": "Sim Client"})
+        self.assertIn(r_sim.status_code, (200, 201))
+        self.assertTrue(r_sim.get_json()["ok"])
+
+        sess_list = self.client.get("/api/payments/gateway/sessions").get_json()["sessions"]
+        self.assertTrue(any(s["order_ref"] == "CMD-PG-44" for s in sess_list))
+
+        # Disable gateway back so other tests don't make external checkout calls
+        self.client.post("/api/payments/gateway", headers=hdrs, json={"enabled": False})
+
+        # 3. Academy Hub: auto-seed cohorts, create cohort, enroll, QR check-in, eval, & PDF certificate
+        r_acad = self.client.get("/api/academy/dashboard")
+        self.assertEqual(r_acad.status_code, 200)
+        self.assertGreaterEqual(len(r_acad.get_json()["cohorts"]), 2)
+
+        r_coh = self.client.post(
+            "/api/academy/cohorts",
+            headers=hdrs,
+            json={"code": "VIP-44", "title": "Bootcamp Test 44", "center": "Agoè", "instructor_name": "Sylvestre", "tuition_fee": 45000},
+        )
+        self.assertEqual(r_coh.status_code, 201)
+        coh_id = r_coh.get_json()["id"]
+
+        r_enr = self.client.post(
+            "/api/academy/enrollments",
+            headers=hdrs,
+            json={
+                "cohort_id": coh_id,
+                "student_name": "Kodjo Etudiant",
+                "student_phone": "+22892334455",
+                "student_email": "kodjo@msf.tg",
+                "level_start": "A1",
+                "score_start": 38,
+            },
+        )
+        self.assertEqual(r_enr.status_code, 201)
+        eid = r_enr.get_json()["id"]
+
+        r_ses = self.client.post(
+            "/api/academy/sessions",
+            headers=hdrs,
+            json={"cohort_id": coh_id, "session_date": "2026-12-11", "topic": "Business Pitch"},
+        )
+        self.assertEqual(r_ses.status_code, 201)
+        ptok = r_ses.get_json()["checkin_token"]
+
+        # Public QR attendance page + self check-in
+        r_pget = self.client.get(f"/presence/{ptok}")
+        self.assertEqual(r_pget.status_code, 200)
+        self.assertIn("Business Pitch", r_pget.get_data(as_text=True))
+
+        r_ppost = self.client.post(f"/presence/{ptok}/checkin", json={"query": "+22892334455"})
+        self.assertEqual(r_ppost.status_code, 200)
+        self.assertEqual(r_ppost.get_json()["student_name"], "Kodjo Etudiant")
+
+        # Update eval & issue verified official certificate
+        r_eval = self.client.put(
+            f"/api/academy/enrollments/{eid}",
+            headers=hdrs,
+            json={"level_end": "B2", "score_end": 88},
+        )
+        self.assertEqual(r_eval.status_code, 200)
+
+        with patch.object(wa_client, "send_message", return_value={"ok": True}) as m_wa, \
+             patch.object(campaigns, "send_direct_email", return_value={"ok": True}) as m_em:
+            r_cert = self.client.post(f"/api/academy/enrollments/{eid}/certificate", headers=hdrs, json={"send_notifications": True})
+            self.assertEqual(r_cert.status_code, 200)
+            cj = r_cert.get_json()
+            self.assertTrue(cj["certificate_code"].startswith("CERT-MSF-"))
+            self.assertTrue(cj["wa_sent"])
+            self.assertTrue(cj["email_sent"])
+            self.assertTrue(m_wa.called and m_em.called)
+
+        # Public diploma verification page
+        r_cpub = self.client.get(f"/certificat/{cj['certificate_code']}")
+        self.assertEqual(r_cpub.status_code, 200)
+        html_cert = r_cpub.get_data(as_text=True)
+        self.assertIn("Kodjo Etudiant", html_cert)
+        self.assertIn(cj["certificate_code"], html_cert)
+        self.assertIn("88 / 100", html_cert)
+
 
 if __name__ == "__main__":
     unittest.main()

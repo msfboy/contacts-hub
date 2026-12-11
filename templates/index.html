@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
-  <link rel="stylesheet" href="/static/styles.css?v=20261210-autonomy-pack1" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261211-autonomy-pack2" />
 </head>
 <body>
   <!-- Mobile Top Header (visible < 1024px) -->
@@ -72,6 +72,10 @@
         <button class="nav-item" data-tab="autonomy">
           <span class="nav-icon">🛡️</span>
           <span>Autonomie, Finance &amp; Stock</span>
+        </button>
+        <button class="nav-item" data-tab="academy">
+          <span class="nav-icon">🎓</span>
+          <span>Académie &amp; Certificats</span>
         </button>
 
         <div class="nav-section-label">CRM &amp; Croissance</div>
@@ -636,6 +640,7 @@
           <button type="button" class="subtab-btn" data-auto-sub="finance">💰 Dépenses &amp; Bénéfice Net</button>
           <button type="button" class="subtab-btn" data-auto-sub="payroll">🧾 Paie &amp; Commissions</button>
           <button type="button" class="subtab-btn" data-auto-sub="stock">📦 Stock Livres &amp; Dotations</button>
+          <button type="button" class="subtab-btn" data-auto-sub="gateway">💳 Passerelle Mobile Money 24/7</button>
         </div>
 
         <!-- SUB 1: BACKUPS / WATCHDOG / UNPAID AUTO -->
@@ -854,6 +859,195 @@
                   <tbody id="autoStockMovesTbody"><tr><td colspan="6" class="empty-cell">Aucun mouvement enregistré.</td></tr></tbody>
                 </table>
               </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 5: PASSERELLE MOBILE MONEY 24/7 -->
+        <div class="subtab-panel" id="auto-sub-gateway">
+          <div class="auto-grid-2" style="margin-bottom:14px;">
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 10px;">💳 Configuration Passerelle Automatique (TMoney / Flooz / Carte)</h3>
+              <form id="autoGatewayForm" style="display:grid;gap:10px;">
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700;cursor:pointer;">
+                  <input type="checkbox" id="autoGwEnabled" /> Activer les paiements automatiques 24/7 (Catalogue &amp; Écolages)
+                </label>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label class="field-label">Fournisseur PSP</label>
+                    <select id="autoGwProvider" class="input input-sm">
+                      <option value="fedapay">FedaPay (Togo · TMoney / Flooz / Carte)</option>
+                      <option value="paygate">PayGateGlobal Togo (TMoney / Flooz)</option>
+                      <option value="cinetpay">CinetPay (UEMOA · Mobile Money &amp; Carte)</option>
+                      <option value="kkiapay">Kkiapay</option>
+                      <option value="stripe">Stripe</option>
+                      <option value="custom_link">Lien personnalisé</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label">Environnement</label>
+                    <select id="autoGwMode" class="input input-sm">
+                      <option value="sandbox">🧪 Sandbox / Test</option>
+                      <option value="live">🚀 Production Live</option>
+                    </select>
+                  </div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div><label class="field-label">Clé Publique / Token PayGate</label><input type="text" id="autoGwPublicKey" class="input input-sm" placeholder="pk_live_... ou auth_token" /></div>
+                  <div><label class="field-label">Clé Secrète API (optionnel si déjà enregistrée)</label><input type="password" id="autoGwSecretKey" class="input input-sm" placeholder="sk_live_..." /></div>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div><label class="field-label">Site ID (CinetPay)</label><input type="text" id="autoGwSiteId" class="input input-sm" placeholder="Ex: 587..." /></div>
+                  <div><label class="field-label">Secret Signature Webhook</label><input type="text" id="autoGwWebhookSecret" class="input input-sm" placeholder="Auto-généré si vide" /></div>
+                </div>
+                <div><label class="field-label">URL de paiement générique (secours)</label><input type="text" id="autoGwUrlTpl" class="input input-sm" placeholder="https://.../?amount={amount}&ref={ref}" /></div>
+                <label style="display:flex;align-items:center;gap:8px;font-size:12.5px;cursor:pointer;">
+                  <input type="checkbox" id="autoGwAutoReceipt" checked /> Envoyer reçu officiel + débloquer livraison automatiquement via WhatsApp &amp; Email
+                </label>
+                <div>
+                  <label class="field-label">URL Webhook à coller chez FedaPay / CinetPay / PayGate</label>
+                  <div style="display:flex;gap:6px;">
+                    <input type="text" id="autoGwWebhookUrl" class="input input-sm" readonly />
+                    <button type="button" class="btn btn-secondary btn-sm" id="autoGwCopyWebhookBtn">📋 Copier</button>
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                  <button type="submit" class="btn btn-primary btn-sm">💾 Enregistrer Passerelle</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="autoGwSimulateBtn">🧪 Simuler un Paiement Réussi</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="card table-card" style="padding:14px;">
+              <h3 style="margin:0 0 10px;">⚡ Transactions Passerelle en Ligne</h3>
+              <div class="table-wrap">
+                <table class="data-table">
+                  <thead><tr><th>Date</th><th>Réf</th><th>Client</th><th>Montant</th><th>Canal</th><th>Statut</th></tr></thead>
+                  <tbody id="autoGwSessionsTbody"><tr><td colspan="6" class="empty-cell">Aucune session en ligne générée.</td></tr></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: ACADEMIE, COHORTES & CERTIFICATS (PACK AUTONOMIE #2) -->
+      <section class="tab-panel" id="tab-academy">
+        <header class="page-header">
+          <div>
+            <h1>Académie, Cohortes &amp; Certificats Officiels</h1>
+            <p class="subtitle">Suivi des classes (Avédji / Agoè / En ligne) · Pointage QR mobile · Progression entrée/sortie · Diplômes PDF authentifiés.</p>
+          </div>
+          <div class="header-actions">
+            <button type="button" class="btn btn-secondary" id="acadRefreshBtn">↻ Actualiser</button>
+          </div>
+        </header>
+
+        <div class="kpi-grid" style="margin-bottom:16px;">
+          <div class="kpi-card">
+            <div class="kpi-label">Cohortes Actives</div>
+            <div class="kpi-value" id="acadKpiCohorts">0</div>
+            <div class="subtitle">Avédji · Agoè · En ligne</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Apprenants Inscrits</div>
+            <div class="kpi-value" id="acadKpiStudents">0</div>
+            <div class="subtitle">Suivis pédagogiquement</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Assiduité Moyenne</div>
+            <div class="kpi-value" id="acadKpiAttendance">100 %</div>
+            <div class="subtitle">Présence aux séances</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Certificats Délivrés</div>
+            <div class="kpi-value" id="acadKpiCerts">0</div>
+            <div class="subtitle">Vérifiables par QR Code</div>
+          </div>
+        </div>
+
+        <div class="subtabs" id="acadSubtabs" style="margin-bottom:14px;">
+          <button type="button" class="subtab-btn active" data-acad-sub="cohorts">🏫 Cohortes &amp; Apprenants</button>
+          <button type="button" class="subtab-btn" data-acad-sub="sessions">✅ Séances &amp; Pointage QR</button>
+          <button type="button" class="subtab-btn" data-acad-sub="certs">🏆 Certificats Officiels</button>
+        </div>
+
+        <!-- SUB 1: COHORTS & ENROLLMENTS -->
+        <div class="subtab-panel active" id="acad-sub-cohorts">
+          <div class="auto-grid-2" style="margin-bottom:14px;">
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 10px;">➕ Nouvelle Cohorte / Classe</h3>
+              <form id="acadCohortForm" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;">
+                <div><label class="field-label">Code</label><input type="text" id="cohCode" class="input input-sm" placeholder="EX: BC27-AGOE" /></div>
+                <div><label class="field-label">Centre</label><select id="cohCenter" class="input input-sm"><option value="Avédji">Avédji</option><option value="Agoè">Agoè</option><option value="En ligne">En ligne</option></select></div>
+                <div style="grid-column:1 / -1;"><label class="field-label">Titre de la cohorte</label><input type="text" id="cohTitle" class="input input-sm" placeholder="Bootcamp Express Mai — Agoè" required /></div>
+                <div><label class="field-label">Formateur</label><input type="text" id="cohInstructor" class="input input-sm" placeholder="Nom formateur" /></div>
+                <div><label class="field-label">Écolage (F)</label><input type="number" id="cohFee" class="input input-sm" value="45000" /></div>
+                <div style="grid-column:1 / -1;"><button type="submit" class="btn btn-primary btn-sm" style="width:100%;">Créer Cohorte</button></div>
+              </form>
+            </div>
+
+            <div class="card" style="padding:16px;">
+              <h3 style="margin:0 0 10px;">🎓 Inscrire un Apprenant</h3>
+              <form id="acadEnrollForm" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:end;">
+                <div style="grid-column:1 / -1;"><label class="field-label">Cohorte</label><select id="enrCohortSelect" class="input input-sm" required></select></div>
+                <div><label class="field-label">Nom complet</label><input type="text" id="enrName" class="input input-sm" placeholder="Nom Prénom" required /></div>
+                <div><label class="field-label">WhatsApp</label><input type="text" id="enrPhone" class="input input-sm" placeholder="+228..." /></div>
+                <div><label class="field-label">Email</label><input type="email" id="enrEmail" class="input input-sm" placeholder="email@..." /></div>
+                <div><label class="field-label">Niveau départ</label><input type="text" id="enrLevel" class="input input-sm" value="A1" /></div>
+                <div style="grid-column:1 / -1;"><button type="submit" class="btn btn-primary btn-sm" style="width:100%;">Inscrire Apprenant</button></div>
+              </form>
+            </div>
+          </div>
+
+          <div class="card table-card" style="margin-bottom:14px;">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Code</th><th>Cohorte &amp; Horaires</th><th>Centre</th><th>Formateur</th><th>Inscrits</th><th>Séances</th><th>Certifiés</th></tr></thead>
+                <tbody id="acadCohortsTbody"><tr><td colspan="7" class="empty-cell">Chargement…</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Apprenant</th><th>Cohorte</th><th>Assiduité</th><th>Niveau Départ → Fin</th><th>Score Fin (/100)</th><th>Statut</th><th>Actions</th></tr></thead>
+                <tbody id="acadEnrollmentsTbody"><tr><td colspan="7" class="empty-cell">Aucun apprenant inscrit.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 2: SESSIONS & QR CHECK-IN -->
+        <div class="subtab-panel" id="acad-sub-sessions">
+          <div class="card" style="padding:16px;margin-bottom:14px;">
+            <h3 style="margin:0 0 10px;">📅 Ouvrir une Séance &amp; Lien Pointage QR Mobile</h3>
+            <form id="acadSessionForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;align-items:end;">
+              <div><label class="field-label">Cohorte</label><select id="sessCohortSelect" class="input input-sm" required></select></div>
+              <div><label class="field-label">Date</label><input type="date" id="sessDate" class="input input-sm" required /></div>
+              <div><label class="field-label">Thème de la séance</label><input type="text" id="sessTopic" class="input input-sm" placeholder="Ex: Prise de parole &amp; Business Calls" required /></div>
+              <div><button type="submit" class="btn btn-primary btn-sm" style="width:100%;">+ Créer Séance &amp; Lien QR</button></div>
+            </form>
+          </div>
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Date</th><th>Cohorte</th><th>Thème</th><th>Présents</th><th>Pointage Mobile / Actions</th></tr></thead>
+                <tbody id="acadSessionsTbody"><tr><td colspan="5" class="empty-cell">Aucune séance créée.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB 3: CERTIFICATES -->
+        <div class="subtab-panel" id="acad-sub-certs">
+          <div class="card table-card">
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead><tr><th>Code Authentification</th><th>Diplômé</th><th>Formation / Cohorte</th><th>Score &amp; Assiduité</th><th>Date</th><th>Lien PDF</th></tr></thead>
+                <tbody id="acadCertsTbody"><tr><td colspan="6" class="empty-cell">Aucun certificat émis pour le moment.</td></tr></tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -5187,6 +5381,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261210-autonomy-pack1"></script>
+  <script src="/static/app.js?v=20261211-autonomy-pack2"></script>
 </body>
 </html>

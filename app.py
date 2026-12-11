@@ -42,6 +42,7 @@ import net_guard
 import parsers
 import payments_hub
 import pilotage_hub
+import academy_hub
 import autonomy_hub
 import premium_hub
 import prospecting
@@ -199,6 +200,8 @@ PUBLIC_PREFIXES = (
     "/api/cba/apply",
     "/api/cba/prospect",
     "/rapport-equipe/",
+    "/presence/",
+    "/api/checkout/init",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -223,6 +226,8 @@ CSRF_EXEMPT_PREFIXES = (
     "/api/cba/apply",
     "/api/cba/prospect",
     "/rapport-equipe/",
+    "/presence/",
+    "/api/checkout/init",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -4341,6 +4346,7 @@ def api_gateway_webhook(provider: str):
         raw_body=raw_body,
         signature=sig,
         workspace_id=ws_id,
+        base_url=_public_base_url(ws_id),
     )
     if not res.get("ok"):
         code = int(res.get("status") or 400)
@@ -5435,13 +5441,21 @@ def api_growth_placement_tests():
 @app.route("/certificat/<cert_code>", methods=["GET"])
 def public_certificate_view(cert_code: str):
     cert = growth_pack.get_certificate_by_code(cert_code)
-    if not cert:
-        return "Certificat introuvable.", 404
-    ws_id = int(cert.get("workspace_id") or 1)
-    ws = db.get_workspace(ws_id)
-    base = _public_base_url(ws_id)
-    verify_url = f"{base}/verifier/{cert['cert_code']}" if base.startswith("http") else f"/verifier/{cert['cert_code']}"
-    return render_template("certificate_view.html", workspace=ws, cert=cert, verify_url=verify_url)
+    if cert:
+        ws_id = int(cert.get("workspace_id") or 1)
+        ws = db.get_workspace(ws_id)
+        base = _public_base_url(ws_id)
+        verify_url = f"{base}/verifier/{cert['cert_code']}" if base.startswith("http") else f"/verifier/{cert['cert_code']}"
+        return render_template("certificate_view.html", workspace=ws, cert=cert, verify_url=verify_url)
+    acad = academy_hub.get_certificate_by_code(cert_code)
+    if acad:
+        acert = acad["certificate"]
+        aws = acad["workspace"]
+        ws_id = int(acert.get("workspace_id") or 1)
+        base = _public_base_url(ws_id)
+        v_url = f"{base}/certificat/{acert['certificate_code']}" if base.startswith("http") else f"/certificat/{acert['certificate_code']}"
+        return render_template("certificate_public.html", workspace=aws, cert=acert, verify_url=v_url)
+    return "Certificat introuvable.", 404
 
 
 @app.route("/verifier/<cert_code>", methods=["GET"])
@@ -6498,6 +6512,173 @@ def api_autonomy_inv_movement():
     if not res.get("ok"):
         return jsonify(res), 400
     _log_audit("autonomy_stock_move", f"type={data.get('movement_type')} item={data.get('item_id')} qty={data.get('quantity')}")
+    return jsonify(res)
+
+
+# ---------------- PACK AUTONOMIE #2 (GATEWAY AUTO CHECKOUT + ACADEMIE & CERTIFICATS) ----------------
+
+@app.route("/api/checkout/init", methods=["POST"])
+def api_checkout_init():
+    if not _check_rate_limit("checkout_init", max_hits=30, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de tentatives."}), 429
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        ws_id = int(data.get("workspace_id") or _active_ws_id())
+    except (TypeError, ValueError):
+        ws_id = 1
+    res = payments_hub.create_gateway_checkout(
+        workspace_id=ws_id,
+        amount=float(data.get("amount") or 0),
+        ref=(data.get("ref") or "").strip(),
+        customer_name=(data.get("customer_name") or "").strip(),
+        customer_email=(data.get("customer_email") or "").strip(),
+        customer_phone=(data.get("customer_phone") or "").strip(),
+        description=(data.get("description") or "Paiement MSF GROUP").strip(),
+        base_url=_public_base_url(ws_id),
+        provider=(data.get("provider") or "").strip() or None,
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/payments/gateway/sessions", methods=["GET"])
+def api_payment_gateway_sessions():
+    return jsonify({"ok": True, "sessions": payments_hub.list_gateway_sessions(_active_ws_id(), limit=50)})
+
+
+@app.route("/api/payments/gateway/simulate", methods=["POST"])
+def api_payment_gateway_simulate():
+    ws_id = _active_ws_id()
+    cfg = payments_hub.get_gateway_config(ws_id, include_secrets=True)
+    if not cfg.get("webhook_secret"):
+        return jsonify({"ok": False, "error": "Enregistrez d'abord la passerelle pour générer un secret webhook."}), 400
+    data = request.get_json(silent=True) or {}
+    prov = cfg.get("provider") or "fedapay"
+    tx_ref = (data.get("reference") or f"SIM-{secrets.token_hex(3).upper()}").strip()
+    payload = {
+        "status": "approved",
+        "reference": tx_ref,
+        "order_ref": (data.get("order_ref") or "").strip(),
+        "amount": float(data.get("amount") or 10000),
+        "customer_name": (data.get("customer_name") or "Client Test Mobile Money").strip(),
+        "student_phone": (data.get("student_phone") or "+22890000000").strip(),
+        "student_email": (data.get("student_email") or "").strip(),
+        "course_name": (data.get("course_name") or "Livre Zéro Blocage (Test)").strip(),
+    }
+    raw_bytes = json.dumps(payload).encode("utf-8")
+    res = payments_hub.process_gateway_webhook(
+        provider=prov,
+        payload=payload,
+        raw_body=raw_bytes,
+        signature=cfg["webhook_secret"],
+        workspace_id=ws_id,
+        base_url=_public_base_url(ws_id),
+    )
+    return jsonify(res)
+
+
+@app.route("/presence/<token>", methods=["GET"])
+def public_attendance_checkin_page(token: str):
+    sess = academy_hub.get_session_by_token(token)
+    if not sess:
+        return "Lien de pointage introuvable.", 404
+    ws = db.get_workspace(int(sess.get("workspace_id") or 1))
+    return render_template("attendance_checkin.html", sess=sess, workspace=ws)
+
+
+@app.route("/presence/<token>/checkin", methods=["POST"])
+def public_attendance_checkin_submit(token: str):
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.student_self_checkin(token, data.get("query") or "")
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/academy/dashboard", methods=["GET"])
+def api_academy_dashboard():
+    cid = request.args.get("cohort_id")
+    cohort_id = int(cid) if cid and cid.isdigit() else None
+    return jsonify(academy_hub.get_academy_dashboard(_active_ws_id(), cohort_id=cohort_id))
+
+
+@app.route("/api/academy/cohorts", methods=["POST"])
+def api_academy_add_cohort():
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.save_cohort(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/academy/cohorts/<int:cid>", methods=["PUT", "DELETE"])
+def api_academy_cohort_item(cid: int):
+    ws_id = _active_ws_id()
+    if request.method == "DELETE":
+        return jsonify(academy_hub.delete_cohort(ws_id, cid))
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.save_cohort(ws_id, data, cohort_id=cid)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/academy/enrollments", methods=["POST"])
+def api_academy_enroll():
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.enroll_student(_active_ws_id(), data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/academy/enrollments/<int:eid>", methods=["PUT"])
+def api_academy_update_enrollment(eid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.update_enrollment_eval(_active_ws_id(), eid, data)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/academy/enrollments/<int:eid>/certificate", methods=["POST"])
+def api_academy_issue_certificate(eid: int):
+    ws_id = _active_ws_id()
+    data = request.get_json(silent=True) or {}
+    res = academy_hub.issue_certificate(
+        ws_id,
+        eid,
+        base_url=_public_base_url(ws_id),
+        send_notifications=bool(data.get("send_notifications", True)),
+    )
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("academy_cert_issued", f"enroll={eid} code={res.get('certificate_code')}")
+    return jsonify(res)
+
+
+@app.route("/api/academy/sessions", methods=["POST"])
+def api_academy_create_session():
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        cid = int(data.get("cohort_id") or 0)
+    except (TypeError, ValueError):
+        cid = 0
+    if cid <= 0:
+        return jsonify({"ok": False, "error": "Cohorte requise."}), 400
+    res = academy_hub.create_session(_active_ws_id(), cid, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
+
+
+@app.route("/api/academy/sessions/<int:sid>/attendance", methods=["POST"])
+def api_academy_mark_attendance(sid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = academy_hub.mark_attendance_batch(_active_ws_id(), sid, data.get("records") or [])
+    if not res.get("ok"):
+        return jsonify(res), 400
     return jsonify(res)
 
 
