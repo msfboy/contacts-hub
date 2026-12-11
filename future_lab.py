@@ -127,6 +127,7 @@ def _live_offer_context(workspace_id: int = 1, rep_username: str = "") -> Dict[s
         "sfx": sfx,
         "catalog_url": f"{base}/catalogue{sfx}",
         "bootcamp_url": f"{base}/event/bootcamp-express-2027{sfx}",
+        "workshop_avance_url": f"{base}/event/workshop-avance-2027{sfx}",
         "rdv_url": f"{base}/rdv{sfx}",
         "cba_url": f"{base}/cba{sfx}",
         "form_url": f"{base}/f/inscription{sfx}",
@@ -173,6 +174,19 @@ def analyze_and_draft_wa_reply(
             "needs_handoff": True,
             "reply": reply,
         }
+
+    # 2a. Workshop "Prenez de l'Avance sur 2027"
+    if any(k in low for k in ("avance", "cap 2027", "bilan vérité", "bilan verite", "live build", "workshop", "3500", "3 500")):
+        reply = (
+            f"{greet}\n"
+            "🚀 Voici les infos pour notre Workshop hybride **« Prenez de l'Avance sur 2027 »** (Sam. 19 Déc. 2026 · 14h00 – 18h00 · En salle Avédji & En ligne) :\n"
+            "• Étudiant (Solo) : **3 500 FCFA** | Pack 2 Étudiants (Duo) : **5 000 FCFA**\n"
+            "• Professionnel (Solo) : **10 000 FCFA** | Pack 2 Professionnels (Duo) : **15 000 FCFA**\n"
+            "• Inclus : Bilan Vérité, Autopsie des 6 freins, Plan KPI & Live Build App « MSF Cap 2027 ».\n\n"
+            f"👉 Réservez votre place en 1 min ici : {ctx['workshop_avance_url']}\n"
+            "Souhaitez-vous participer en salle à Avédji ou en ligne ?"
+        )
+        return {"intent": "workshop_avance_2027", "confidence": 95, "needs_handoff": False, "reply": reply}
 
     # 2. Bootcamp Express 2027
     if any(k in low for k in ("bootcamp", "2027", "ia", "intelligence artificielle", "express", "décembre", "decembre", "duo")):
@@ -947,6 +961,8 @@ def generate_abm_pitch(domain: str, workspace_id: int = 1) -> Dict[str, Any]:
 _WHATIF_OFFER_PRESETS = {
     "bootcamp": {"label": "Bootcamp Express 2027 (Individuel)", "price": 10000, "comm_rate": 0.10},
     "bootcamp_duo": {"label": "Bootcamp Express 2027 (Duo)", "price": 15000, "comm_rate": 0.10},
+    "workshop_avance_pro": {"label": "Workshop Avance 2027 (Pro Solo)", "price": 10000, "comm_rate": 0.10},
+    "workshop_avance_duo": {"label": "Workshop Avance 2027 (Pro Duo)", "price": 15000, "comm_rate": 0.10},
     "formation": {"label": "Formation Anglais Intensive", "price": 35000, "comm_rate": 0.15},
     "ebook": {"label": "Livre « Zéro Blocage »", "price": 5000, "comm_rate": 0.15},
     "b2b": {"label": "Contrat Intra-Entreprise B2B", "price": 350000, "comm_rate": 0.10},

@@ -3775,6 +3775,79 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertEqual(r_cod.status_code, 200)
             self.assertTrue(r_cod.get_json()["ok"])
 
+    def test_46_workshop_avance_2027_full_integration(self):
+        import os
+        import catalog_hub
+
+        tok = self._get_csrf()
+        hdrs = {"X-CSRF-Token": tok}
+
+        # 1. Flyer image exists and is served HTTP 200
+        self.assertTrue(os.path.isfile("static/flyers/workshop-avance-2027.jpg"))
+        r_img = self.client.get("/static/flyers/workshop-avance-2027.jpg")
+        self.assertEqual(r_img.status_code, 200)
+        r_img.close()
+
+        # 2. Public Event page shows all 4 tariffs, 5 steps & hybrid selector
+        import html as _html
+        r_pg = self.client.get("/event/workshop-avance-2027")
+        self.assertEqual(r_pg.status_code, 200)
+        html_pg = _html.unescape(r_pg.get_data(as_text=True))
+        for token in ("Prenez de l'Avance sur 2027", "3 500", "5 000", "10 000", "15 000", "Live Build App", "En ligne", "workshop-avance-2027.jpg"):
+            self.assertIn(token, html_pg)
+
+        # 3. Register with etudiant_duo (5 000) & pro_duo (15 000) + attendance_mode
+        r_reg1 = self.client.post(
+            "/api/events/workshop-avance-2027/register",
+            json={
+                "full_name": "Kofi Étudiant Duo",
+                "phone": "+22890778899",
+                "ticket_tier": "etudiant_duo",
+                "attendance_mode": "En ligne",
+                "rep": "sylvestre",
+            },
+        )
+        self.assertEqual(r_reg1.status_code, 201)
+        rj1 = r_reg1.get_json()
+        self.assertEqual(rj1["ticket_tier"], "etudiant_duo")
+        self.assertEqual(rj1["ticket_price"], 5000.0)
+        self.assertEqual(self.client.get(f"/event/ticket/{rj1['ticket_code']}").status_code, 200)
+
+        r_reg2 = self.client.post(
+            "/api/events/workshop-avance-2027/register",
+            json={
+                "full_name": "Akossiwa Pro Duo",
+                "phone": "+22891778899",
+                "ticket_tier": "pro_duo",
+                "attendance_mode": "En salle (Avédji)",
+            },
+        )
+        self.assertEqual(r_reg2.status_code, 201)
+        self.assertEqual(r_reg2.get_json()["ticket_price"], 15000.0)
+
+        # 4. All 4 Workshop items in catalog & /catalogue
+        catalog_hub._CATALOG_SEEDED_WS.clear()
+        slugs = {it["slug"] for it in catalog_hub.list_items(1, active_only=True)}
+        for s in (
+            "pole2-workshop-avance-2027-etudiant",
+            "pole2-workshop-avance-2027-etudiant-duo",
+            "pole2-workshop-avance-2027-pro",
+            "pole2-workshop-avance-2027-pro-duo",
+        ):
+            self.assertIn(s, slugs)
+        self.assertIn("Workshop « Prenez de l'Avance sur 2027 »", _html.unescape(self.client.get("/catalogue").get_data(as_text=True)))
+
+        # 5. WhatsApp Agent 24/7 recognizes Workshop Avance 2027
+        r_wa = self.client.post(
+            "/api/future/wa-agent/simulate",
+            headers=hdrs,
+            json={"message": "Bonjour je veux les tarifs du Workshop Prenez de l'Avance sur 2027", "push_name": "Koffi"},
+        )
+        self.assertEqual(r_wa.status_code, 200)
+        wj = r_wa.get_json()
+        self.assertEqual(wj["intent"], "workshop_avance_2027")
+        self.assertIn("/event/workshop-avance-2027", wj["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()

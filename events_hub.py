@@ -14,6 +14,8 @@ BOOTCAMP_EVENT_SLUG = "bootcamp-ia-anglais"
 BOOTCAMP_FLYER_URL = "/static/flyers/bootcamp-ia-anglais-dec2026.jpg"
 BOOTCAMP_2027_SLUG = "bootcamp-express-2027"
 BOOTCAMP_2027_FLYER_URL = "/static/flyers/bootcamp-express-2027.jpg"
+WORKSHOP_AVANCE_2027_SLUG = "workshop-avance-2027"
+WORKSHOP_AVANCE_2027_FLYER_URL = "/static/flyers/workshop-avance-2027.jpg"
 BOOTCAMP_PHONES = "+228 78 26 10 96 / +228 71 80 12 64"
 
 
@@ -157,6 +159,66 @@ def ensure_bootcamp_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
         return _hydrate_event(dict(row2))
 
 
+def _workshop_avance_2027_defaults() -> Dict[str, Any]:
+    return {
+        "title": "Prenez de l'Avance sur 2027 — Workshop Pratique & IA",
+        "subtitle": "Du bilan vérité sans filtre au plan pragmatique automatisé par l'IA, avec Live Build App (30 min). Format hybride : En salle (Avédji) & En ligne.",
+        "event_date": "2026-12-19",
+        "event_time": "Samedi 19 Déc. 2026 • 14h00 – 18h00 (Hybride : Avédji & En ligne)",
+        "location": "Avédji Limousine (Face M. Thé), Lomé & En ligne",
+        "price": 3500.0,
+        "pro_price": 10000.0,
+        "capacity": 60,
+        "flyer_url": WORKSHOP_AVANCE_2027_FLYER_URL,
+        "contact_phones": "+228 78 26 10 96 / 71 80 12 64",
+        "speakers": [
+            {"name": "Étape 1", "role": "1. Bilan Vérité Sans Filtre", "topic": "Prenez conscience de votre réalité actuelle avant de fixer vos objectifs 2027."},
+            {"name": "Étape 2", "role": "2. Autopsie des Facteurs d'Échec", "topic": "Identifiez les 6 freins réels qui bloquaient vos résultats après janvier."},
+            {"name": "Étape 3", "role": "3. Objectifs & Plan Pragmatique", "topic": "Définissez étapes, stratégies, KPI mesurables, actions, tâches et ressources."},
+            {"name": "Étape 4", "role": "4. IA & Live Build App (30 min)", "topic": "Automatisez vos objectifs avec l'IA et créez en direct votre plateforme dédiée."},
+            {"name": "Étape 5", "role": "5. Confiance, Discipline & Rigueur", "topic": "Installez un système de revues simples pour tenir vos engagements toute l'année."},
+        ],
+        "perks": [
+            "📋 Fiche Bilan Vérité & Vision 2027",
+            "📊 Plan Pragmatique (KPI, Tâches, Ressources)",
+            "💻 Plateforme « MSF Cap 2027 » (Live 30 min)",
+            "🛡️ Méthode Constance, Discipline & Rigueur",
+            "🌐 Format hybride : En salle (Avédji) & En ligne · 0 % théorie creuse · Passage à l'action immédiat",
+        ],
+    }
+
+
+def ensure_workshop_avance_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
+    """Ensure the Workshop 'Prenez de l'Avance sur 2027' event exists for the workspace."""
+    ws_id = int(workspace_id or 1)
+    slug = WORKSHOP_AVANCE_2027_SLUG if ws_id == 1 else f"{WORKSHOP_AVANCE_2027_SLUG}-ws{ws_id}"
+    ws_ev = _workshop_avance_2027_defaults()
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (slug,)).fetchone()
+        if row:
+            return _hydrate_event(dict(row))
+        now = _now()
+        cur = conn.execute(
+            """
+            INSERT INTO vip_events (
+                slug, title, subtitle, event_date, event_time, location,
+                price, pro_price, currency, capacity, flyer_url, contact_phones,
+                speakers_json, perks_json, trial_days, workspace_id, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                slug, ws_ev["title"], ws_ev["subtitle"], ws_ev["event_date"], ws_ev["event_time"],
+                ws_ev["location"], ws_ev["price"], ws_ev["pro_price"], "FCFA", ws_ev["capacity"],
+                ws_ev["flyer_url"], ws_ev["contact_phones"],
+                json.dumps(ws_ev["speakers"], ensure_ascii=False),
+                json.dumps(ws_ev["perks"], ensure_ascii=False),
+                7, ws_id, now,
+            ),
+        )
+        row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
+        return _hydrate_event(dict(row2))
+
+
 def ensure_default_event(workspace_id: int = 1) -> Dict[str, Any]:
     """Seed or migrate the default MSF GROUP Bootcamp events."""
     bc = _bootcamp_defaults()
@@ -235,6 +297,7 @@ def ensure_default_event(workspace_id: int = 1) -> Dict[str, Any]:
             row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
             ev_main = _hydrate_event(dict(row2))
     ensure_bootcamp_2027_event(workspace_id)
+    ensure_workshop_avance_2027_event(workspace_id)
     return ev_main
 
 
@@ -268,7 +331,24 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
     ev["flyer_url"] = (ev.get("flyer_url") or "").strip() or BOOTCAMP_FLYER_URL
     ev["contact_phones"] = (ev.get("contact_phones") or "").strip() or BOOTCAMP_PHONES
     is_2027 = BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower()
-    if is_2027:
+    is_avance = WORKSHOP_AVANCE_2027_SLUG in (ev.get("slug") or "").lower()
+    if is_avance:
+        ev["is_hybrid"] = True
+        ev["tier1_short"] = "Étudiant (Solo)"
+        ev["tier1_icon"] = "🎓"
+        ev["tier1_label"] = "🎓 Étudiant (Solo)"
+        ev["tier2_short"] = "Professionnel (Solo)"
+        ev["tier2_icon"] = "💼"
+        ev["tier2_label"] = "💼 Professionnel (Solo)"
+        ev["program_heading"] = "📋 Les 5 Étapes Pratiques (Sam. 19 Déc. · 14h00 – 18h00)"
+        ev["tiers"] = [
+            {"key": "etudiant_solo", "short": "Étudiant (Solo)", "icon": "🎓", "label": "🎓 Étudiant (Solo)", "price": 3500.0},
+            {"key": "etudiant_duo", "short": "Pack 2 Étudiants (Duo)", "icon": "🎓", "label": "🎓 Pack 2 Étudiants (Duo)", "price": 5000.0},
+            {"key": "pro_solo", "short": "Professionnel (Solo)", "icon": "💼", "label": "💼 Professionnel (Solo)", "price": 10000.0},
+            {"key": "pro_duo", "short": "Pack 2 Professionnels (Duo)", "icon": "🚀", "label": "🚀 Pack 2 Professionnels (Duo)", "price": 15000.0},
+        ]
+    elif is_2027:
+        ev["is_hybrid"] = False
         ev["tier1_short"] = "Individuel"
         ev["tier1_icon"] = "👤"
         ev["tier1_label"] = "👤 Tarif Individuel (1 place)"
@@ -276,7 +356,12 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
         ev["tier2_icon"] = "🎁"
         ev["tier2_label"] = "🎁 Offre Duo Spéciale Fêtes (2 places, -50%)"
         ev["program_heading"] = "📋 Programme Détaillé (2 Jours • 09h00 – 15h00 • 100 % Pratique)"
+        ev["tiers"] = [
+            {"key": "etudiant", "short": ev["tier1_short"], "icon": ev["tier1_icon"], "label": ev["tier1_label"], "price": float(ev.get("price") or 10000.0)},
+            {"key": "pro", "short": ev["tier2_short"], "icon": ev["tier2_icon"], "label": ev["tier2_label"], "price": float(ev.get("pro_price") or 15000.0)},
+        ]
     else:
+        ev["is_hybrid"] = False
         ev["tier1_short"] = "Étudiant"
         ev["tier1_icon"] = "🎓"
         ev["tier1_label"] = "🎓 Étudiant"
@@ -284,6 +369,10 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
         ev["tier2_icon"] = "💼"
         ev["tier2_label"] = "💼 Professionnel / Pro"
         ev["program_heading"] = "📋 Programme (2 Samedis • 6h Pratiques)"
+        ev["tiers"] = [
+            {"key": "etudiant", "short": ev["tier1_short"], "icon": ev["tier1_icon"], "label": ev["tier1_label"], "price": float(ev.get("price") or 10000.0)},
+            {"key": "pro", "short": ev["tier2_short"], "icon": ev["tier2_icon"], "label": ev["tier2_label"], "price": float(ev.get("pro_price") or 25000.0)},
+        ]
     with db.get_conn() as conn:
         cnt_row = conn.execute(
             """
@@ -352,7 +441,12 @@ def update_event(event_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _tier_label(tier: str, ev: Optional[Dict[str, Any]] = None) -> str:
-    is_t2 = (tier or "").strip().lower() in ("pro", "duo", "offre_duo", "professionnel", "entreprise")
+    tkey = (tier or "").strip().lower()
+    if ev and ev.get("tiers"):
+        for t in ev["tiers"]:
+            if t["key"] == tkey:
+                return t["short"]
+    is_t2 = tkey in ("pro", "duo", "offre_duo", "professionnel", "entreprise")
     if ev:
         return ev.get("tier2_short") or "Pro" if is_t2 else ev.get("tier1_short") or "Étudiant"
     return "Pro" if is_t2 else "Étudiant"
@@ -361,7 +455,11 @@ def _tier_label(tier: str, ev: Optional[Dict[str, Any]] = None) -> str:
 def _reg_price(reg: Dict[str, Any], ev: Dict[str, Any]) -> float:
     if reg.get("ticket_price") is not None and float(reg.get("ticket_price") or 0) > 0:
         return float(reg["ticket_price"])
-    if (reg.get("ticket_tier") or "").strip().lower() in ("pro", "duo", "offre_duo", "professionnel", "entreprise"):
+    tkey = (reg.get("ticket_tier") or "").strip().lower()
+    for t in ev.get("tiers") or []:
+        if t["key"] == tkey:
+            return float(t["price"])
+    if tkey in ("pro", "duo", "offre_duo", "professionnel", "entreprise"):
         return float(ev.get("pro_price") or 25000.0)
     return float(ev.get("price") or 10000.0)
 
@@ -378,8 +476,14 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     email = (data.get("email") or "").strip().lower()
     company = (data.get("company") or "").strip()
     raw_tier = (data.get("ticket_tier") or "etudiant").strip().lower()
-    ticket_tier = "pro" if raw_tier in ("pro", "professionnel", "entreprise", "duo", "offre_duo") else "etudiant"
-    ticket_price = float(ev.get("pro_price") or 25000.0) if ticket_tier == "pro" else float(ev.get("price") or 10000.0)
+    matched_tier = next((t for t in (ev.get("tiers") or []) if t["key"] == raw_tier), None)
+    if matched_tier:
+        ticket_tier = matched_tier["key"]
+        ticket_price = float(matched_tier["price"])
+    else:
+        ticket_tier = "pro" if raw_tier in ("pro", "professionnel", "entreprise", "duo", "offre_duo") else "etudiant"
+        ticket_price = float(ev.get("pro_price") or 25000.0) if ticket_tier == "pro" else float(ev.get("price") or 10000.0)
+    att_mode = (data.get("attendance_mode") or "").strip()[:40]
     tshirt = (data.get("tshirt_size") or "—").strip().upper()[:8] or "—"
     pay_method = (data.get("payment_method") or "TMoney").strip()
     pay_ref = (data.get("payment_ref") or "").strip()
@@ -392,9 +496,16 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     ws_id = int(ev.get("workspace_id") or 1)
     rep_username = db.resolve_rep_username(raw_rep, ws_id)
     tier_lbl = _tier_label(ticket_tier, ev)
-    ev_tag_base = "Bootcamp Express 2027" if BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower() else "Bootcamp IA & Anglais"
+    ev_slug_low = (ev.get("slug") or "").lower()
+    if WORKSHOP_AVANCE_2027_SLUG in ev_slug_low:
+        ev_tag_base = "Workshop Avance 2027"
+    elif BOOTCAMP_2027_SLUG in ev_slug_low:
+        ev_tag_base = "Bootcamp Express 2027"
+    else:
+        ev_tag_base = "Bootcamp IA & Anglais"
 
     synth_email = email if (email and "@" in email) else f"evt.{secrets.token_hex(4)}@event.local"
+    mode_note = f" · Mode: {att_mode}" if att_mode else ""
     db.upsert_contacts(
         records=[{
             "email": synth_email,
@@ -403,11 +514,11 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
             "company": company,
             "status": "contacted",
             "deal_value": ticket_price,
-            "notes": f"Inscrit {ev['title']} (Tarif {tier_lbl} : {int(ticket_price):,} FCFA)".replace(",", " "),
+            "notes": f"Inscrit {ev['title']} (Tarif {tier_lbl} : {int(ticket_price):,} FCFA{mode_note})".replace(",", " "),
         }],
         source_type="event",
         source_name=ev["title"],
-        extra_tag=f"{ev_tag_base}, Tarif {tier_lbl}",
+        extra_tag=f"{ev_tag_base}, Tarif {tier_lbl}" + (f", {att_mode}" if att_mode else ""),
         workspace_id=ws_id,
     )
 
