@@ -6946,32 +6946,46 @@ $("radarImportBtn")?.addEventListener("click", async () => {
   }
 });
 
-// ---------------- GOAFRICAONLINE TOGO B2B DIRECTORY ----------------
-let _gaoState = { sector: "", page: 1, q: "", mobileOnly: false, sectorsLoaded: false };
+// ---------------- GOAFRICAONLINE AFRICA PREMIUM B2B DIRECTORY ----------------
+let _gaoState = { country: "", sector: "", page: 1, q: "", emailOnly: false, mobileOnly: false, premiumOnly: false, metaLoaded: false };
 
-async function loadGoAfricaSectors() {
-  const sel = $("goafricaSectorSelect");
-  if (!sel) return;
+async function loadGoAfricaMeta() {
+  const cSel = $("goafricaCountrySelect");
+  const sSel = $("goafricaSectorSelect");
   try {
-    const res = await api("/api/goafrica/sectors");
-    const items = res.items || [];
-    const cur = sel.value;
-    sel.innerHTML = items
-      .map((s) => `<option value="${esc(s.slug)}">${esc(s.label)} (${Number(s.count || 0)})</option>`)
-      .join("");
-    if (cur) sel.value = cur;
-    _gaoState.sectorsLoaded = true;
+    const [cRes, sRes] = await Promise.all([
+      api("/api/goafrica/countries"),
+      api(`/api/goafrica/sectors${_gaoState.country ? `?country=${encodeURIComponent(_gaoState.country)}` : ""}`),
+    ]);
+    if (cSel) {
+      const curC = cSel.value || "tg";
+      cSel.innerHTML = (cRes.items || [])
+        .map((c) => `<option value="${esc(c.code)}">${esc(c.flag)} ${esc(c.label)} (${Number(c.count || 0)} · ${Number(c.emails_count || 0)} ✉)</option>`)
+        .join("");
+      cSel.value = curC;
+    }
+    if (sSel) {
+      const curS = sSel.value;
+      sSel.innerHTML = (sRes.items || [])
+        .map((s) => `<option value="${esc(s.slug)}">${esc(s.label)} (${Number(s.count || 0)})</option>`)
+        .join("");
+      if (curS) sSel.value = curS;
+    }
+    _gaoState.metaLoaded = true;
   } catch (_) { }
 }
 
 async function loadGoAfricaDirectory() {
   const tbody = $("goafricaTbody");
   if (!tbody) return;
-  if (!_gaoState.sectorsLoaded) await loadGoAfricaSectors();
+  if (!_gaoState.metaLoaded) await loadGoAfricaMeta();
   const params = new URLSearchParams();
+  if (_gaoState.country) params.set("country", _gaoState.country);
   if (_gaoState.sector) params.set("sector", _gaoState.sector);
   if (_gaoState.q) params.set("q", _gaoState.q);
+  if (_gaoState.emailOnly) params.set("has_email", "1");
   if (_gaoState.mobileOnly) params.set("has_mobile", "1");
+  if (_gaoState.premiumOnly) params.set("min_quality", "70");
   params.set("page", String(_gaoState.page));
   params.set("per_page", "50");
 
@@ -6979,16 +6993,36 @@ async function loadGoAfricaDirectory() {
     const res = await api(`/api/goafrica/directory?${params.toString()}`);
     const s = res.summary || {};
     if ($("gaoKpiTotal")) $("gaoKpiTotal").textContent = Number(s.total_companies || 0).toLocaleString("fr-FR");
-    if ($("gaoKpiSectors")) $("gaoKpiSectors").textContent = String(s.sectors_covered || 0);
+    if ($("gaoKpiCountriesSub")) $("gaoKpiCountriesSub").textContent = `${Number(s.countries_covered || 0)} pays africains`;
+    if ($("gaoKpiEmails")) $("gaoKpiEmails").textContent = Number(s.with_email_count || 0).toLocaleString("fr-FR");
+    if ($("gaoKpiWebSub")) $("gaoKpiWebSub").textContent = `${Number(s.with_website_count || 0)} sites web officiels`;
     if ($("gaoKpiPhones")) $("gaoKpiPhones").textContent = Number(s.with_phone_count || 0).toLocaleString("fr-FR");
     if ($("gaoKpiMobilesSub")) $("gaoKpiMobilesSub").textContent = `${Number(s.with_mobile_count || 0)} mobiles WhatsApp`;
+    if ($("gaoKpiPremium")) $("gaoKpiPremium").textContent = Number(s.premium_count || 0).toLocaleString("fr-FR");
     if ($("gaoKpiInCrm")) $("gaoKpiInCrm").textContent = Number(s.in_crm_count || 0).toLocaleString("fr-FR");
+    if ($("gaoKpiSectorsSub")) $("gaoKpiSectorsSub").textContent = `${Number(s.sectors_covered || 0)} secteurs`;
+
+    const cpBox = $("goafricaCountryPills");
+    if (cpBox) {
+      const cBrk = res.countries_breakdown || [];
+      cpBox.innerHTML =
+        `<button type="button" class="attio-view-pill ${!_gaoState.country ? "active" : ""}" data-gao-cc="">🌍 Tous pays <span class="attio-view-count">${Number(s.total_companies || 0)}</span></button>` +
+        cBrk.map((c) => `<button type="button" class="attio-view-pill ${_gaoState.country === c.country_code ? "active" : ""}" data-gao-cc="${esc(c.country_code)}">${esc(c.flag || "")} ${esc(c.country)} <span class="attio-view-count">${Number(c.count || 0)}</span></button>`).join("");
+      cpBox.querySelectorAll("[data-gao-cc]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          _gaoState.country = btn.dataset.gaoCc || "";
+          _gaoState.sector = "";
+          _gaoState.page = 1;
+          loadGoAfricaDirectory();
+        });
+      });
+    }
 
     const pillsBox = $("goafricaSectorPills");
     if (pillsBox) {
       const brk = res.sectors_breakdown || [];
       pillsBox.innerHTML =
-        `<button type="button" class="attio-view-pill ${!_gaoState.sector ? "active" : ""}" data-gao-sec="">Tous <span class="attio-view-count">${Number(s.total_companies || 0)}</span></button>` +
+        `<button type="button" class="attio-view-pill ${!_gaoState.sector ? "active" : ""}" data-gao-sec="">Tous secteurs</button>` +
         brk.map((b) => `<button type="button" class="attio-view-pill ${_gaoState.sector === b.sector_slug ? "active" : ""}" data-gao-sec="${esc(b.sector_slug)}">${esc(b.sector_label)} <span class="attio-view-count">${Number(b.count || 0)}</span></button>`).join("");
       pillsBox.querySelectorAll("[data-gao-sec]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -7001,7 +7035,7 @@ async function loadGoAfricaDirectory() {
 
     const items = res.items || [];
     if (!items.length) {
-      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune entreprise trouvée avec ce filtre.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune entreprise trouvée avec ces filtres.</td></tr>';
     } else {
       tbody.innerHTML = items
         .map((it) => {
@@ -7009,40 +7043,59 @@ async function loadGoAfricaDirectory() {
           const web = it.website
             ? `<a href="${esc(safeUrl(it.website))}" target="_blank" rel="noopener noreferrer" class="badge badge-manual">🌐 Site</a>`
             : "";
+          const qBadge = it.quality_tier === "premium"
+            ? `<span class="badge" style="background:#ecfdf5;color:#059669;border:1px solid #a7f3d0;">💎 ${Number(it.quality_score || 0)}</span>`
+            : it.quality_tier === "qualified"
+              ? `<span class="badge badge-tag">⭐ ${Number(it.quality_score || 0)}</span>`
+              : `<span class="badge badge-manual">${Number(it.quality_score || 0)}</span>`;
           const crmBadge = it.contact_id
             ? `<span class="badge badge-st-client">✓ CRM #${it.contact_id}</span>`
-            : `<span class="badge badge-manual">Non importé</span>`;
+            : `<span class="badge badge-manual">À importer</span>`;
           return `
             <tr>
               <td>
-                <strong>${esc(it.company_name)}</strong>
-                <div class="contact-role">${esc(it.sector_label)}${it.sub_sector ? " · " + esc(it.sub_sector) : ""}</div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong>${esc(it.company_name)}</strong>${qBadge}</div>
+                <div class="contact-role">${esc(it.country_flag || "")} ${esc(it.country || "Togo")} · ${esc(it.sector_label)}${it.sub_sector ? " · " + esc(it.sub_sector) : ""}</div>
               </td>
               <td>
                 ${it.mobile_phone ? `<div style="font-weight:700;color:#059669;">💬 ${esc(it.mobile_phone)}</div>` : ""}
                 ${it.phone && it.phone !== it.mobile_phone ? `<div class="contact-role">📞 ${esc(it.phone)}</div>` : (!bestPhone ? '<span class="subtitle">—</span>' : "")}
               </td>
               <td>
-                ${web}
-                ${it.email ? `<div class="contact-role" style="margin-top:2px;">✉️ ${esc(it.email)}</div>` : ""}
+                ${it.email ? `<div><a class="email-link gao-copy-em" data-copy="${esc(it.email)}" title="Cliquer pour copier" style="font-weight:600;color:#006e89;cursor:pointer;">✉️ ${esc(it.email)}</a></div>` : ""}
+                ${web ? `<div style="margin-top:2px;">${web}</div>` : (!it.email ? '<span class="subtitle">—</span>' : "")}
               </td>
-              <td class="contact-role">${esc(it.address || it.city || "Lomé, Togo")}</td>
+              <td class="contact-role">${esc(it.address || it.city || "")}</td>
               <td>${crmBadge}</td>
               <td class="col-actions" style="white-space:nowrap;">
-                <button type="button" class="icon-btn gao-enrich-btn" data-id="${it.id}" title="Enrichir fiche (Mobile WA + Site + Email pro)">✨</button>
-                ${bestPhone ? `<button type="button" class="icon-btn gao-wa-btn" data-name="${esc(it.company_name)}" data-phone="${esc(bestPhone)}" data-sector="${esc(it.sector_label)}" title="Ouvrir WhatsApp avec message B2B">💬</button>` : ""}
+                <button type="button" class="icon-btn gao-enrich-btn" data-id="${it.id}" title="Enrichir (Email pro + Site + Mobile WA)">✨</button>
+                ${it.email ? `<button type="button" class="icon-btn gao-mail-btn" data-email="${esc(it.email)}" data-name="${esc(it.company_name)}" title="Envoyer un email B2B">✉️</button>` : ""}
+                ${bestPhone ? `<button type="button" class="icon-btn gao-wa-btn" data-name="${esc(it.company_name)}" data-phone="${esc(bestPhone)}" data-sector="${esc(it.sector_label)}" title="Ouvrir WhatsApp avec pitch B2B">💬</button>` : ""}
                 <button type="button" class="icon-btn gao-sync-one-btn" data-id="${it.id}" title="Importer dans Contacts CRM">📥</button>
               </td>
             </tr>`;
         })
         .join("");
 
+      tbody.querySelectorAll(".gao-copy-em").forEach((el) => {
+        el.addEventListener("click", () => {
+          navigator.clipboard.writeText(el.dataset.copy || "");
+          toast(`Email copié : ${el.dataset.copy}`, "success");
+        });
+      });
+      tbody.querySelectorAll(".gao-mail-btn").forEach((el) => {
+        el.addEventListener("click", () => {
+          if (typeof openDirectEmailModal === "function") {
+            openDirectEmailModal({ email: el.dataset.email, name: el.dataset.name });
+          }
+        });
+      });
       tbody.querySelectorAll(".gao-enrich-btn").forEach((b) => {
         b.addEventListener("click", async () => {
           b.disabled = true;
           try {
             const d = await api(`/api/goafrica/enrich/${b.dataset.id}`, { method: "POST" });
-            toast(`Enrichi : ${d.item.company_name} (${d.item.mobile_phone || d.item.email || d.item.website || "OK"})`, "success");
+            toast(`Enrichi : ${d.item.company_name} (${d.item.email || d.item.mobile_phone || d.item.website || "OK"})`, "success");
             loadGoAfricaDirectory();
           } catch (err) { toast(err.message, "error"); }
           finally { b.disabled = false; }
@@ -7073,7 +7126,7 @@ async function loadGoAfricaDirectory() {
           }
           const inp = $("waMsgInput");
           if (inp && !inp.value.trim()) {
-            inp.value = `Bonjour l'équipe ${b.dataset.name} 👋, ici MSF GROUP à Lomé (Formations Anglais Pro, IA & Automatisation pour le secteur ${b.dataset.sector}). Puis-je vous transmettre notre plaquette B2B en 1 page ?`;
+            inp.value = `Bonjour l'équipe ${b.dataset.name} 👋, ici MSF GROUP (Formations Anglais Pro, IA & Automatisation pour le secteur ${b.dataset.sector}). Puis-je vous transmettre notre plaquette B2B en 1 page ?`;
           }
         });
       });
@@ -7104,32 +7157,67 @@ $("goafricaSearchInput")?.addEventListener("input", (e) => {
     loadGoAfricaDirectory();
   }, 240);
 });
+$("goafricaEmailOnlyChk")?.addEventListener("change", (e) => {
+  _gaoState.emailOnly = Boolean(e.target.checked);
+  _gaoState.page = 1;
+  loadGoAfricaDirectory();
+});
 $("goafricaMobileOnlyChk")?.addEventListener("change", (e) => {
   _gaoState.mobileOnly = Boolean(e.target.checked);
+  _gaoState.page = 1;
+  loadGoAfricaDirectory();
+});
+$("goafricaPremiumOnlyChk")?.addEventListener("change", (e) => {
+  _gaoState.premiumOnly = Boolean(e.target.checked);
   _gaoState.page = 1;
   loadGoAfricaDirectory();
 });
 $("goafricaExtractBtn")?.addEventListener("click", async () => {
   const btn = $("goafricaExtractBtn");
   const st = $("goafricaStatusText");
+  const cc = $("goafricaCountrySelect")?.value || "tg";
   const slug = $("goafricaSectorSelect")?.value || "assurances";
   btn.disabled = true;
-  if (st) st.textContent = "⏳ Extraction live GoAfricaOnline en cours…";
+  if (st) st.textContent = "⏳ Extraction & enrichissement emails pro en cours…";
   try {
     const res = await api("/api/goafrica/extract", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
+        country_code: cc,
         sector_slug: slug,
         max_pages: Number($("goafricaPagesSelect")?.value || 1),
         enrich_profiles: Boolean($("goafricaEnrichChk")?.checked),
       }),
     });
-    if (st) st.textContent = `✅ ${res.extracted_count} trouvées (${res.inserted} nouvelles, ${res.updated} maj).`;
-    toast(`Secteur ${res.sector_label} extrait : ${res.inserted} nouvelles entreprises !`, "success");
+    if (st) st.textContent = `✅ ${res.extracted_count} trouvées (${res.inserted} nouvelles, ${res.emails_found || 0} emails pro).`;
+    toast(`${res.country_label} · ${res.sector_label} : ${res.inserted} nouvelles entreprises !`, "success");
+    _gaoState.country = cc;
     _gaoState.sector = slug;
     _gaoState.page = 1;
-    await loadGoAfricaSectors();
+    await loadGoAfricaMeta();
+    await loadGoAfricaDirectory();
+  } catch (err) {
+    if (st) st.textContent = "";
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("goafricaEnrichBatchBtn")?.addEventListener("click", async () => {
+  const btn = $("goafricaEnrichBatchBtn");
+  const st = $("goafricaStatusText");
+  btn.disabled = true;
+  if (st) st.textContent = "⏳ Enrichissement de 20 fiches (emails pro & sites web)…";
+  try {
+    const res = await api("/api/goafrica/enrich-batch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ country_code: _gaoState.country || "", sector_slug: _gaoState.sector || "", limit: 20 }),
+    });
+    if (st) st.textContent = `✨ ${res.processed} analysées : +${res.emails_found} emails pro, +${res.websites_found} sites, +${res.mobiles_found} mobiles !`;
+    toast(`Enrichissement terminé : +${res.emails_found} emails pro !`, "success");
+    await loadGoAfricaMeta();
     await loadGoAfricaDirectory();
   } catch (err) {
     if (st) st.textContent = "";
@@ -7140,14 +7228,20 @@ $("goafricaExtractBtn")?.addEventListener("click", async () => {
 });
 $("goafricaSyncCrmBtn")?.addEventListener("click", async () => {
   const btn = $("goafricaSyncCrmBtn");
-  const secLbl = _gaoState.sector || "tous les secteurs (top 200)";
-  if (!confirm(`Importer les entreprises de « ${secLbl} » dans votre CRM Contacts (tag : Annuaire GoAfrica) ?`)) return;
+  const scope = [_gaoState.country ? _gaoState.country.toUpperCase() : "Tous pays", _gaoState.sector || "Tous secteurs", _gaoState.emailOnly ? "Emails pro seuls" : "", _gaoState.premiumOnly ? "Premium ≥70" : ""].filter(Boolean).join(" · ");
+  if (!confirm(`Importer la sélection « ${scope} » dans votre CRM Contacts (max 300) ?`)) return;
   btn.disabled = true;
   try {
     const res = await api("/api/goafrica/sync-crm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ sector_slug: _gaoState.sector || "", limit: 200 }),
+      body: JSON.stringify({
+        country_code: _gaoState.country || "",
+        sector_slug: _gaoState.sector || "",
+        only_with_email: Boolean(_gaoState.emailOnly),
+        only_premium: Boolean(_gaoState.premiumOnly),
+        limit: 300,
+      }),
     });
     toast(`Synchronisé : ${res.processed} traitées (${res.inserted} ajoutées, ${res.updated} maj) !`, "success");
     loadGoAfricaDirectory();

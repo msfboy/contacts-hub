@@ -4332,7 +4332,7 @@ class ContactsHubTestSuite(unittest.TestCase):
         r_sync = self.client.post(
             "/api/goafrica/sync-crm",
             headers=hdrs,
-            json={"sector_slug": sample_sec, "limit": 5},
+            json={"country_code": "tg", "sector_slug": sample_sec, "limit": 5},
         )
         self.assertEqual(r_sync.status_code, 200)
         sj = r_sync.get_json()
@@ -4352,8 +4352,67 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         # 5. UI panel markers present in main app HTML
         idx_html = self.client.get("/").get_data(as_text=True)
-        for tok in ("goafricaSectorSelect", "goafricaExtractBtn", "goafricaSyncCrmBtn", "goafricaTbody", "app.js?v=20261221-goafrica"):
+        for tok in ("goafricaSectorSelect", "goafricaExtractBtn", "goafricaSyncCrmBtn", "goafricaTbody", "app.js?v=20261221-goafrica-pro"):
             self.assertIn(tok, idx_html)
+
+    def test_53_goafrica_multi_country_premium_emails(self):
+        import json
+        import goafrica_hub
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Upgraded multi-country seed JSON
+        with open(goafrica_hub.SEED_JSON_PATH, encoding="utf-8") as f:
+            seed = json.load(f)
+        items = seed.get("items") or []
+        self.assertGreaterEqual(len(items), 1000)
+        ccs = {it.get("country_code") for it in items}
+        self.assertGreaterEqual(len(ccs), 6)
+        emails_cnt = sum(1 for it in items if (it.get("email") or "").strip() and not it["email"].endswith(".local"))
+        self.assertGreaterEqual(emails_cnt, 50)
+
+        # 2. Corporate email quality filter rejects web-agency/noise emails and picks exact site domain
+        picked = goafrica_hub._pick_best_corporate_email(
+            ["info@techlabpro.com", "contact@fideliaassurances.com"],
+            website="https://fideliaassurances.com/",
+            company_name="FIDELIA ASSURANCES SA",
+        )
+        self.assertEqual(picked, "contact@fideliaassurances.com")
+        rejected = goafrica_hub._pick_best_corporate_email(
+            ["info@techlabpro.com", "noreply@wixpress.com"],
+            website="https://fideliaassurances.com/",
+            company_name="FIDELIA ASSURANCES SA",
+        )
+        self.assertEqual(rejected, "")
+
+        # 3. Countries API & filtered directory endpoint
+        r_cc = self.client.get("/api/goafrica/countries")
+        self.assertEqual(r_cc.status_code, 200)
+        self.assertEqual(len(r_cc.get_json()["items"]), 12)
+
+        r_em = self.client.get("/api/goafrica/directory?has_email=1&per_page=20")
+        self.assertEqual(r_em.status_code, 200)
+        ej = r_em.get_json()
+        self.assertGreaterEqual(ej["summary"]["with_email_count"], 50)
+        self.assertGreaterEqual(ej["summary"]["countries_covered"], 6)
+        for it in ej["items"]:
+            self.assertTrue("@" in (it.get("email") or ""))
+
+        # 4. Sync only_with_email creates real email contacts in channel=email
+        r_sync = self.client.post(
+            "/api/goafrica/sync-crm",
+            headers=hdrs,
+            json={"only_with_email": True, "limit": 5},
+        )
+        self.assertEqual(r_sync.status_code, 200)
+        self.assertGreaterEqual(r_sync.get_json()["processed"], 1)
+
+        with db.get_conn() as conn:
+            real_rows = conn.execute(
+                "SELECT email, country, tags FROM contacts WHERE source_type = 'goafrica' AND email NOT LIKE '%.local'"
+            ).fetchall()
+        self.assertGreaterEqual(len(real_rows), 1)
+        self.assertIn("Pays:", real_rows[0]["tags"] or "")
 
 
 if __name__ == "__main__":

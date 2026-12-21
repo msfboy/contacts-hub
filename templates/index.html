@@ -2261,35 +2261,49 @@
           <div class="card" style="padding:18px;margin-bottom:16px;">
             <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
               <div>
-                <h3 style="margin:0 0 4px;">🇹🇬 Annuaire B2B Togo — GoAfricaOnline (32 Secteurs)</h3>
-                <p class="subtitle" style="margin:0;">Base réelle d'entreprises togolaises par secteur d'activité avec téléphones, mobiles WhatsApp, adresses et enrichissement site web + email pro en 1 clic.</p>
+                <h3 style="margin:0 0 4px;">🌍 Annuaire B2B Afrique Premium — GoAfricaOnline (12 Pays · 32 Secteurs)</h3>
+                <p class="subtitle" style="margin:0;">Base premium multi-pays (Togo, Bénin, Côte d'Ivoire, Sénégal, Cameroun, Burkina Faso, Gabon, Mali…) avec <strong>emails pro vérifiés</strong>, mobiles WhatsApp, sites web et score qualité.</p>
               </div>
               <a href="https://www.goafricaonline.com/tg/annuaire" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">🌐 Ouvrir GoAfricaOnline</a>
             </div>
 
-            <div class="stats-grid exec-kpi-grid" style="margin-bottom:12px;">
+            <div class="stats-grid exec-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr));margin-bottom:12px;">
               <div class="stat-card exec-kpi-card">
-                <div class="stat-label">🏢 Entreprises Extraites</div>
+                <div class="stat-label">🏢 Entreprises</div>
                 <div class="stat-value" id="gaoKpiTotal">0</div>
+                <div class="exec-kpi-sub" id="gaoKpiCountriesSub">0 pays couverts</div>
               </div>
               <div class="stat-card exec-kpi-card">
-                <div class="stat-label">🗂️ Secteurs Couverts</div>
-                <div class="stat-value" id="gaoKpiSectors">0</div>
+                <div class="stat-label">✉️ Emails Pro Vérifiés</div>
+                <div class="stat-value" id="gaoKpiEmails" style="color:#006e89;">0</div>
+                <div class="exec-kpi-sub" id="gaoKpiWebSub">0 sites web officiels</div>
               </div>
               <div class="stat-card exec-kpi-card">
-                <div class="stat-label">📞 Avec Téléphone / Mobile</div>
+                <div class="stat-label">📞 Téléphones &amp; WA</div>
                 <div class="stat-value" id="gaoKpiPhones">0</div>
                 <div class="exec-kpi-sub" id="gaoKpiMobilesSub">0 mobiles WhatsApp</div>
               </div>
               <div class="stat-card exec-kpi-card">
+                <div class="stat-label">💎 Fiches Premium</div>
+                <div class="stat-value" id="gaoKpiPremium" style="color:#059669;">0</div>
+                <div class="exec-kpi-sub">Score qualité ≥ 70</div>
+              </div>
+              <div class="stat-card exec-kpi-card">
                 <div class="stat-label">✅ Synchronisées CRM</div>
                 <div class="stat-value" id="gaoKpiInCrm">0</div>
+                <div class="exec-kpi-sub" id="gaoKpiSectorsSub">0 secteurs</div>
               </div>
             </div>
 
+            <div id="goafricaCountryPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;padding:12px;border-radius:10px;background:#f8fbfe;border:1px solid var(--border);">
-              <label class="field" style="flex:1;min-width:220px;margin:0;">
-                <span style="font-size:11.5px;font-weight:700;">Secteur à extraire / actualiser</span>
+              <label class="field" style="min-width:170px;margin:0;">
+                <span style="font-size:11.5px;font-weight:700;">Pays (12 disponibles)</span>
+                <select id="goafricaCountrySelect" class="select input-sm"></select>
+              </label>
+              <label class="field" style="flex:1;min-width:200px;margin:0;">
+                <span style="font-size:11.5px;font-weight:700;">Secteur à extraire</span>
                 <select id="goafricaSectorSelect" class="select input-sm"></select>
               </label>
               <label class="field" style="width:110px;margin:0;">
@@ -2301,37 +2315,46 @@
                 </select>
               </label>
               <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;padding-bottom:6px;">
-                <input type="checkbox" id="goafricaEnrichChk" />
-                <span>Enrichir fiches (mobiles &amp; sites)</span>
+                <input type="checkbox" id="goafricaEnrichChk" checked />
+                <span>Enrichir emails &amp; sites</span>
               </label>
-              <button type="button" class="btn btn-primary btn-sm" id="goafricaExtractBtn">⚡ Extraire en direct</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="goafricaSyncCrmBtn">📥 Tout envoyer dans CRM</button>
+              <button type="button" class="btn btn-primary btn-sm" id="goafricaExtractBtn">⚡ Extraire</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="goafricaEnrichBatchBtn" title="Visiter 20 fiches sans email pour extraire leurs emails pro & sites">✨ Enrichir +20 emails</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="goafricaSyncCrmBtn">📥 Envoyer dans CRM</button>
             </div>
 
-            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
-              <input type="text" id="goafricaSearchInput" class="input input-sm" style="flex:1;min-width:200px;" placeholder="Rechercher entreprise, quartier, téléphone, email…" />
+            <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+              <input type="text" id="goafricaSearchInput" class="input input-sm" style="flex:1;min-width:200px;" placeholder="Rechercher entreprise, pays, ville, email pro, téléphone…" />
+              <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+                <input type="checkbox" id="goafricaEmailOnlyChk" />
+                <span>✉️ Emails pro uniquement</span>
+              </label>
               <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
                 <input type="checkbox" id="goafricaMobileOnlyChk" />
-                <span>Mobiles WA uniquement</span>
+                <span>💬 Mobiles WA</span>
+              </label>
+              <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+                <input type="checkbox" id="goafricaPremiumOnlyChk" />
+                <span>💎 Premium (≥70)</span>
               </label>
               <span class="subtitle" id="goafricaStatusText" style="font-size:12px;"></span>
             </div>
 
             <div id="goafricaSectorPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
 
-            <div class="table-wrap" style="max-height:420px;overflow-y:auto;">
+            <div class="table-wrap" style="max-height:440px;overflow-y:auto;">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Entreprise &amp; Secteur</th>
-                    <th>Téléphone / Mobile</th>
-                    <th>Site Web &amp; Email</th>
+                    <th>Entreprise · Pays · Qualité</th>
+                    <th>Téléphone / Mobile WA</th>
+                    <th>Email Pro &amp; Site Web</th>
                     <th>Adresse / Ville</th>
                     <th>CRM</th>
-                    <th class="col-actions">Actions Prospection</th>
+                    <th class="col-actions">Actions</th>
                   </tr>
                 </thead>
-                <tbody id="goafricaTbody"><tr><td colspan="6" class="empty-cell">Chargement de l'annuaire B2B Togo…</td></tr></tbody>
+                <tbody id="goafricaTbody"><tr><td colspan="6" class="empty-cell">Chargement de l'annuaire B2B Afrique Premium…</td></tr></tbody>
               </table>
             </div>
             <div id="goafricaPager" class="pagination-bar" style="margin-top:8px;"></div>
@@ -5716,6 +5739,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261221-goafrica"></script>
+  <script src="/static/app.js?v=20261221-goafrica-pro"></script>
 </body>
 </html>

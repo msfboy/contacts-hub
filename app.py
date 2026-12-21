@@ -3494,25 +3494,38 @@ def api_radar_import():
     return jsonify(res)
 
 
-# ---------------- GOAFRICAONLINE TOGO B2B DIRECTORY ----------------
+# ---------------- GOAFRICAONLINE AFRICA PREMIUM B2B DIRECTORY ----------------
+
+
+@app.route("/api/goafrica/countries", methods=["GET"])
+def api_goafrica_countries():
+    return jsonify({"ok": True, "items": goafrica_hub.list_countries_with_counts(workspace_id=_current_workspace_id())})
 
 
 @app.route("/api/goafrica/sectors", methods=["GET"])
 def api_goafrica_sectors():
     ws_id = _current_workspace_id()
-    return jsonify({"ok": True, "items": goafrica_hub.list_sectors_with_counts(workspace_id=ws_id)})
+    cc = (request.args.get("country") or "").strip().lower()
+    return jsonify({"ok": True, "items": goafrica_hub.list_sectors_with_counts(workspace_id=ws_id, country_code=cc)})
 
 
 @app.route("/api/goafrica/directory", methods=["GET"])
 def api_goafrica_directory():
     ws_id = _current_workspace_id()
+    try:
+        min_q = int(request.args.get("min_quality") or 0)
+    except ValueError:
+        min_q = 0
     return jsonify(
         goafrica_hub.list_directory(
             workspace_id=ws_id,
+            country_code=(request.args.get("country") or "").strip().lower(),
             sector_slug=(request.args.get("sector") or "").strip(),
             q=(request.args.get("q") or "").strip(),
             has_phone=request.args.get("has_phone", "").lower() in ("1", "true", "yes"),
             has_mobile=request.args.get("has_mobile", "").lower() in ("1", "true", "yes"),
+            has_email=request.args.get("has_email", "").lower() in ("1", "true", "yes"),
+            min_quality=min_q,
             only_unimported=request.args.get("only_unimported", "").lower() in ("1", "true", "yes"),
             page=int(request.args.get("page") or 1),
             per_page=int(request.args.get("per_page") or 50),
@@ -3524,10 +3537,12 @@ def api_goafrica_directory():
 def api_goafrica_extract():
     data = request.get_json(force=True, silent=True) or {}
     sector_slug = (data.get("sector_slug") or "").strip()
+    country_code = (data.get("country_code") or "tg").strip().lower()
     max_pages = max(1, min(3, int(data.get("max_pages") or 1)))
     enrich_profiles = bool(data.get("enrich_profiles"))
     res = goafrica_hub.extract_sector(
         sector_slug=sector_slug,
+        country_code=country_code,
         max_pages=max_pages,
         enrich_profiles=enrich_profiles,
         save_to_db=True,
@@ -3546,14 +3561,29 @@ def api_goafrica_enrich(entry_id: int):
     return jsonify(res)
 
 
+@app.route("/api/goafrica/enrich-batch", methods=["POST"])
+def api_goafrica_enrich_batch():
+    data = request.get_json(force=True, silent=True) or {}
+    res = goafrica_hub.enrich_batch(
+        workspace_id=_current_workspace_id(),
+        country_code=(data.get("country_code") or "").strip().lower(),
+        sector_slug=(data.get("sector_slug") or "").strip(),
+        limit=int(data.get("limit") or 20),
+    )
+    return jsonify(res)
+
+
 @app.route("/api/goafrica/sync-crm", methods=["POST"])
 def api_goafrica_sync_crm():
     data = request.get_json(force=True, silent=True) or {}
     res = goafrica_hub.sync_directory_to_crm(
         workspace_id=_current_workspace_id(),
         entry_ids=data.get("entry_ids"),
+        country_code=(data.get("country_code") or "").strip().lower(),
         sector_slug=(data.get("sector_slug") or "").strip(),
-        limit=int(data.get("limit") or 200),
+        only_with_email=bool(data.get("only_with_email")),
+        only_premium=bool(data.get("only_premium")),
+        limit=int(data.get("limit") or 300),
     )
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
