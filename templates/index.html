@@ -2256,7 +2256,87 @@
         </div>
 
         <!-- SUBTAB: LOCAL RADAR (OPENSTREETMAP FREE + GOOGLE MAPS) & AI SETTINGS -->
+        <!-- SUBTAB 5: RADAR LOCAL + ANNUAIRE B2B TOGO (GOAFRICAONLINE) -->
         <div class="subtab-panel" id="subtab-conv-radar">
+          <div class="card" style="padding:18px;margin-bottom:16px;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0 0 4px;">🇹🇬 Annuaire B2B Togo — GoAfricaOnline (32 Secteurs)</h3>
+                <p class="subtitle" style="margin:0;">Base réelle d'entreprises togolaises par secteur d'activité avec téléphones, mobiles WhatsApp, adresses et enrichissement site web + email pro en 1 clic.</p>
+              </div>
+              <a href="https://www.goafricaonline.com/tg/annuaire" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">🌐 Ouvrir GoAfricaOnline</a>
+            </div>
+
+            <div class="stats-grid exec-kpi-grid" style="margin-bottom:12px;">
+              <div class="stat-card exec-kpi-card">
+                <div class="stat-label">🏢 Entreprises Extraites</div>
+                <div class="stat-value" id="gaoKpiTotal">0</div>
+              </div>
+              <div class="stat-card exec-kpi-card">
+                <div class="stat-label">🗂️ Secteurs Couverts</div>
+                <div class="stat-value" id="gaoKpiSectors">0</div>
+              </div>
+              <div class="stat-card exec-kpi-card">
+                <div class="stat-label">📞 Avec Téléphone / Mobile</div>
+                <div class="stat-value" id="gaoKpiPhones">0</div>
+                <div class="exec-kpi-sub" id="gaoKpiMobilesSub">0 mobiles WhatsApp</div>
+              </div>
+              <div class="stat-card exec-kpi-card">
+                <div class="stat-label">✅ Synchronisées CRM</div>
+                <div class="stat-value" id="gaoKpiInCrm">0</div>
+              </div>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-bottom:10px;padding:12px;border-radius:10px;background:#f8fbfe;border:1px solid var(--border);">
+              <label class="field" style="flex:1;min-width:220px;margin:0;">
+                <span style="font-size:11.5px;font-weight:700;">Secteur à extraire / actualiser</span>
+                <select id="goafricaSectorSelect" class="select input-sm"></select>
+              </label>
+              <label class="field" style="width:110px;margin:0;">
+                <span style="font-size:11.5px;font-weight:700;">Pages (1–3)</span>
+                <select id="goafricaPagesSelect" class="select input-sm">
+                  <option value="1" selected>1 page (~30)</option>
+                  <option value="2">2 pages (~60)</option>
+                  <option value="3">3 pages (~90)</option>
+                </select>
+              </label>
+              <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;padding-bottom:6px;">
+                <input type="checkbox" id="goafricaEnrichChk" />
+                <span>Enrichir fiches (mobiles &amp; sites)</span>
+              </label>
+              <button type="button" class="btn btn-primary btn-sm" id="goafricaExtractBtn">⚡ Extraire en direct</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="goafricaSyncCrmBtn">📥 Tout envoyer dans CRM</button>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
+              <input type="text" id="goafricaSearchInput" class="input input-sm" style="flex:1;min-width:200px;" placeholder="Rechercher entreprise, quartier, téléphone, email…" />
+              <label style="display:flex;align-items:center;gap:5px;font-size:12px;cursor:pointer;">
+                <input type="checkbox" id="goafricaMobileOnlyChk" />
+                <span>Mobiles WA uniquement</span>
+              </label>
+              <span class="subtitle" id="goafricaStatusText" style="font-size:12px;"></span>
+            </div>
+
+            <div id="goafricaSectorPills" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;"></div>
+
+            <div class="table-wrap" style="max-height:420px;overflow-y:auto;">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Entreprise &amp; Secteur</th>
+                    <th>Téléphone / Mobile</th>
+                    <th>Site Web &amp; Email</th>
+                    <th>Adresse / Ville</th>
+                    <th>CRM</th>
+                    <th class="col-actions">Actions Prospection</th>
+                  </tr>
+                </thead>
+                <tbody id="goafricaTbody"><tr><td colspan="6" class="empty-cell">Chargement de l'annuaire B2B Togo…</td></tr></tbody>
+              </table>
+            </div>
+            <div id="goafricaPager" class="pagination-bar" style="margin-top:8px;"></div>
+          </div>
+
           <div class="card" style="padding:18px;margin-bottom:16px;">
             <h3 style="margin:0 0 6px;">🗺️ Radar Prospection Locale B2B (OpenStreetMap Gratuit & Google Maps)</h3>
             <p class="subtitle" style="margin-bottom:14px;">Trouvez des entreprises locales par secteur et ville (hôtels, banques, cliniques, écoles, transitaires…), extrayez leurs emails automatiquement et importez-les dans le CRM.</p>
@@ -5636,6 +5716,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261211-beauty-msf"></script>
+  <script src="/static/app.js?v=20261221-goafrica"></script>
 </body>
 </html>

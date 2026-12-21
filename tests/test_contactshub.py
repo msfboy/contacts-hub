@@ -4168,7 +4168,7 @@ class ContactsHubTestSuite(unittest.TestCase):
             "advFiltersWrap",
             "nav-section-toggle",
             "styles.css?v=20261211-beauty-msf",
-            "app.js?v=20261211-beauty-msf",
+            "app.js?v=",
             "<svg ",
             "MSF GROUP",
         ):
@@ -4283,6 +4283,77 @@ class ContactsHubTestSuite(unittest.TestCase):
         wj = r_wa.get_json()
         self.assertEqual(wj["intent"], "workshop_avance_2027")
         self.assertIn("/f/avance-2027-session2", wj["reply"])
+
+    def test_52_goafrica_togo_directory_and_prospection(self):
+        import json
+        import goafrica_hub
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Seed JSON exists with real extracted Togolese B2B companies across many sectors
+        self.assertTrue(os.path.isfile(goafrica_hub.SEED_JSON_PATH))
+        with open(goafrica_hub.SEED_JSON_PATH, encoding="utf-8") as f:
+            seed = json.load(f)
+        items = seed.get("items") or []
+        self.assertGreaterEqual(len(items), 150)
+        distinct_sectors = {it["sector_slug"] for it in items}
+        self.assertGreaterEqual(len(distinct_sectors), 8)
+
+        # 2. Pure HTML listing parser extracts company name, normalized +228 phone, mobile, address & profile URL
+        sample_html = '''
+        <article>
+          <h2><a href="https://www.goafricaonline.com/tg/9999-test-corp-lome">TEST CORP TOGO</a></h2>
+          <a href="tel:+228 90 12 34 56">+228 90 12 34 56</a>
+          <address>Boulevard du 13 Janvier, Lomé - Togo</address>
+          <div class="text-13 text-gray-700">Conseil IT</div>
+        </article>
+        '''
+        parsed = goafrica_hub.parse_listing_html(sample_html, "informatique-internet", "Informatique, internet")
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["company_name"], "TEST CORP TOGO")
+        self.assertEqual(parsed[0]["mobile_phone"], "+22890123456")
+        self.assertEqual(parsed[0]["city"], "Lomé")
+        self.assertIn("/tg/9999-test-corp-lome", parsed[0]["profile_url"])
+
+        # 3. API sectors & directory endpoints auto-seed cleanly
+        r_sec = self.client.get("/api/goafrica/sectors")
+        self.assertEqual(r_sec.status_code, 200)
+        self.assertEqual(len(r_sec.get_json()["items"]), 32)
+
+        r_dir = self.client.get("/api/goafrica/directory?per_page=20")
+        self.assertEqual(r_dir.status_code, 200)
+        dj = r_dir.get_json()
+        self.assertGreaterEqual(dj["summary"]["total_companies"], 150)
+        self.assertGreaterEqual(len(dj["sectors_breakdown"]), 8)
+
+        # 4. Sync 1 sector to CRM creates contacts with industry, country=Togo, source_type=goafrica & links contact_id
+        sample_sec = dj["sectors_breakdown"][0]["sector_slug"]
+        sample_lbl = dj["sectors_breakdown"][0]["sector_label"]
+        r_sync = self.client.post(
+            "/api/goafrica/sync-crm",
+            headers=hdrs,
+            json={"sector_slug": sample_sec, "limit": 5},
+        )
+        self.assertEqual(r_sync.status_code, 200)
+        sj = r_sync.get_json()
+        self.assertGreaterEqual(sj["processed"], 1)
+
+        with db.get_conn() as conn:
+            c_rows = conn.execute(
+                "SELECT id, industry, country, tags FROM contacts WHERE source_type = 'goafrica'"
+            ).fetchall()
+            linked = conn.execute(
+                "SELECT COUNT(*) FROM b2b_directory WHERE contact_id IS NOT NULL"
+            ).fetchone()[0]
+        self.assertGreaterEqual(len(c_rows), 1)
+        self.assertEqual(c_rows[0]["country"], "Togo")
+        self.assertIn("Annuaire GoAfrica", c_rows[0]["tags"] or "")
+        self.assertGreaterEqual(int(linked), 1)
+
+        # 5. UI panel markers present in main app HTML
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("goafricaSectorSelect", "goafricaExtractBtn", "goafricaSyncCrmBtn", "goafricaTbody", "app.js?v=20261221-goafrica"):
+            self.assertIn(tok, idx_html)
 
 
 if __name__ == "__main__":

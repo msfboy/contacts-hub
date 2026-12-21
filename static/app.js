@@ -360,7 +360,7 @@ document.querySelectorAll(".subtab").forEach((btn) => {
     if (btn.dataset.subtab === "conv-wa") { loadWaTemplates(); loadHotSignals(); initWaInbox(); loadWaAutopilot(); }
     if (btn.dataset.subtab === "conv-broadcast") { loadBroadcastHub(); }
     if (btn.dataset.subtab === "conv-social") { loadSocialHub(); }
-    if (btn.dataset.subtab === "conv-radar") { loadRadarAndAiSettings(); }
+    if (btn.dataset.subtab === "conv-radar") { loadRadarAndAiSettings(); if (typeof loadGoAfricaDirectory === "function") loadGoAfricaDirectory(); }
     if (btn.dataset.subtab === "conv-links") { loadTrackedLinks(); loadHotSignals(); }
     if (btn.dataset.subtab === "conv-forms") loadLeadForms();
     if (btn.dataset.subtab === "conv-b2b") loadClosingSettings();
@@ -6946,7 +6946,218 @@ $("radarImportBtn")?.addEventListener("click", async () => {
   }
 });
 
-// ---------------- APPOINTMENTS & BOOKING HUB (/rdv) ----------------
+// ---------------- GOAFRICAONLINE TOGO B2B DIRECTORY ----------------
+let _gaoState = { sector: "", page: 1, q: "", mobileOnly: false, sectorsLoaded: false };
+
+async function loadGoAfricaSectors() {
+  const sel = $("goafricaSectorSelect");
+  if (!sel) return;
+  try {
+    const res = await api("/api/goafrica/sectors");
+    const items = res.items || [];
+    const cur = sel.value;
+    sel.innerHTML = items
+      .map((s) => `<option value="${esc(s.slug)}">${esc(s.label)} (${Number(s.count || 0)})</option>`)
+      .join("");
+    if (cur) sel.value = cur;
+    _gaoState.sectorsLoaded = true;
+  } catch (_) { }
+}
+
+async function loadGoAfricaDirectory() {
+  const tbody = $("goafricaTbody");
+  if (!tbody) return;
+  if (!_gaoState.sectorsLoaded) await loadGoAfricaSectors();
+  const params = new URLSearchParams();
+  if (_gaoState.sector) params.set("sector", _gaoState.sector);
+  if (_gaoState.q) params.set("q", _gaoState.q);
+  if (_gaoState.mobileOnly) params.set("has_mobile", "1");
+  params.set("page", String(_gaoState.page));
+  params.set("per_page", "50");
+
+  try {
+    const res = await api(`/api/goafrica/directory?${params.toString()}`);
+    const s = res.summary || {};
+    if ($("gaoKpiTotal")) $("gaoKpiTotal").textContent = Number(s.total_companies || 0).toLocaleString("fr-FR");
+    if ($("gaoKpiSectors")) $("gaoKpiSectors").textContent = String(s.sectors_covered || 0);
+    if ($("gaoKpiPhones")) $("gaoKpiPhones").textContent = Number(s.with_phone_count || 0).toLocaleString("fr-FR");
+    if ($("gaoKpiMobilesSub")) $("gaoKpiMobilesSub").textContent = `${Number(s.with_mobile_count || 0)} mobiles WhatsApp`;
+    if ($("gaoKpiInCrm")) $("gaoKpiInCrm").textContent = Number(s.in_crm_count || 0).toLocaleString("fr-FR");
+
+    const pillsBox = $("goafricaSectorPills");
+    if (pillsBox) {
+      const brk = res.sectors_breakdown || [];
+      pillsBox.innerHTML =
+        `<button type="button" class="attio-view-pill ${!_gaoState.sector ? "active" : ""}" data-gao-sec="">Tous <span class="attio-view-count">${Number(s.total_companies || 0)}</span></button>` +
+        brk.map((b) => `<button type="button" class="attio-view-pill ${_gaoState.sector === b.sector_slug ? "active" : ""}" data-gao-sec="${esc(b.sector_slug)}">${esc(b.sector_label)} <span class="attio-view-count">${Number(b.count || 0)}</span></button>`).join("");
+      pillsBox.querySelectorAll("[data-gao-sec]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          _gaoState.sector = btn.dataset.gaoSec || "";
+          _gaoState.page = 1;
+          loadGoAfricaDirectory();
+        });
+      });
+    }
+
+    const items = res.items || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune entreprise trouvée avec ce filtre.</td></tr>';
+    } else {
+      tbody.innerHTML = items
+        .map((it) => {
+          const bestPhone = it.mobile_phone || it.phone || "";
+          const web = it.website
+            ? `<a href="${esc(safeUrl(it.website))}" target="_blank" rel="noopener noreferrer" class="badge badge-manual">🌐 Site</a>`
+            : "";
+          const crmBadge = it.contact_id
+            ? `<span class="badge badge-st-client">✓ CRM #${it.contact_id}</span>`
+            : `<span class="badge badge-manual">Non importé</span>`;
+          return `
+            <tr>
+              <td>
+                <strong>${esc(it.company_name)}</strong>
+                <div class="contact-role">${esc(it.sector_label)}${it.sub_sector ? " · " + esc(it.sub_sector) : ""}</div>
+              </td>
+              <td>
+                ${it.mobile_phone ? `<div style="font-weight:700;color:#059669;">💬 ${esc(it.mobile_phone)}</div>` : ""}
+                ${it.phone && it.phone !== it.mobile_phone ? `<div class="contact-role">📞 ${esc(it.phone)}</div>` : (!bestPhone ? '<span class="subtitle">—</span>' : "")}
+              </td>
+              <td>
+                ${web}
+                ${it.email ? `<div class="contact-role" style="margin-top:2px;">✉️ ${esc(it.email)}</div>` : ""}
+              </td>
+              <td class="contact-role">${esc(it.address || it.city || "Lomé, Togo")}</td>
+              <td>${crmBadge}</td>
+              <td class="col-actions" style="white-space:nowrap;">
+                <button type="button" class="icon-btn gao-enrich-btn" data-id="${it.id}" title="Enrichir fiche (Mobile WA + Site + Email pro)">✨</button>
+                ${bestPhone ? `<button type="button" class="icon-btn gao-wa-btn" data-name="${esc(it.company_name)}" data-phone="${esc(bestPhone)}" data-sector="${esc(it.sector_label)}" title="Ouvrir WhatsApp avec message B2B">💬</button>` : ""}
+                <button type="button" class="icon-btn gao-sync-one-btn" data-id="${it.id}" title="Importer dans Contacts CRM">📥</button>
+              </td>
+            </tr>`;
+        })
+        .join("");
+
+      tbody.querySelectorAll(".gao-enrich-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+          b.disabled = true;
+          try {
+            const d = await api(`/api/goafrica/enrich/${b.dataset.id}`, { method: "POST" });
+            toast(`Enrichi : ${d.item.company_name} (${d.item.mobile_phone || d.item.email || d.item.website || "OK"})`, "success");
+            loadGoAfricaDirectory();
+          } catch (err) { toast(err.message, "error"); }
+          finally { b.disabled = false; }
+        });
+      });
+      tbody.querySelectorAll(".gao-sync-one-btn").forEach((b) => {
+        b.addEventListener("click", async () => {
+          try {
+            const d = await api("/api/goafrica/sync-crm", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ entry_ids: [Number(b.dataset.id)] }),
+            });
+            toast(`Importée dans le CRM (${d.inserted} ajoutée, ${d.updated} maj) !`, "success");
+            loadGoAfricaDirectory();
+            refreshAll();
+          } catch (err) { toast(err.message, "error"); }
+        });
+      });
+      tbody.querySelectorAll(".gao-wa-btn").forEach((b) => {
+        b.addEventListener("click", () => {
+          if (typeof openWhatsAppForContact === "function") {
+            openWhatsAppForContact({
+              full_name: b.dataset.name,
+              phone: b.dataset.phone,
+              company: b.dataset.name,
+            });
+          }
+          const inp = $("waMsgInput");
+          if (inp && !inp.value.trim()) {
+            inp.value = `Bonjour l'équipe ${b.dataset.name} 👋, ici MSF GROUP à Lomé (Formations Anglais Pro, IA & Automatisation pour le secteur ${b.dataset.sector}). Puis-je vous transmettre notre plaquette B2B en 1 page ?`;
+          }
+        });
+      });
+    }
+
+    const pager = $("goafricaPager");
+    if (pager) {
+      pager.innerHTML = `
+        <span>${items.length} / ${Number(res.total || 0)} entreprise(s) — Page ${res.page} / ${res.pages}</span>
+        <div class="pagination-btns">
+          <button type="button" class="btn btn-secondary btn-sm" id="gaoPrevBtn" ${res.page <= 1 ? "disabled" : ""}>← Précédent</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="gaoNextBtn" ${res.page >= res.pages ? "disabled" : ""}>Suivant →</button>
+        </div>`;
+      $("gaoPrevBtn")?.addEventListener("click", () => { _gaoState.page--; loadGoAfricaDirectory(); });
+      $("gaoNextBtn")?.addEventListener("click", () => { _gaoState.page++; loadGoAfricaDirectory(); });
+    }
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">${esc(err.message)}</td></tr>`;
+  }
+}
+
+let _gaoSearchTimer = null;
+$("goafricaSearchInput")?.addEventListener("input", (e) => {
+  clearTimeout(_gaoSearchTimer);
+  _gaoSearchTimer = setTimeout(() => {
+    _gaoState.q = e.target.value.trim();
+    _gaoState.page = 1;
+    loadGoAfricaDirectory();
+  }, 240);
+});
+$("goafricaMobileOnlyChk")?.addEventListener("change", (e) => {
+  _gaoState.mobileOnly = Boolean(e.target.checked);
+  _gaoState.page = 1;
+  loadGoAfricaDirectory();
+});
+$("goafricaExtractBtn")?.addEventListener("click", async () => {
+  const btn = $("goafricaExtractBtn");
+  const st = $("goafricaStatusText");
+  const slug = $("goafricaSectorSelect")?.value || "assurances";
+  btn.disabled = true;
+  if (st) st.textContent = "⏳ Extraction live GoAfricaOnline en cours…";
+  try {
+    const res = await api("/api/goafrica/extract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sector_slug: slug,
+        max_pages: Number($("goafricaPagesSelect")?.value || 1),
+        enrich_profiles: Boolean($("goafricaEnrichChk")?.checked),
+      }),
+    });
+    if (st) st.textContent = `✅ ${res.extracted_count} trouvées (${res.inserted} nouvelles, ${res.updated} maj).`;
+    toast(`Secteur ${res.sector_label} extrait : ${res.inserted} nouvelles entreprises !`, "success");
+    _gaoState.sector = slug;
+    _gaoState.page = 1;
+    await loadGoAfricaSectors();
+    await loadGoAfricaDirectory();
+  } catch (err) {
+    if (st) st.textContent = "";
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+$("goafricaSyncCrmBtn")?.addEventListener("click", async () => {
+  const btn = $("goafricaSyncCrmBtn");
+  const secLbl = _gaoState.sector || "tous les secteurs (top 200)";
+  if (!confirm(`Importer les entreprises de « ${secLbl} » dans votre CRM Contacts (tag : Annuaire GoAfrica) ?`)) return;
+  btn.disabled = true;
+  try {
+    const res = await api("/api/goafrica/sync-crm", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sector_slug: _gaoState.sector || "", limit: 200 }),
+    });
+    toast(`Synchronisé : ${res.processed} traitées (${res.inserted} ajoutées, ${res.updated} maj) !`, "success");
+    loadGoAfricaDirectory();
+    refreshAll();
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 async function loadBookingHub() {
   try {

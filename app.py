@@ -35,6 +35,7 @@ import events_hub
 import executive_brief
 import future_lab
 import gdrive_client
+import goafrica_hub
 import governance_hub
 import growth_hub
 import growth_pack
@@ -3488,6 +3489,72 @@ def api_radar_import():
     tag = (data.get("tag") or "Radar B2B").strip()
     ws_id = int(data.get("workspace_id") or 1)
     res = local_radar.import_radar_businesses(items, tag=tag, workspace_id=ws_id)
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error")}), 400
+    return jsonify(res)
+
+
+# ---------------- GOAFRICAONLINE TOGO B2B DIRECTORY ----------------
+
+
+@app.route("/api/goafrica/sectors", methods=["GET"])
+def api_goafrica_sectors():
+    ws_id = _current_workspace_id()
+    return jsonify({"ok": True, "items": goafrica_hub.list_sectors_with_counts(workspace_id=ws_id)})
+
+
+@app.route("/api/goafrica/directory", methods=["GET"])
+def api_goafrica_directory():
+    ws_id = _current_workspace_id()
+    return jsonify(
+        goafrica_hub.list_directory(
+            workspace_id=ws_id,
+            sector_slug=(request.args.get("sector") or "").strip(),
+            q=(request.args.get("q") or "").strip(),
+            has_phone=request.args.get("has_phone", "").lower() in ("1", "true", "yes"),
+            has_mobile=request.args.get("has_mobile", "").lower() in ("1", "true", "yes"),
+            only_unimported=request.args.get("only_unimported", "").lower() in ("1", "true", "yes"),
+            page=int(request.args.get("page") or 1),
+            per_page=int(request.args.get("per_page") or 50),
+        )
+    )
+
+
+@app.route("/api/goafrica/extract", methods=["POST"])
+def api_goafrica_extract():
+    data = request.get_json(force=True, silent=True) or {}
+    sector_slug = (data.get("sector_slug") or "").strip()
+    max_pages = max(1, min(3, int(data.get("max_pages") or 1)))
+    enrich_profiles = bool(data.get("enrich_profiles"))
+    res = goafrica_hub.extract_sector(
+        sector_slug=sector_slug,
+        max_pages=max_pages,
+        enrich_profiles=enrich_profiles,
+        save_to_db=True,
+        workspace_id=_current_workspace_id(),
+    )
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error") or "Extraction impossible.", "errors": res.get("errors", [])}), 400
+    return jsonify(res)
+
+
+@app.route("/api/goafrica/enrich/<int:entry_id>", methods=["POST"])
+def api_goafrica_enrich(entry_id: int):
+    res = goafrica_hub.enrich_directory_company(entry_id, workspace_id=_current_workspace_id())
+    if not res.get("ok"):
+        return jsonify({"error": res.get("error")}), 404
+    return jsonify(res)
+
+
+@app.route("/api/goafrica/sync-crm", methods=["POST"])
+def api_goafrica_sync_crm():
+    data = request.get_json(force=True, silent=True) or {}
+    res = goafrica_hub.sync_directory_to_crm(
+        workspace_id=_current_workspace_id(),
+        entry_ids=data.get("entry_ids"),
+        sector_slug=(data.get("sector_slug") or "").strip(),
+        limit=int(data.get("limit") or 200),
+    )
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
     return jsonify(res)
