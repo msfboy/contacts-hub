@@ -163,11 +163,36 @@
       <div style="display:flex;flex-direction:column;gap:20px;">
         {% if event.flyer_url %}
         <div class="card" style="padding:16px;text-align:center;">
-          <a href="{{ event.flyer_url }}" target="_blank" rel="noopener noreferrer" style="display:block;">
-            <img src="{{ event.flyer_url }}" alt="Flyer {{ event.title }}" style="max-width:100%;max-height:460px;border-radius:12px;display:block;margin:0 auto;box-shadow:0 10px 28px rgba(0,0,0,0.4);" />
+          <a id="evtFlyerLink" href="{{ event.flyer_url }}" target="_blank" rel="noopener noreferrer" style="display:block;">
+            <img id="evtFlyerImg" src="{{ event.flyer_url }}" alt="Flyer {{ event.title }}" style="max-width:100%;max-height:460px;border-radius:12px;display:block;margin:0 auto;box-shadow:0 10px 28px rgba(0,0,0,0.4);" />
           </a>
+          {% if event.gallery_flyers %}
+          <div style="margin-top:10px;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;">
+            {% for gf in event.gallery_flyers %}
+              <button type="button" class="evt-flyer-tab" data-url="{{ gf.url }}" style="padding:6px 10px;border-radius:8px;border:1px solid #0e89ab;background:{% if loop.first %}#006e89{% else %}#f0f9ff{% endif %};color:{% if loop.first %}#fff{% else %}#02283d{% endif %};font-size:12px;font-weight:700;cursor:pointer;">{{ gf.label }}</button>
+            {% endfor %}
+          </div>
+          <script>
+            document.querySelectorAll(".evt-flyer-tab").forEach((b) => {
+              b.addEventListener("click", () => {
+                const u = b.dataset.url;
+                const im = document.getElementById("evtFlyerImg");
+                const lnk = document.getElementById("evtFlyerLink");
+                const dl = document.getElementById("evtFlyerDl");
+                if (im) im.src = u;
+                if (lnk) lnk.href = u;
+                if (dl) dl.href = u;
+                document.querySelectorAll(".evt-flyer-tab").forEach((x) => {
+                  const act = (x === b);
+                  x.style.background = act ? "#006e89" : "#f0f9ff";
+                  x.style.color = act ? "#fff" : "#02283d";
+                });
+              });
+            });
+          </script>
+          {% endif %}
           <div style="margin-top:12px;display:flex;justify-content:center;gap:10px;flex-wrap:wrap;">
-            <a href="{{ event.flyer_url }}" download style="padding:8px 14px;border-radius:9px;background:linear-gradient(135deg,#006e89,#0e89ab);color:#fff;text-decoration:none;font-size:13px;font-weight:700;">⬇️ Télécharger le flyer officiel</a>
+            <a id="evtFlyerDl" href="{{ event.flyer_url }}" download style="padding:8px 14px;border-radius:9px;background:linear-gradient(135deg,#006e89,#0e89ab);color:#fff;text-decoration:none;font-size:13px;font-weight:700;">⬇️ Télécharger le flyer officiel</a>
             {% if event.contact_phones %}
               <span style="padding:8px 12px;border-radius:9px;background:#e6f6fc;border:1px solid #b8dfee;font-size:13px;color:#02283d;font-weight:600;">📞 {{ event.contact_phones }}</span>
             {% endif %}

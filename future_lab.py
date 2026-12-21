@@ -128,6 +128,8 @@ def _live_offer_context(workspace_id: int = 1, rep_username: str = "") -> Dict[s
         "catalog_url": f"{base}/catalogue{sfx}",
         "bootcamp_url": f"{base}/event/bootcamp-express-2027{sfx}",
         "workshop_avance_url": f"{base}/event/workshop-avance-2027{sfx}",
+        "workshop_avance_s2_url": f"{base}/event/workshop-avance-2027-s2{sfx}",
+        "workshop_avance_s2_form_url": f"{base}/f/avance-2027-session2{sfx}",
         "ia_recherche_url": f"{base}/event/ia-recherche-scientifique{sfx}",
         "puericulture_url": f"{base}/event/certificat-puericulture-petite-enfance{sfx}",
         "auto_sante_url": f"{base}/event/automatisation-sante{sfx}",
@@ -179,18 +181,20 @@ def analyze_and_draft_wa_reply(
             "reply": reply,
         }
 
-    # 2a. Workshop "Prenez de l'Avance sur 2027"
-    if any(k in low for k in ("avance", "cap 2027", "bilan vérité", "bilan verite", "live build", "workshop", "3500", "3 500")):
+    # 2a. Workshop "Prenez de l'Avance sur 2027" (Session #2 — 26 & 27 Déc. 2026)
+    if any(k in low for k in ("avance", "cap 2027", "bilan vérité", "bilan verite", "live build", "workshop", "3500", "3 500", "26 décembre", "26 decembre", "27 décembre", "27 decembre", "session 2", "session #2", "networking")):
         reply = (
             f"{greet}\n"
-            "🚀 Voici les infos pour notre Workshop hybride **« Prenez de l'Avance sur 2027 »** (Sam. 19 Déc. 2026 · 14h00 – 18h00 · En salle Avédji & En ligne) :\n"
-            "• Étudiant (Solo) : **3 500 FCFA** | Pack 2 Étudiants (Duo) : **5 000 FCFA**\n"
-            "• Professionnel (Solo) : **10 000 FCFA** | Pack 2 Professionnels (Duo) : **15 000 FCFA**\n"
-            "• Inclus : Bilan Vérité, Autopsie des 6 freins, Plan KPI & Live Build App « MSF Cap 2027 ».\n\n"
-            f"👉 Réservez votre place en 1 min ici : {ctx['workshop_avance_url']}\n"
-            "Souhaitez-vous participer en salle à Avédji ou en ligne ?"
+            "🚀 **Workshop « Prenez de l'Avance sur 2027 » — Session #2 (Dernière de 2026)** · *Formation Gratuite* :\n"
+            "• 🌅 **Sam. 26 Déc. Matin (08h30–11h30, Avédji & En ligne)** — Inscription : **2 000 FCFA**\n"
+            "• 💼 **Sam. 26 Déc. Édition Pro (14h30–17h30 + 30 min Networking)** — Inscription : **5 000 FCFA**\n"
+            "• 🌐 **Dim. 27 Déc. 100 % En Direct Visio (16h30–19h00)** — Inscription : **5 000 FCFA**\n"
+            "• Inclus : Bilan Vérité, Plan KPI 2027, Live App IA « MSF Cap 2027 », Prompts IA & Reçu officiel 12B.\n\n"
+            f"📝 Formulaire officiel d'inscription : {ctx['workshop_avance_s2_form_url']}\n"
+            f"🎟️ Page événement & 3 affiches : {ctx['workshop_avance_s2_url']}\n"
+            "Quelle édition préférez-vous (Sam. Matin, Sam. Pro ou Dim. Visio) ?"
         )
-        return {"intent": "workshop_avance_2027", "confidence": 95, "needs_handoff": False, "reply": reply}
+        return {"intent": "workshop_avance_2027", "confidence": 96, "needs_handoff": False, "reply": reply}
 
     # 2b. 3 Formations Phares 90 % Pratique (prioritaires sur le mot générique "ia")
     if any(k in low for k in ("recherche scientifique", "thèse", "these", "mémoire", "memoire", "zotero", "imrad", "publication")):

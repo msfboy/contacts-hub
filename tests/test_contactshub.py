@@ -4190,6 +4190,100 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertIn("Plus Jakarta Sans", txt, f"Missing display font on {url}")
             self.assertTrue("msf-logo" in txt or "logo-fallback" in txt, f"Missing MSF logo markup on {url}")
 
+    def test_51_workshop_avance_2027_session2_and_form(self):
+        import html as _html
+        import academy_hub
+        import catalog_hub
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. All 3 official posters served cleanly
+        for flyer in (
+            "workshop-avance-2027-s2-matin.jpg",
+            "workshop-avance-2027-s2-pro.jpg",
+            "workshop-avance-2027-s2-visio.jpg",
+        ):
+            fp = f"static/flyers/{flyer}"
+            self.assertTrue(os.path.isfile(fp), fp)
+            self.assertGreater(os.path.getsize(fp), 30000, fp)
+            rf = self.client.get(f"/static/flyers/{flyer}")
+            self.assertEqual(rf.status_code, 200)
+            rf.close()
+
+        # 2. Event page /event/workshop-avance-2027-s2 + 3 tiers registrations
+        r_ev = self.client.get("/event/workshop-avance-2027-s2")
+        self.assertEqual(r_ev.status_code, 200)
+        ev_body = _html.unescape(r_ev.get_data(as_text=True))
+        for tok in ("2 000", "5 000", "Sam. 26", "Dim. 27", "Networking", "12B"):
+            self.assertIn(tok, ev_body)
+
+        for tier_key, exp_price in [("s2_matin", 2000.0), ("s2_pro", 5000.0), ("s2_visio", 5000.0)]:
+            r_reg = self.client.post(
+                "/api/events/workshop-avance-2027-s2/register",
+                json={"full_name": f"Participant {tier_key}", "phone": "+22890129900", "ticket_tier": tier_key},
+            )
+            self.assertEqual(r_reg.status_code, 201)
+            rj = r_reg.get_json()
+            self.assertEqual(rj["ticket_price"], exp_price)
+            self.assertEqual(self.client.get(f"/event/ticket/{rj['ticket_code']}").status_code, 200)
+
+        # 3. Official registration form /f/avance-2027-session2 (GET + POST)
+        r_fg = self.client.get("/f/avance-2027-session2")
+        self.assertEqual(r_fg.status_code, 200)
+        fg_body = _html.unescape(r_fg.get_data(as_text=True))
+        for tok in ("Session #2", "2 000", "5 000", "Samedi 26 Déc.", "Dimanche 27 Déc.", "tf-flyer-tab"):
+            self.assertIn(tok, fg_body)
+
+        r_fp = self.client.post(
+            "/f/avance-2027-session2",
+            data={
+                "civilite": "M.",
+                "last_name": "KODJO",
+                "first_name": "Edem",
+                "email": "edem.s2@test-msf.tg",
+                "phone": "+22890556677",
+                "profession": "Entrepreneur",
+                "adresse": "Avédji, Lomé",
+                "session_choice": "💼 Samedi 26 Déc. (14h30–17h30) — Édition Professionnels + 30 min Networking · 5 000 FCFA",
+                "level_choice": "Entrepreneur / Dirigeant PME",
+                "objectif": "Plan d'action 2027 chiffré & KPI",
+                "payment_plan": "5 000 FCFA (Pro)",
+                "payment_method": "Mixx by Yas (TMoney)",
+            },
+        )
+        self.assertEqual(r_fp.status_code, 200)
+        fp_body = _html.unescape(r_fp.get_data(as_text=True))
+        self.assertIn("CAP27-S2", fp_body)
+        self.assertIn("Inscription enregistrée", fp_body)
+        with db.get_conn() as conn:
+            row_c = conn.execute("SELECT tags FROM contacts WHERE email = 'edem.s2@test-msf.tg'").fetchone()
+        self.assertIsNotNone(row_c)
+        self.assertIn("Workshop Avance 2027 S2", row_c["tags"] or "")
+
+        # 4. Catalog, Academy Cohort & WhatsApp Agent 24/7
+        catalog_hub._CATALOG_SEEDED_WS.clear()
+        cat_slugs = {it["slug"] for it in catalog_hub.list_items(1, active_only=True)}
+        for s in (
+            "pole2-workshop-avance-2027-s2-matin",
+            "pole2-workshop-avance-2027-s2-pro",
+            "pole2-workshop-avance-2027-s2-visio",
+        ):
+            self.assertIn(s, cat_slugs)
+
+        academy_hub._COHORTS_SEEDED_WS.clear()
+        self.assertIn("CAP2027-S2", {c["code"] for c in academy_hub.list_cohorts(1)})
+        self.assertEqual(self.client.get("/espace-formateur/CAP2027-S2").status_code, 200)
+
+        r_wa = self.client.post(
+            "/api/future/wa-agent/simulate",
+            headers=hdrs,
+            json={"message": "Je veux m'inscrire à la session 2 du 26 décembre", "push_name": "Koffi"},
+        )
+        self.assertEqual(r_wa.status_code, 200)
+        wj = r_wa.get_json()
+        self.assertEqual(wj["intent"], "workshop_avance_2027")
+        self.assertIn("/f/avance-2027-session2", wj["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()

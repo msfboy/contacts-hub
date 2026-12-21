@@ -288,17 +288,42 @@
 
         {% if cfg.flyer_url %}
           <div class="no-print" style="margin-bottom:22px;background:#f8fafc;border:1px solid #cbd5e1;border-radius:14px;padding:16px;display:flex;gap:18px;align-items:center;flex-wrap:wrap;">
-            <a href="{{ cfg.flyer_url }}" target="_blank" rel="noopener noreferrer" style="flex:0 0 auto;display:block;margin:0 auto;">
-              <img src="{{ cfg.flyer_url }}" alt="Flyer {{ form.title }}" style="max-height:360px;max-width:100%;width:auto;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,0.14);display:block;" />
+            <a id="tfFlyerLink" href="{{ cfg.flyer_url }}" target="_blank" rel="noopener noreferrer" style="flex:0 0 auto;display:block;margin:0 auto;">
+              <img id="tfFlyerImg" src="{{ cfg.flyer_url }}" alt="Flyer {{ form.title }}" style="max-height:360px;max-width:100%;width:auto;border-radius:10px;box-shadow:0 8px 24px rgba(15,23,42,0.14);display:block;" />
             </a>
             <div style="flex:1;min-width:220px;">
-              <div style="font-size:12px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;">📣 Flyer Officiel de la Rentrée</div>
+              <div style="font-size:12px;font-weight:700;color:var(--primary);text-transform:uppercase;letter-spacing:0.4px;margin-bottom:6px;">📣 Flyer Officiel de la Session</div>
               <h3 style="font-size:17px;color:var(--deep);margin-bottom:8px;">{{ form.title }}</h3>
               <p style="font-size:13px;color:var(--muted);line-height:1.5;margin-bottom:12px;">
                 {{ form.subtitle }}
               </p>
+              {% if cfg.gallery_flyers %}
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+                  {% for gf in cfg.gallery_flyers %}
+                    <button type="button" class="tf-flyer-tab" data-url="{{ gf.url }}" style="padding:6px 10px;border-radius:8px;border:1px solid #0e89ab;background:{% if loop.first %}#006e89{% else %}#f0f9ff{% endif %};color:{% if loop.first %}#fff{% else %}#02283d{% endif %};font-size:12px;font-weight:700;cursor:pointer;">{{ gf.label }}</button>
+                  {% endfor %}
+                </div>
+                <script>
+                  document.querySelectorAll(".tf-flyer-tab").forEach((b) => {
+                    b.addEventListener("click", () => {
+                      const u = b.dataset.url;
+                      const im = document.getElementById("tfFlyerImg");
+                      const lnk = document.getElementById("tfFlyerLink");
+                      const dl = document.getElementById("tfFlyerDl");
+                      if (im) im.src = u;
+                      if (lnk) lnk.href = u;
+                      if (dl) dl.href = u;
+                      document.querySelectorAll(".tf-flyer-tab").forEach((x) => {
+                        const act = (x === b);
+                        x.style.background = act ? "#006e89" : "#f0f9ff";
+                        x.style.color = act ? "#fff" : "#02283d";
+                      });
+                    });
+                  });
+                </script>
+              {% endif %}
               <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                <a href="{{ cfg.flyer_url }}" download class="tbtn tbtn-primary" style="text-decoration:none;display:inline-flex;align-items:center;">⬇️ Télécharger le flyer</a>
+                <a id="tfFlyerDl" href="{{ cfg.flyer_url }}" download class="tbtn tbtn-primary" style="text-decoration:none;display:inline-flex;align-items:center;">⬇️ Télécharger le flyer</a>
                 {% if cfg.whatsapp_number %}
                   <a href="https://wa.me/{{ cfg.whatsapp_number | replace('+', '') | replace(' ', '') }}" target="_blank" rel="noopener noreferrer" class="tbtn tbtn-wa" style="text-decoration:none;display:inline-flex;align-items:center;">💬 {{ cfg.whatsapp_number }}</a>
                 {% endif %}

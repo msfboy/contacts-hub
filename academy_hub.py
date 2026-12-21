@@ -80,6 +80,17 @@ DEFAULT_COHORTS = [
         "tuition_fee": 35000.0,
         "status": "active",
     },
+    {
+        "code": "CAP2027-S2",
+        "title": "Prenez de l'Avance sur 2027 — Session #2 (26 & 27 Déc. 2026)",
+        "course_name": "Workshop Prenez de l'Avance sur 2027 (Session #2)",
+        "center": "Avédji Limousine & Visio Direct",
+        "instructor_name": "Équipe Direction & IA MSF",
+        "schedule_label": "Sam. 26 Déc. (08h30 & 14h30 Pro) • Dim. 27 Déc. (16h30 Visio)",
+        "capacity": 80,
+        "tuition_fee": 2000.0,
+        "status": "active",
+    },
 ]
 
 _COHORTS_SEEDED_WS: set = set()

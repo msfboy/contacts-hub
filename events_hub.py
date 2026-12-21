@@ -24,6 +24,10 @@ AUTO_SANTE_SLUG = "automatisation-sante"
 AUTO_SANTE_FLYER_URL = "/static/flyers/automatisation-sante.jpg"
 HOME_TUITION_KIDS_SLUG = "home-tuition-kids-8-16"
 HOME_TUITION_KIDS_FLYER_URL = "/static/flyers/home-tuition-kids-8-16.jpg"
+WORKSHOP_AVANCE_S2_SLUG = "workshop-avance-2027-s2"
+WORKSHOP_AVANCE_S2_FLYER_MATIN = "/static/flyers/workshop-avance-2027-s2-matin.jpg"
+WORKSHOP_AVANCE_S2_FLYER_PRO = "/static/flyers/workshop-avance-2027-s2-pro.jpg"
+WORKSHOP_AVANCE_S2_FLYER_VISIO = "/static/flyers/workshop-avance-2027-s2-visio.jpg"
 BOOTCAMP_PHONES = "+228 78 26 10 96 / +228 71 80 12 64"
 
 
@@ -342,6 +346,35 @@ def _home_tuition_kids_defaults() -> Dict[str, Any]:
     }
 
 
+def _workshop_avance_s2_defaults() -> Dict[str, Any]:
+    return {
+        "title": "Prenez de l'Avance sur 2027 — Session #2 (Dernière de 2026)",
+        "subtitle": "Après le succès de la 1re session, ne manquez pas la dernière de l'année : Formation Gratuite (frais d'inscription 2 000 F Matin / 5 000 F Pro & Visio · Reçu officiel 12B). Bilan Vérité, Plan 2027 chiffré & Live App IA.",
+        "event_date": "2026-12-26",
+        "event_time": "Sam. 26 Déc. (08h30–11h30 & 14h30–17h30 Pro) • Dim. 27 Déc. (16h30–19h00 Visio)",
+        "location": "Avédji Limousine (Face M. Thé), Lomé & 100 % En Direct Visio (Togo · Bénin · Diaspora)",
+        "price": 2000.0,
+        "pro_price": 5000.0,
+        "capacity": 80,
+        "flyer_url": WORKSHOP_AVANCE_S2_FLYER_MATIN,
+        "contact_phones": "+228 71 80 12 64 / +228 78 26 10 96",
+        "speakers": [
+            {"name": "Étape 1", "role": "1. Causerie & Biais Psychologiques", "topic": "Comprenez pourquoi tant d'objectifs échouent et identifiez vos freins."},
+            {"name": "Étape 2", "role": "2. Les 5 Dimensions de la Réussite", "topic": "Unissez Engagement, Action disciplinée et Prière pour passer au réel."},
+            {"name": "Étape 3", "role": "3. Atelier Bilan Vérité & Vision", "topic": "Tracez votre Roue de la Vie et stoppez vos 3 distractions majeures."},
+            {"name": "Étape 4", "role": "4. Plan d'Action & 3 Objectifs Clés", "topic": "Stratégies, KPI chiffrés, tâches dès lundi, budget et temps réel."},
+            {"name": "Étape 5", "role": "5. Atelier IA & Live App Cap 2027", "topic": "Créez votre outil de suivi IA en direct et repartez avec votre accès (+ 30 min Networking pour l'édition Professionnels)."},
+        ],
+        "perks": [
+            "📋 Fiche Bilan Vérité & Roue de la Vie",
+            "📊 Plan Pragmatique (KPI & Tâches dès lundi)",
+            "💻 Plateforme « MSF Cap 2027 » créée en direct (Live Build IA)",
+            "📚 Cahier de Prompts IA, Fiches Pro & Pacte 2027 offerts",
+            "🤝 30 min Networking Cadres & PME (Édition Pro) · Accès direct Visio PC/Mobile (Dim. 27) · Reçu officiel 12B",
+        ],
+    }
+
+
 def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
     """Idempotently ensure flagship practical formations exist in vip_events."""
     ws_id = int(workspace_id or 1)
@@ -350,6 +383,7 @@ def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
         (PUERICULTURE_SLUG, _puericulture_defaults()),
         (AUTO_SANTE_SLUG, _auto_sante_defaults()),
         (HOME_TUITION_KIDS_SLUG, _home_tuition_kids_defaults()),
+        (WORKSHOP_AVANCE_S2_SLUG, _workshop_avance_s2_defaults()),
     ]
     now = _now()
     with db.get_conn() as conn:
@@ -498,13 +532,38 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
     ev["flyer_url"] = (ev.get("flyer_url") or "").strip() or BOOTCAMP_FLYER_URL
     ev["contact_phones"] = (ev.get("contact_phones") or "").strip() or BOOTCAMP_PHONES
     is_2027 = BOOTCAMP_2027_SLUG in (ev.get("slug") or "").lower()
-    is_avance = WORKSHOP_AVANCE_2027_SLUG in (ev.get("slug") or "").lower()
     slug_low = (ev.get("slug") or "").lower()
+    is_avance_s2 = WORKSHOP_AVANCE_S2_SLUG in slug_low
+    is_avance = (WORKSHOP_AVANCE_2027_SLUG in slug_low) and not is_avance_s2
     is_ia_rech = IA_RECHERCHE_SLUG in slug_low
     is_puer = PUERICULTURE_SLUG in slug_low
     is_sante = AUTO_SANTE_SLUG in slug_low
     is_home_kids = HOME_TUITION_KIDS_SLUG in slug_low
-    if is_home_kids:
+    if is_avance_s2:
+        ev["is_hybrid"] = True
+        ev["attendance_modes"] = [
+            {"value": "En salle — Sam. 26 Matin (Avédji)", "label": "🏫 En salle Avédji — Sam. 26 Déc. (08h30–11h30)"},
+            {"value": "En salle — Sam. 26 Pro & Networking (Avédji)", "label": "💼 En salle Avédji — Sam. 26 Déc. (14h30–17h30 Pro + Networking)"},
+            {"value": "100 % En Direct Visio — Dim. 27 Déc.", "label": "🌐 100 % En Direct Visio — Dim. 27 Déc. (16h30–19h00)"},
+        ]
+        ev["gallery_flyers"] = [
+            {"label": "🌅 Sam. 26 Matin (2 000 F)", "url": WORKSHOP_AVANCE_S2_FLYER_MATIN},
+            {"label": "💼 Sam. 26 Pro + Networking (5 000 F)", "url": WORKSHOP_AVANCE_S2_FLYER_PRO},
+            {"label": "🌐 Dim. 27 Visio Direct (5 000 F)", "url": WORKSHOP_AVANCE_S2_FLYER_VISIO},
+        ]
+        ev["tier1_short"] = "Sam. 26 Matin"
+        ev["tier1_icon"] = "🌅"
+        ev["tier1_label"] = "🌅 Session #2 Matin (08h30–11h30)"
+        ev["tier2_short"] = "Pro / Visio"
+        ev["tier2_icon"] = "💼"
+        ev["tier2_label"] = "💼 Édition Pro / Dim. 27 Visio"
+        ev["program_heading"] = "📋 Au Programme (3h Pratiques • Dernière Session 2026)"
+        ev["tiers"] = [
+            {"key": "s2_matin", "short": "Sam. 26 Matin (08h30–11h30)", "icon": "🌅", "label": "🌅 Session #2 Matin — Sam. 26 Déc. (Avédji & En ligne · Inscription)", "price": 2000.0},
+            {"key": "s2_pro", "short": "Sam. 26 Pro & Networking (14h30)", "icon": "💼", "label": "💼 Édition Professionnels — Sam. 26 Déc. 14h30 + 30 min Networking", "price": 5000.0},
+            {"key": "s2_visio", "short": "Dim. 27 Visio 100 % Direct (16h30)", "icon": "🌐", "label": "🌐 100 % En Direct Visio — Dim. 27 Déc. 16h30 (Togo · Bénin · Diaspora)", "price": 5000.0},
+        ]
+    elif is_home_kids:
         ev["is_hybrid"] = True
         ev["attendance_modes"] = [
             {"value": "À domicile (Lomé)", "label": "🏡 À domicile (Lomé) — Professeur MSF chez vous"},
@@ -738,6 +797,8 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
         ev_tag_base = "Certificat Puériculture"
     elif AUTO_SANTE_SLUG in ev_slug_low:
         ev_tag_base = "Automatisation Santé"
+    elif WORKSHOP_AVANCE_S2_SLUG in ev_slug_low:
+        ev_tag_base = "Workshop Avance 2027 S2"
     elif WORKSHOP_AVANCE_2027_SLUG in ev_slug_low:
         ev_tag_base = "Workshop Avance 2027"
     elif BOOTCAMP_2027_SLUG in ev_slug_low:

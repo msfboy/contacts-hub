@@ -1936,6 +1936,113 @@ def init_db() -> None:
                     (new_title, new_sub, _json.dumps(cur_cfg, ensure_ascii=False), msf_row["id"]),
                 )
 
+        # Seed official Workshop "Prenez de l'Avance sur 2027" — Session #2 (Sam. 26 & Dim. 27 Déc. 2026)
+        s2_row = conn.execute(
+            "SELECT id FROM lead_forms WHERE slug = 'avance-2027-session2'"
+        ).fetchone()
+        s2_title = "Prenez de l'Avance sur 2027 — Session #2 (Sam. 26 & Dim. 27 Déc. 2026)"
+        s2_sub = (
+            "Formation 100 % Gratuite · Frais d'inscription 2 000 F (Sam. 26 Matin) ou 5 000 F "
+            "(Sam. 26 Pro + Networking / Dim. 27 Visio Direct). Reçu officiel 12B & Live App Cap 2027 inclus."
+        )
+        s2_cfg = {
+            "org_name": "MSF GROUP",
+            "badge": "Session #2 — Dernière de 2026 • Clôture Ven. 25 / Sam. 26 Déc. Soir",
+            "location": "Salle ventilée Avédji Limousine (Face M. Thé), Lomé & 100 % En Direct Visio",
+            "primary_color": "#006e89",
+            "whatsapp_number": "+228 71 80 12 64",
+            "website": "msfenglishlearningacademy.com",
+            "flyer_url": "/static/flyers/workshop-avance-2027-s2-matin.jpg",
+            "gallery_flyers": [
+                {"label": "🌅 Sam. 26 Matin (2 000 F)", "url": "/static/flyers/workshop-avance-2027-s2-matin.jpg"},
+                {"label": "💼 Sam. 26 Pro + Networking (5 000 F)", "url": "/static/flyers/workshop-avance-2027-s2-pro.jpg"},
+                {"label": "🌐 Dim. 27 Visio Direct (5 000 F)", "url": "/static/flyers/workshop-avance-2027-s2-visio.jpg"},
+            ],
+            "dossier_prefix": "CAP27-S2",
+            "tuition_fee": "FORMATION GRATUITE",
+            "registration_fee": "2 000 F (Matin) · 5 000 F (Pro / Visio)",
+            "total_fee": "2 000 F ou 5 000 F (Reçu officiel 12B)",
+            "sessions": [
+                "🌅 Samedi 26 Déc. (08h30–11h30) — Session #2 Matin (Avédji & En ligne) · 2 000 FCFA",
+                "💼 Samedi 26 Déc. (14h30–17h30) — Édition Professionnels + 30 min Networking · 5 000 FCFA",
+                "🌐 Dimanche 27 Déc. (16h30–19h00) — 100 % En Direct Visio (Togo · Bénin · Diaspora) · 5 000 FCFA",
+            ],
+            "levels": [
+                "Étudiant / Jeune Diplômé",
+                "Cadre / Manager / Salarié",
+                "Entrepreneur / Dirigeant PME",
+                "Diaspora / Autre",
+            ],
+            "objectives": [
+                "Bilan vérité & lever mes freins",
+                "Plan d'action 2027 chiffré & KPI",
+                "Créer mon outil IA « MSF Cap 2027 » en direct",
+                "Networking Cadres & Entrepreneurs PME",
+            ],
+            "payment_methods": [
+                "Mixx by Yas (TMoney)",
+                "Flooz (Moov Money)",
+                "Espèces (sur place Avédji)",
+            ],
+            "custom_fields": [],
+        }
+        if not s2_row:
+            conn.execute(
+                """
+                INSERT INTO lead_forms (slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
+                VALUES (?, ?, ?, ?, ?, '', 'training', ?, 0, ?)
+                """,
+                (
+                    "avance-2027-session2",
+                    s2_title,
+                    s2_sub,
+                    "✅ Valider mon inscription Session #2",
+                    "Workshop Avance 2027 S2, Inscrit Atelier",
+                    _json.dumps(s2_cfg, ensure_ascii=False),
+                    now_seed,
+                ),
+            )
+
+        s2_tpl_name = "🚀 Prenez de l'Avance sur 2027 — Session #2 (26 & 27 Déc.)"
+        s2_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "🚀 *PRENEZ DE L'AVANCE SUR 2027 — SESSION #2 (Dernière de 2026)*\n"
+            "🎓 *FORMATION GRATUITE* (Frais d'inscription & Reçu officiel 12B)\n\n"
+            "Choisissez votre édition du week-end :\n"
+            "• 🌅 *Sam. 26 Déc. (08h30–11h30)* — Session #2 Matin (Avédji & En ligne) : *2 000 FCFA*\n"
+            "• 💼 *Sam. 26 Déc. (14h30–17h30)* — Édition Professionnels + 30 min Networking : *5 000 FCFA*\n"
+            "• 🌐 *Dim. 27 Déc. (16h30–19h00)* — 100 % En Direct Visio (Togo · Bénin · Diaspora) : *5 000 FCFA*\n\n"
+            "🎁 Inclus : Bilan Vérité, Plan 2027 chiffré & KPI, Live Build App « MSF Cap 2027 », Cahier Prompts IA & Pacte 2027.\n"
+            "📍 Avédji Limousine (Face M. Thé), Lomé · 📞 +228 71 80 12 64\n\n"
+            "📝 *Formulaire officiel d'inscription :*\n"
+            "https://web-production-fd47a0da.up.railway.app/f/avance-2027-session2\n"
+            "🎟️ *Page événement & 3 affiches :*\n"
+            "https://web-production-fd47a0da.up.railway.app/event/workshop-avance-2027-s2"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (s2_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (s2_tpl_name, s2_wa_body, now_seed),
+            )
+        s2_email_subject = "🚀 Session #2 (26 & 27 Déc.) : Prenez de l'Avance sur 2027 — MSF GROUP"
+        s2_email_body = (
+            "Bonjour {prenom},\n\n"
+            "Après le succès de la 1re session, MSF GROUP vous invite à la Session #2 (dernière de 2026) du Workshop « Prenez de l'Avance sur 2027 ».\n\n"
+            "FORMATION GRATUITE — Frais d'inscription (Reçu officiel 12B) :\n"
+            "• Samedi 26 Déc. (08h30–11h30) — Session #2 Matin (Avédji & En ligne) : 2 000 FCFA\n"
+            "• Samedi 26 Déc. (14h30–17h30) — Édition Professionnels + 30 min Networking : 5 000 FCFA\n"
+            "• Dimanche 27 Déc. (16h30–19h00) — 100 % En Direct Visio : 5 000 FCFA\n\n"
+            "Inscrivez-vous dès maintenant via le formulaire officiel :\n"
+            "https://web-production-fd47a0da.up.railway.app/f/avance-2027-session2\n\n"
+            "Infos : +228 71 80 12 64 / +228 78 26 10 96\n"
+            "L'équipe MSF GROUP"
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (s2_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (s2_tpl_name, s2_email_subject, s2_email_body, now_seed, now_seed),
+            )
+
         # Seed official WhatsApp & Email template for Formation Anglais Pratique (12 Déc. 2026)
         promo_tpl_name = "🎓 Formation Anglais Pratique — Rentrée 12 Déc. 2026"
         promo_wa_body = (
