@@ -29,6 +29,7 @@ import catalog_hub
 import cba_hub
 import client_value_hub
 import codir_hub
+import commerce_suite_hub
 import connectors
 import db
 import enrichment
@@ -216,6 +217,10 @@ PUBLIC_PREFIXES = (
     "/bulletin/",
     "/avis",
     "/api/public/avis",
+    "/offre-gestion-commerce",
+    "/mini-app",
+    "/recensement-commerce",
+    "/api/public/commerce-census",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -250,6 +255,10 @@ CSRF_EXEMPT_PREFIXES = (
     "/api/public/audit-entreprise",
     "/avis",
     "/api/public/avis",
+    "/offre-gestion-commerce",
+    "/mini-app",
+    "/recensement-commerce",
+    "/api/public/commerce-census",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -7258,6 +7267,94 @@ def api_goafrica_entry_create_quote(entry_id: int):
     if not res.get("ok"):
         return jsonify(res), 400
     _log_audit("goafrica_quote_created", f"entry_id={entry_id} quote={res['quote']['quote_num']}")
+    return jsonify(res), 201
+
+
+# ==============================================================================
+# MSF COMMERCE SUITE — MINI-APP BOUTIQUES, RESTAURANTS, PRESSINGS & RECENSEMENT
+# ==============================================================================
+
+
+@app.route("/offre-gestion-commerce", methods=["GET"])
+@app.route("/mini-app", methods=["GET"])
+def public_commerce_suite_offer_page():
+    ws_id = _active_ws_id()
+    req_type = (request.args.get("type") or "boutique").strip().lower()
+    if req_type not in ("boutique", "restaurant", "pressing"):
+        req_type = "boutique"
+    pack = commerce_suite_hub.get_offer_catalog_payload()
+    return render_template(
+        "commerce_suite_offer.html",
+        workspace=db.get_workspace(ws_id),
+        active_type=req_type,
+        prefill_rep=(request.args.get("rep") or "").strip()[:60],
+        **pack,
+    )
+
+
+@app.route("/recensement-commerce", methods=["GET"])
+def public_commerce_census_field_page():
+    ws_id = _active_ws_id()
+    pack = commerce_suite_hub.get_offer_catalog_payload()
+    scripts_map = {v["key"]: v["field_script"] for v in pack["verticals"]}
+    scripts_map["autre"] = pack["verticals"][0]["field_script"]
+    return render_template(
+        "commerce_census_field.html",
+        workspace=db.get_workspace(ws_id),
+        prefill_rep=(request.args.get("rep") or "").strip()[:60],
+        scripts_json=json.dumps(scripts_map, ensure_ascii=False),
+        **pack,
+    )
+
+
+@app.route("/api/public/commerce-census", methods=["POST"])
+def api_public_commerce_census_submit():
+    if not _check_rate_limit("commerce_census", max_hits=40, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = commerce_suite_hub.submit_census_entry(ws_id, data, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit(
+        "commerce_census_submitted",
+        f"{res['entry']['census_code']} {res['entry']['business_type']} {res['entry']['business_name']} rep={res['entry']['rep_username']}",
+    )
+    return jsonify(res), 201
+
+
+@app.route("/api/commerce-suite/census", methods=["GET"])
+def api_commerce_suite_census_list():
+    ws_id = _active_ws_id()
+    return jsonify(
+        commerce_suite_hub.list_census_entries(
+            workspace_id=ws_id,
+            business_type=(request.args.get("business_type") or "").strip(),
+            interest_level=(request.args.get("interest_level") or "").strip(),
+            status=(request.args.get("status") or "").strip(),
+            q=(request.args.get("q") or "").strip(),
+            rep=(request.args.get("rep") or "").strip(),
+            public_base_url=_public_base_url(ws_id),
+        )
+    )
+
+
+@app.route("/api/commerce-suite/census/<int:cid>", methods=["PUT"])
+def api_commerce_suite_census_update(cid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = commerce_suite_hub.update_census_entry(_active_ws_id(), cid, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res)
+
+
+@app.route("/api/commerce-suite/census/<int:cid>/create-quote", methods=["POST"])
+def api_commerce_suite_census_create_quote(cid: int):
+    ws_id = _active_ws_id()
+    res = commerce_suite_hub.create_quote_from_census(ws_id, cid, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("commerce_census_quote", f"census_id={cid} quote_id={res['quote']['id']}")
     return jsonify(res), 201
 
 

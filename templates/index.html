@@ -1314,6 +1314,51 @@
             </div>
           </div>
 
+          <div class="card table-card" style="padding:16px;margin-bottom:14px;border-left:4px solid #facc15;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0 0 4px;">🏪 Offre Mini-App Commerces &amp; Recensement Terrain (Boutiques · Restaurants · Pressings)</h3>
+                <p class="subtitle" style="margin:0;font-size:12.5px;">Déployez vos équipes terrain avec la fiche mobile express et suivez chaque boutique, maquis ou lavage à sec recensé jusqu'au devis et à la signature.</p>
+              </div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <a href="/offre-gestion-commerce" target="_blank" class="btn btn-primary btn-sm">🏪 Plaquette Offre</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="copyCsOfferUrlBtn">📋 Copier Offre</button>
+                <a href="/recensement-commerce" target="_blank" class="btn btn-primary btn-sm" style="background:#eab308;color:#02283d;">📍 Fiche Terrain</a>
+                <button type="button" class="btn btn-secondary btn-sm" id="copyCsCensusUrlBtn">📋 Copier Terrain</button>
+              </div>
+            </div>
+            <div class="stats-grid exec-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(140px,1fr));margin-bottom:12px;">
+              <div class="stat-card exec-kpi-card"><div class="stat-label">📍 Recensées</div><div class="stat-value" id="csKpiTotal">0</div><div class="exec-kpi-sub" id="csKpiSplitSub">0 bout. · 0 rest. · 0 press.</div></div>
+              <div class="stat-card exec-kpi-card"><div class="stat-label">🔥 Leads Chauds</div><div class="stat-value" id="csKpiHot" style="color:#dc2626;">0</div></div>
+              <div class="stat-card exec-kpi-card"><div class="stat-label">📅 Démos / Devis</div><div class="stat-value" id="csKpiDemos" style="color:#006e89;">0</div></div>
+              <div class="stat-card exec-kpi-card"><div class="stat-label">✅ Clients Signés</div><div class="stat-value" id="csKpiSigned" style="color:#059669;">0</div></div>
+              <div class="stat-card exec-kpi-card"><div class="stat-label">💰 Pipeline Potentiel</div><div class="stat-value" id="csKpiPipeline" style="font-size:17px;">0 FCFA</div></div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
+              <select id="csFilterType" class="select input-sm" style="width:160px;">
+                <option value="">Tous métiers</option>
+                <option value="boutique">🛍️ Boutiques</option>
+                <option value="restaurant">🍽️ Restaurants</option>
+                <option value="pressing">👔 Pressings</option>
+                <option value="autre">🏪 Autres</option>
+              </select>
+              <select id="csFilterInterest" class="select input-sm" style="width:140px;">
+                <option value="">Tout intérêt</option>
+                <option value="chaud">🔥 Chaud</option>
+                <option value="tiede">🟡 Tiède</option>
+                <option value="froid">🔵 Froid</option>
+              </select>
+              <input type="text" id="csFilterSearch" class="input input-sm" placeholder="Rechercher établissement, quartier, gérant…" style="flex:1;min-width:190px;" />
+              <button type="button" class="btn btn-secondary btn-sm" id="csRefreshBtn">🔄 Actualiser</button>
+            </div>
+            <div class="table-wrap" style="max-height:380px;overflow-y:auto;">
+              <table class="data-table">
+                <thead><tr><th>Établissement · Quartier</th><th>Gérant / WA</th><th>Intérêt · Pack</th><th>Agent</th><th>Statut</th><th class="col-actions">Actions</th></tr></thead>
+                <tbody id="csCensusTbody"><tr><td colspan="6" class="empty-cell">Aucune structure recensée pour le moment.</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+
           <div class="card table-card" style="padding:14px;">
             <h3 style="margin:0 0 10px;">⭐ Avis Clients, Témoignages &amp; Alertes Direction</h3>
             <div class="table-wrap">
@@ -5845,6 +5890,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261221-value-5levers"></script>
+  <script src="/static/app.js?v=20261221-commerce-suite"></script>
 </body>
 </html>

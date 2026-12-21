@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MSF Commerce Suite — Mini-App de Gestion Boutiques, Restaurants &amp; Pressings</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px 14px 60px;
+      background: linear-gradient(155deg, #f6f9fc 0%, #e0f2fe 58%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3, h4 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 1080px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none; border: 0;
+      border-radius: 10px; padding: 9px 15px; font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit;
+    }
+    .btn-primary { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; box-shadow: 0 6px 16px rgba(0, 110, 137, 0.22); }
+    .btn-gold { background: linear-gradient(135deg, #facc15, #eab308); color: #02283d; }
+    .btn-light { background: #fff; color: #02283d; border: 1px solid #cbd5e1; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      color: #fff; border-radius: 22px; padding: 32px 34px; margin-bottom: 20px;
+      border-bottom: 4px solid #facc15; box-shadow: 0 22px 52px rgba(2, 40, 61, 0.22);
+    }
+    .hero-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+    .msf-logo { height: 52px; max-width: 150px; object-fit: contain; background: #fff; padding: 6px 12px; border-radius: 12px; }
+    .logo-fallback {
+      width: 52px; height: 52px; border-radius: 14px; background: rgba(255,255,255,0.12);
+      border: 2px solid #facc15; color: #facc15; font-weight: 800; display: grid; place-items: center;
+    }
+    .over { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 4px 0 8px; font-size: clamp(24px, 3.6vw, 34px); line-height: 1.18; }
+    .hero p { margin: 0; font-size: 15px; color: #e0f2fe; max-width: 780px; line-height: 1.55; }
+    .hero-pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+    .pill {
+      background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.24);
+      color: #fff; padding: 5px 12px; border-radius: 999px; font-size: 12px; font-weight: 600;
+    }
+    .tabs { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab-btn {
+      flex: 1; min-width: 185px; padding: 14px 16px; border-radius: 14px; cursor: pointer;
+      border: 2px solid #cde9f6; background: #fff; color: #02283d; font-weight: 800; font-size: 14.5px;
+      font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; transition: all 0.14s ease;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #02283d, #006e89); color: #fff; border-color: #facc15;
+      box-shadow: 0 10px 24px rgba(2, 40, 61, 0.18);
+    }
+    .vertical-panel { display: none; }
+    .vertical-panel.active { display: block; }
+    .card {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.1); border-radius: 18px;
+      padding: 24px 26px; margin-bottom: 18px; box-shadow: 0 8px 26px rgba(2, 40, 61, 0.06);
+    }
+    .demo-band {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px;
+      background: linear-gradient(135deg, #02283d, #0a4d68); color: #fff; border-radius: 16px;
+      padding: 18px 20px; margin-bottom: 18px;
+    }
+    .demo-kpi { background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.16); border-radius: 12px; padding: 12px 14px; }
+    .demo-kpi .lbl { font-size: 11px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .demo-kpi .val { font-size: 22px; font-weight: 800; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .demo-kpi .sub { font-size: 11.5px; color: #e0f2fe; margin-top: 2px; }
+    .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(235px, 1fr)); gap: 13px; }
+    .mod-card {
+      border: 1px solid #dbeafe; background: #f8fbfe; border-radius: 14px; padding: 15px 16px;
+    }
+    .mod-icon { font-size: 24px; margin-bottom: 6px; }
+    .mod-card h4 { margin: 0 0 5px; font-size: 14.5px; color: #02283d; }
+    .mod-card p { margin: 0; font-size: 12.8px; color: #334155; line-height: 1.5; }
+    .packs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(275px, 1fr)); gap: 16px; }
+    .pack-card {
+      background: #fff; border: 2px solid #dbeafe; border-radius: 18px; padding: 22px 22px;
+      display: flex; flex-direction: column; position: relative;
+    }
+    .pack-card.featured { border-color: #facc15; box-shadow: 0 14px 34px rgba(0, 110, 137, 0.16); }
+    .pack-badge {
+      display: inline-block; align-self: flex-start; padding: 4px 10px; border-radius: 999px;
+      font-size: 11px; font-weight: 800; text-transform: uppercase; margin-bottom: 8px;
+      background: #e0f2fe; color: #006e89;
+    }
+    .pack-card.featured .pack-badge { background: #fef08a; color: #854d0e; }
+    .pack-price { font-size: 28px; font-weight: 800; color: #02283d; margin: 6px 0 2px; font-variant-numeric: tabular-nums; }
+    .pack-sub { font-size: 13px; color: #006e89; font-weight: 700; margin-bottom: 12px; }
+    .pack-list { list-style: none; padding: 0; margin: 0 0 16px; font-size: 13px; color: #334155; flex: 1; }
+    .pack-list li { padding: 5px 0; border-bottom: 1px dashed #e2e8f0; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12.5px; font-weight: 700; }
+    input, select, textarea {
+      padding: 10px 12px; border: 1px solid #b8dfee; background: #f8fcff;
+      color: #02283d; border-radius: 10px; font-size: 14px; font-family: inherit;
+    }
+    .ok-box { display: none; background: #ecfdf5; border: 1px solid #86efac; color: #065f46; border-radius: 12px; padding: 16px; font-size: 14px; font-weight: 600; margin-top: 12px; }
+    .err-box { display: none; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; border-radius: 10px; padding: 10px 14px; font-size: 13px; margin-bottom: 12px; }
+    .guarantees { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-top: 14px; }
+    .g-box { background: #f0f9ff; border: 1px solid #bae6fd; border-radius: 12px; padding: 12px 14px; font-size: 12.5px; }
+    @media print {
+      @page { size: A4; margin: 10mm; }
+      body { background: #fff; padding: 0; }
+      .topbar, #demoCard { display: none; }
+      .vertical-panel { display: block !important; page-break-inside: avoid; }
+      .tabs { display: none; }
+      .card, .hero { box-shadow: none; }
+    }
+    @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } .hero { padding: 22px; } .card { padding: 18px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="topbar">
+      <a href="/recensement-commerce{% if prefill_rep %}?rep={{ prefill_rep | urlencode }}{% endif %}" class="btn btn-light">📍 Accès Équipe Terrain</a>
+      <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ Télécharger la Plaquette PDF</button>
+    </div>
+
+    <div class="hero">
+      <div class="hero-top">
+        {% if workspace.logo_url %}
+          <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('csLogoFb').style.display='grid';" />
+          <div id="csLogoFb" class="logo-fallback" style="display:none;">MSF</div>
+        {% else %}
+          <div id="csLogoFb" class="logo-fallback">MSF</div>
+        {% endif %}
+        <div class="over">{{ workspace.name or 'MSF GROUP' }} · PÔLE 3 DIGITAL &amp; AUTOMATISATION PME</div>
+      </div>
+      <h1>Votre Mini-Application de Gestion Clé en Main pour Boutiques, Restaurants &amp; Lavages à Sec</h1>
+      <p>Remplacez les cahiers papier et pilotez votre activité <strong>depuis votre téléphone, même à distance</strong> : caisse rapide, gestion de stock avec alertes, fidélisation clients WhatsApp, comptes simplifiés et <strong>rapports hebdomadaires / mensuels automatiques</strong>.</p>
+      <div class="hero-pills">
+        <span class="pill">⚡ Installée en 72h à votre nom</span>
+        <span class="pill">📱 Mobile, Tablette &amp; PC</span>
+        <span class="pill">💬 WhatsApp intégré (Reçus, Alertes &amp; Promos)</span>
+        <span class="pill">📊 Rapports Hebdo &amp; Mensuels auto</span>
+        <span class="pill">💰 TMoney / Mixx · Flooz · Cash</span>
+      </div>
+    </div>
+
+    <div class="tabs" id="verticalTabs">
+      {% for v in verticals %}
+        <button type="button" class="tab-btn {% if active_type == v.key %}active{% endif %}" data-vkey="{{ v.key }}">
+          {{ v.icon }} {{ v.label }}
+        </button>
+      {% endfor %}
+    </div>
+
+    {% for v in verticals %}
+      <div class="vertical-panel {% if active_type == v.key %}active{% endif %}" id="panel-{{ v.key }}">
+        <div class="card">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
+            <div>
+              <h2 style="margin:0 0 4px;font-size:22px;">{{ v.icon }} {{ v.label }}</h2>
+              <div style="font-size:14px;color:#006e89;font-weight:700;">{{ v.tagline }}</div>
+              <div style="font-size:12.5px;color:#64748b;margin-top:3px;"><strong>Exemples :</strong> {{ v.examples }}</div>
+            </div>
+            <a href="#demoCard" class="btn btn-gold" data-pick-type="{{ v.key }}">📅 Demander une Démo Gratuite</a>
+          </div>
+
+          <div style="font-size:11.5px;font-weight:700;color:#475569;text-transform:uppercase;margin-bottom:6px;">📲 Aperçu de ce que le propriétaire reçoit chaque soir sur son téléphone :</div>
+          <div class="demo-band">
+            {% for k in v.kpis_demo %}
+              <div class="demo-kpi">
+                <div class="lbl">{{ k.label }}</div>
+                <div class="val">{{ k.value }}</div>
+                <div class="sub">{{ k.sub }}</div>
+              </div>
+            {% endfor %}
+          </div>
+
+          <h3 style="margin:0 0 12px;font-size:17px;">✨ Les 8 Modules Inclus pour votre {{ v.short_label }}</h3>
+          <div class="mod-grid">
+            {% for m in v.modules %}
+              <div class="mod-card">
+                <div class="mod-icon">{{ m.icon }}</div>
+                <h4>{{ m.title }}</h4>
+                <p>{{ m.desc }}</p>
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+    {% endfor %}
+
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:22px;text-align:center;">💼 3 Formules Clés en Main Adaptées à Votre Taille</h2>
+      <p style="text-align:center;color:#475569;font-size:14px;margin:0 0 20px;">Tarifs transparents en FCFA · Déploiement à votre marque · Formation pratique sur place incluse.</p>
+
+      <div class="packs-grid">
+        {% for p in packs %}
+          <div class="pack-card {% if p.featured %}featured{% endif %}">
+            <span class="pack-badge">{{ p.badge }}</span>
+            <h3 style="margin:0;font-size:18px;">{{ p.name }}</h3>
+            <div class="pack-price">{{ p.setup_fmt }}</div>
+            <div class="pack-sub">Mise en place unique · puis {{ p.monthly_fmt }}</div>
+            <div style="font-size:12px;color:#64748b;margin-bottom:10px;">{{ p.audience }}</div>
+            <ul class="pack-list">
+              {% for f in p.features %}
+                <li>✅ {{ f }}</li>
+              {% endfor %}
+            </ul>
+            <a href="#demoCard" class="btn {% if p.featured %}btn-gold{% else %}btn-primary{% endif %} pick-pack-btn" data-pack="{{ p.key }}" style="justify-content:center;">Choisir ce Pack (Démo offerte)</a>
+          </div>
+        {% endfor %}
+      </div>
+
+      <div class="guarantees">
+        <div class="g-box"><strong>🚀 Mise en service en 72h</strong><br />Nous configurons vos produits, tarifs et accès équipe avec vous.</div>
+        <div class="g-box"><strong>👨‍🏫 Formation incluse sur place</strong><br />Votre gérant, caissier ou serveur maîtrise l'outil en 1 heure.</div>
+        <div class="g-box"><strong>🔒 Données 100 % privées</strong><br />Sauvegardes cloud automatiques quotidiennes &amp; accès par rôle.</div>
+        <div class="g-box"><strong>🤝 Support local WhatsApp</strong><br />Assistance réactive de l'équipe MSF GROUP à Lomé.</div>
+      </div>
+    </div>
+
+    <div class="card" id="demoCard">
+      <h2 style="margin:0 0 4px;font-size:21px;">📅 Demandez Votre Démonstration Gratuite (15 min)</h2>
+      <p style="margin:0 0 16px;font-size:13.5px;color:#475569;">Laissez vos coordonnées : notre équipe vous présente la mini-application directement sur votre boutique, restaurant ou pressing (ou par WhatsApp).</p>
+
+      <div id="demoErr" class="err-box"></div>
+
+      <form id="demoForm">
+        <input type="hidden" id="dmRep" value="{{ prefill_rep or '' }}" />
+        <div class="grid-2">
+          <div class="field">
+            <label for="dmType">Type d'établissement *</label>
+            <select id="dmType">
+              <option value="boutique" {% if active_type == 'boutique' %}selected{% endif %}>🛍️ Boutique / Commerce</option>
+              <option value="restaurant" {% if active_type == 'restaurant' %}selected{% endif %}>🍽️ Restaurant / Maquis / Fast-Food</option>
+              <option value="pressing" {% if active_type == 'pressing' %}selected{% endif %}>👔 Lavage à sec / Pressing</option>
+              <option value="autre">🏪 Autre activité</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="dmName">Nom de votre établissement *</label>
+            <input type="text" id="dmName" required placeholder="Ex : Pressing Élégance / Boutique Nova" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="dmOwner">Nom du gérant / propriétaire</label>
+            <input type="text" id="dmOwner" placeholder="Ex : M. Koffi Mensah" />
+          </div>
+          <div class="field">
+            <label for="dmPhone">Numéro WhatsApp *</label>
+            <input type="tel" id="dmPhone" required placeholder="Ex : +228 90 12 34 56" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="dmDistrict">Quartier / Ville</label>
+            <input type="text" id="dmDistrict" list="lomeDistricts" placeholder="Ex : Avédji, Agoè, Tokoin…" />
+            <datalist id="lomeDistricts">
+              {% for dist in districts %}<option value="{{ dist }}" />{% endfor %}
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="dmPack">Pack souhaité</label>
+            <select id="dmPack">
+              <option value="starter">Pack Starter (75 000 F + 15k/mois)</option>
+              <option value="pro" selected>Pack Pro ⭐ (150 000 F + 25k/mois)</option>
+              <option value="multi">Pack Multi-Sites (250 000 F + 45k/mois)</option>
+            </select>
+          </div>
+        </div>
+        <div class="field">
+          <label for="dmNotes">Besoin prioritaire (optionnel)</label>
+          <textarea id="dmNotes" rows="2" placeholder="Ex : suivi stock, alertes linge prêt, crédits clients, rapport hebdomadaire…"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary" id="dmSubmitBtn" style="width:100%;justify-content:center;padding:13px;font-size:15px;">🚀 Réserver ma Démo Gratuite</button>
+      </form>
+      <div id="demoOk" class="ok-box"></div>
+    </div>
+  </div>
+
+  <script>
+    const activateTab = (key) => {
+      document.querySelectorAll("#verticalTabs .tab-btn").forEach((b) => b.classList.toggle("active", b.dataset.vkey === key));
+      document.querySelectorAll(".vertical-panel").forEach((p) => p.classList.toggle("active", p.id === `panel-${key}`));
+      const sel = document.getElementById("dmType");
+      if (sel && ["boutique", "restaurant", "pressing"].includes(key)) sel.value = key;
+    };
+    document.querySelectorAll("#verticalTabs .tab-btn").forEach((b) => {
+      b.addEventListener("click", () => activateTab(b.dataset.vkey));
+    });
+    document.querySelectorAll(".pick-pack-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        const pk = document.getElementById("dmPack");
+        if (pk) pk.value = b.dataset.pack;
+      });
+    });
+
+    document.getElementById("demoForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("demoErr");
+      const ok = document.getElementById("demoOk");
+      const btn = document.getElementById("dmSubmitBtn");
+      err.style.display = "none";
+      ok.style.display = "none";
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/public/commerce-census", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source: "offer_page",
+            interest_level: "chaud",
+            business_type: document.getElementById("dmType").value,
+            business_name: document.getElementById("dmName").value.trim(),
+            owner_name: document.getElementById("dmOwner").value.trim(),
+            owner_phone: document.getElementById("dmPhone").value.trim(),
+            district: document.getElementById("dmDistrict").value.trim(),
+            recommended_pack: document.getElementById("dmPack").value,
+            notes: document.getElementById("dmNotes").value.trim(),
+            rep: document.getElementById("dmRep").value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur lors de l'envoi.");
+        document.getElementById("demoForm").style.display = "none";
+        ok.style.display = "block";
+        ok.innerHTML = `✅ Merci ! Votre demande de démo pour <strong>${data.entry.business_name}</strong> est enregistrée (Réf. <code>${data.entry.census_code}</code>). Notre équipe vous contacte très rapidement sur WhatsApp !`;
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.style.display = "block";
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

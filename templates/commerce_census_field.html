@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recensement Terrain Commerces — {{ workspace.name or 'MSF GROUP' }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 14px 12px 48px;
+      background: linear-gradient(155deg, #f6f9fc 0%, #e0f2fe 70%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 560px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 70%, #0e89ab 100%);
+      color: #fff; border-radius: 18px; padding: 18px 20px; margin-bottom: 12px;
+      border-bottom: 4px solid #facc15; box-shadow: 0 14px 32px rgba(2, 40, 61, 0.2);
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .over { font-size: 10.5px; letter-spacing: 1.3px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 3px 0 2px; font-size: 19px; }
+    .counter-pill {
+      background: rgba(250, 204, 21, 0.2); border: 1px solid #facc15; color: #facc15;
+      border-radius: 12px; padding: 8px 12px; text-align: center; flex-shrink: 0;
+    }
+    .counter-pill strong { display: block; font-size: 20px; line-height: 1; }
+    .counter-pill span { font-size: 10px; font-weight: 700; text-transform: uppercase; }
+    .card {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.12); border-radius: 16px;
+      padding: 16px 18px; margin-bottom: 12px; box-shadow: 0 6px 20px rgba(2, 40, 61, 0.06);
+    }
+    .script-box {
+      background: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #d97706;
+      border-radius: 12px; padding: 11px 13px; margin-bottom: 12px; font-size: 12.5px; line-height: 1.5; color: #451a03;
+    }
+    .type-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; }
+    .type-btn {
+      padding: 12px 10px; border-radius: 12px; border: 2px solid #dbeafe; background: #f8fbfe;
+      font-weight: 800; font-size: 13.5px; color: #02283d; cursor: pointer; font-family: inherit;
+    }
+    .type-btn.active { border-color: #006e89; background: #e0f2fe; color: #02283d; }
+    .int-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .int-btn {
+      padding: 10px 6px; border-radius: 10px; border: 2px solid #e2e8f0; background: #fff;
+      font-weight: 700; font-size: 12.5px; cursor: pointer; font-family: inherit;
+    }
+    .int-btn.active[data-int="chaud"] { border-color: #dc2626; background: #fef2f2; color: #991b1b; }
+    .int-btn.active[data-int="tiede"] { border-color: #d97706; background: #fffbeb; color: #92400e; }
+    .int-btn.active[data-int="froid"] { border-color: #0284c7; background: #f0f9ff; color: #075985; }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 11px; }
+    .field label { font-size: 12px; font-weight: 700; color: #0f3a52; }
+    input, select, textarea {
+      padding: 10px 12px; border: 1px solid #b8dfee; background: #f8fcff;
+      color: #02283d; border-radius: 10px; font-size: 14.5px; font-family: inherit;
+    }
+    .pain-grid { display: grid; grid-template-columns: 1fr; gap: 6px; }
+    .pain-item {
+      display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 7px 10px;
+      border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fbfe; cursor: pointer;
+    }
+    .btn-submit {
+      width: 100%; border: 0; border-radius: 12px; padding: 14px;
+      background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff;
+      font-size: 15px; font-weight: 800; cursor: pointer; font-family: inherit;
+    }
+    .btn-act {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; text-decoration: none; border-radius: 11px; padding: 12px;
+      font-weight: 800; font-size: 14px; margin-bottom: 8px; border: 0; cursor: pointer;
+    }
+    .btn-wa { background: #16a34a; color: #fff; }
+    .btn-offer { background: #facc15; color: #02283d; }
+    .btn-next { background: #02283d; color: #fff; }
+    .err { display: none; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 10px; border-radius: 10px; font-size: 13px; margin-bottom: 10px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      <div>
+        <div class="over">{{ workspace.name or 'MSF GROUP' }} · FICHE TERRAIN EXPRESS</div>
+        <h1>📍 Recensement Commerces</h1>
+        <div style="font-size:12px;color:#e0f2fe;">Boutiques · Restaurants · Pressings (45 sec / visite)</div>
+      </div>
+      <div class="counter-pill">
+        <strong id="sessCount">0</strong>
+        <span>Visite(s)</span>
+      </div>
+    </div>
+
+    <div id="fcErr" class="err"></div>
+
+    <form id="censusForm">
+      <div class="card">
+        <div class="field">
+          <label for="fcRep">Commercial / Agent terrain (?rep=)</label>
+          <input type="text" id="fcRep" value="{{ prefill_rep or '' }}" placeholder="Ex : adelin" />
+        </div>
+
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:6px;">1. Type de structure *</label>
+        <div class="type-grid" id="fcTypeGrid">
+          <button type="button" class="type-btn active" data-t="boutique">🛍️ Boutique</button>
+          <button type="button" class="type-btn" data-t="restaurant">🍽️ Restaurant</button>
+          <button type="button" class="type-btn" data-t="pressing">👔 Pressing</button>
+          <button type="button" class="type-btn" data-t="autre">🏪 Autre</button>
+        </div>
+
+        <details open style="margin-bottom:6px;">
+          <summary style="font-size:12px;font-weight:700;color:#92400e;cursor:pointer;margin-bottom:6px;">🗣️ Script d'accroche terrain (30 secondes)</summary>
+          <div id="fcScriptBox" class="script-box"></div>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="field">
+          <label for="fcName">Nom de la boutique / resto / pressing *</label>
+          <input type="text" id="fcName" required placeholder="Ex : Pressing La Grâce" />
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div class="field">
+            <label for="fcDistrict">Quartier *</label>
+            <input type="text" id="fcDistrict" list="lomeDists" required placeholder="Avédji…" />
+            <datalist id="lomeDists">
+              {% for dist in districts %}<option value="{{ dist }}" />{% endfor %}
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="fcStaff">Nb employés</label>
+            <input type="number" id="fcStaff" min="1" max="200" value="2" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="fcOwner">Nom du gérant / propriétaire</label>
+          <input type="text" id="fcOwner" placeholder="Ex : Mme Abla" />
+        </div>
+        <div class="field">
+          <label for="fcPhone">WhatsApp du gérant *</label>
+          <input type="tel" id="fcPhone" required placeholder="Ex : +228 90 12 34 56" />
+        </div>
+        <div class="field">
+          <label for="fcTool">Outil de gestion actuel</label>
+          <select id="fcTool">
+            <option value="Cahier papier">Cahier papier / facturier</option>
+            <option value="Excel / Téléphone">Excel / Notes téléphone</option>
+            <option value="Aucun suivi structuré">Aucun suivi structuré</option>
+            <option value="Logiciel existant">Logiciel existant (à remplacer)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="card">
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:8px;">2. Besoins / Douleurs détectés</label>
+        <div class="pain-grid">
+          {% for p in pain_points %}
+            <label class="pain-item">
+              <input type="checkbox" name="pain" value="{{ p.key }}" />
+              <span>{{ p.label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="card">
+        <label style="font-size:12px;font-weight:700;display:block;margin-bottom:7px;">3. Niveau d'intérêt *</label>
+        <div class="int-row" id="fcIntRow">
+          <button type="button" class="int-btn" data-int="chaud">🔥 Chaud</button>
+          <button type="button" class="int-btn active" data-int="tiede">🟡 Tiède</button>
+          <button type="button" class="int-btn" data-int="froid">🔵 Froid</button>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">
+          <div class="field">
+            <label for="fcPack">Pack pressenti</label>
+            <select id="fcPack">
+              <option value="starter">Starter (75k)</option>
+              <option value="pro" selected>Pro ⭐ (150k)</option>
+              <option value="multi">Multi-Sites (250k)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="fcDemo">Date démo (optionnel)</label>
+            <input type="date" id="fcDemo" />
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label for="fcNotes">Notes rapides</label>
+          <textarea id="fcNotes" rows="2" placeholder="Repère géo, meilleur moment pour rappeler, objection…"></textarea>
+        </div>
+      </div>
+
+      <button type="submit" class="btn-submit" id="fcSubmitBtn">✅ Enregistrer dans le CRM</button>
+    </form>
+
+    <div id="fcSuccessCard" class="card" style="display:none;text-align:center;">
+      <div style="font-size:40px;">🎉</div>
+      <h2 id="fcSuccTitle" style="margin:6px 0 6px;">Fiche enregistrée !</h2>
+      <p id="fcSuccSub" style="font-size:13px;color:#475569;margin:0 0 14px;"></p>
+      <a id="fcSuccWa" href="#" target="_blank" rel="noopener" class="btn-act btn-wa">💬 Envoyer la Plaquette sur WhatsApp</a>
+      <a id="fcSuccOffer" href="#" target="_blank" rel="noopener" class="btn-act btn-offer">👁️ Ouvrir la Plaquette Offre</a>
+      <button type="button" id="fcNextBtn" class="btn-act btn-next">+ Recenser la structure suivante</button>
+    </div>
+  </div>
+
+  <script>
+    const SCRIPTS = {{ scripts_json | safe }};
+    let curType = "boutique";
+    let curInt = "tiede";
+    let count = Number(sessionStorage.getItem("msf_census_count") || 0);
+    document.getElementById("sessCount").textContent = String(count);
+
+    const renderScript = () => {
+      document.getElementById("fcScriptBox").textContent = SCRIPTS[curType] || SCRIPTS.boutique;
+    };
+    renderScript();
+
+    document.querySelectorAll("#fcTypeGrid .type-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        curType = b.dataset.t;
+        document.querySelectorAll("#fcTypeGrid .type-btn").forEach((x) => x.classList.toggle("active", x.dataset.t === curType));
+        renderScript();
+      });
+    });
+    document.querySelectorAll("#fcIntRow .int-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        curInt = b.dataset.int;
+        document.querySelectorAll("#fcIntRow .int-btn").forEach((x) => x.classList.toggle("active", x.dataset.int === curInt));
+      });
+    });
+
+    document.getElementById("censusForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("fcErr");
+      const btn = document.getElementById("fcSubmitBtn");
+      err.style.display = "none";
+      btn.disabled = true;
+      const pain_points = Array.from(document.querySelectorAll('input[name="pain"]:checked')).map((el) => el.value);
+      try {
+        const res = await fetch("/api/public/commerce-census", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            source: "field_census",
+            rep: document.getElementById("fcRep").value.trim(),
+            business_type: curType,
+            business_name: document.getElementById("fcName").value.trim(),
+            district: document.getElementById("fcDistrict").value.trim(),
+            staff_count: Number(document.getElementById("fcStaff").value || 2),
+            owner_name: document.getElementById("fcOwner").value.trim(),
+            owner_phone: document.getElementById("fcPhone").value.trim(),
+            current_tool: document.getElementById("fcTool").value,
+            pain_points,
+            interest_level: curInt,
+            recommended_pack: document.getElementById("fcPack").value,
+            demo_date: document.getElementById("fcDemo").value,
+            notes: document.getElementById("fcNotes").value.trim(),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur enregistrement.");
+        count += 1;
+        sessionStorage.setItem("msf_census_count", String(count));
+        document.getElementById("sessCount").textContent = String(count);
+        document.getElementById("fcSuccTitle").textContent = `${data.entry.business_icon} ${data.entry.business_name}`;
+        document.getElementById("fcSuccSub").innerHTML = `Enregistré dans le CRM (<code>${data.entry.census_code}</code>) · Score <strong>${data.entry.priority_score}/100</strong> · Pack <strong>${data.entry.pack_name}</strong>`;
+        document.getElementById("fcSuccWa").href = data.wa_share_url;
+        document.getElementById("fcSuccOffer").href = data.offer_url;
+        document.getElementById("censusForm").style.display = "none";
+        document.getElementById("fcSuccessCard").style.display = "block";
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.style.display = "block";
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("fcNextBtn").addEventListener("click", () => {
+      document.getElementById("fcName").value = "";
+      document.getElementById("fcOwner").value = "";
+      document.getElementById("fcPhone").value = "";
+      document.getElementById("fcDemo").value = "";
+      document.getElementById("fcNotes").value = "";
+      document.querySelectorAll('input[name="pain"]:checked').forEach((c) => { c.checked = false; });
+      document.getElementById("fcSuccessCard").style.display = "none";
+      document.getElementById("censusForm").style.display = "block";
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+  </script>
+</body>
+</html>

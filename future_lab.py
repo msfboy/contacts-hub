@@ -134,6 +134,7 @@ def _live_offer_context(workspace_id: int = 1, rep_username: str = "") -> Dict[s
         "puericulture_url": f"{base}/event/certificat-puericulture-petite-enfance{sfx}",
         "auto_sante_url": f"{base}/event/automatisation-sante{sfx}",
         "home_tuition_url": f"{base}/event/home-tuition-kids-8-16{sfx}",
+        "commerce_suite_url": f"{base}/offre-gestion-commerce{sfx}",
         "rdv_url": f"{base}/rdv{sfx}",
         "cba_url": f"{base}/cba{sfx}",
         "form_url": f"{base}/f/inscription{sfx}",
@@ -237,6 +238,18 @@ def analyze_and_draft_wa_reply(
             f"👉 Inscrire votre enfant : {ctx['home_tuition_url']}"
         )
         return {"intent": "home_tuition_kids", "confidence": 95, "needs_handoff": False, "reply": reply}
+
+    if any(k in low for k in ("boutique", "magasin", "restaurant", "maquis", "fast-food", "pressing", "lavage à sec", "lavage a sec", "blanchisserie", "gestion de stock", "logiciel de caisse", "mini-app", "mini app")):
+        reply = (
+            f"{greet}\n"
+            "🏪 **MSF Commerce Suite — Mini-Application de Gestion Clé en Main** (Boutiques, Restaurants & Lavages à Sec / Pressings) :\n"
+            "• Caisse rapide (Cash, TMoney/Mixx, Flooz) + Reçus WhatsApp, gestion des stocks & alertes rupture.\n"
+            "• Fidélisation clients auto, suivi pressing « Linge prêt ! » / menu QR code, crédits & dettes.\n"
+            "• Comptabilité simplifiée & **rapports hebdomadaires / mensuels automatiques**.\n"
+            "• Packs : **Starter 75 000 F** (+15k/m) | **Pro 150 000 F** (+25k/m) | **Multi-Sites 250 000 F** (+45k/m).\n\n"
+            f"👉 Découvrir la plaquette & demander une démo gratuite : {ctx['commerce_suite_url']}"
+        )
+        return {"intent": "commerce_mini_app", "confidence": 96, "needs_handoff": False, "reply": reply}
 
     # 2. Bootcamp Express 2027
     if any(k in low for k in ("bootcamp", "2027", "ia", "intelligence artificielle", "express", "décembre", "decembre", "duo")):
@@ -1017,6 +1030,7 @@ _WHATIF_OFFER_PRESETS = {
     "puericulture": {"label": "Certificat Puériculture (90% Pratique)", "price": 45000, "comm_rate": 0.12},
     "auto_sante": {"label": "Automatisation Santé (90% Pratique)", "price": 30000, "comm_rate": 0.12},
     "home_tuition_kids": {"label": "Home Tuition Kids 8-16 ans (Mensuel)", "price": 35000, "comm_rate": 0.12},
+    "miniapp_commerce_pro": {"label": "Mini-App Commerce Pack Pro", "price": 150000, "comm_rate": 0.10},
     "formation": {"label": "Formation Anglais Intensive", "price": 35000, "comm_rate": 0.15},
     "ebook": {"label": "Livre « Zéro Blocage »", "price": 5000, "comm_rate": 0.15},
     "b2b": {"label": "Contrat Intra-Entreprise B2B", "price": 350000, "comm_rate": 0.10},

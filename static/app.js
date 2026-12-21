@@ -11948,6 +11948,11 @@ async function loadFutureAbm() {
 
       tbody.querySelectorAll(".abm-detail-btn").forEach((btn) => {
         btn.addEventListener("click", () => openAbmDetailModal(btn.dataset.dom));
+      });
+      tbody.querySelectorAll(".abm-tag-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            const res = await api(`/api/future/abm/${encodeURIComponent(btn.dataset.dom)}/tag`, { method: "POST" });
             toast(`Tag "${res.tag}" + Segment appliqué à ${res.contacts_tagged} contact(s) !`, "success");
             loadFutureAbm();
           } catch (e) { toast(e.message, "error"); }
@@ -13759,6 +13764,7 @@ async function loadClientValueHub() {
         });
       });
     }
+    loadCommerceSuiteCensus();
   } catch (_) { }
 }
 
@@ -13792,6 +13798,115 @@ $("cvPortalForm")?.addEventListener("submit", async (ev) => {
   } catch (e) {
     toast(e.message, "error");
   }
+});
+
+// ==============================================================================
+// MSF COMMERCE SUITE — RECENSEMENT TERRAIN BOUTIQUES, RESTAURANTS & PRESSINGS
+// ==============================================================================
+
+async function loadCommerceSuiteCensus() {
+  const tbody = $("csCensusTbody");
+  if (!tbody) return;
+  const params = new URLSearchParams();
+  const bt = ($("csFilterType")?.value || "").trim();
+  const il = ($("csFilterInterest")?.value || "").trim();
+  const q = ($("csFilterSearch")?.value || "").trim();
+  if (bt) params.set("business_type", bt);
+  if (il) params.set("interest_level", il);
+  if (q) params.set("q", q);
+  try {
+    const d = await api(`/api/commerce-suite/census?${params.toString()}`);
+    const s = d.summary || {};
+    if ($("csKpiTotal")) $("csKpiTotal").textContent = String(s.total || 0);
+    if ($("csKpiSplitSub")) $("csKpiSplitSub").textContent = `${s.boutiques || 0} bout. · ${s.restaurants || 0} rest. · ${s.pressings || 0} press.`;
+    if ($("csKpiHot")) $("csKpiHot").textContent = String(s.hot_count || 0);
+    if ($("csKpiDemos")) $("csKpiDemos").textContent = String(s.demos_count || 0);
+    if ($("csKpiSigned")) $("csKpiSigned").textContent = String(s.signed_count || 0);
+    if ($("csKpiPipeline")) $("csKpiPipeline").textContent = s.pipeline_fmt || "0 FCFA";
+
+    const items = d.items || [];
+    if (!items.length) {
+      tbody.innerHTML = '<tr><td colspan="6" class="empty-cell">Aucune structure recensée avec ces filtres.</td></tr>';
+      return;
+    }
+    const statusOpts = [
+      ["recense", "Recensé"],
+      ["demo_planifiee", "Démo planifiée"],
+      ["devis_envoye", "Devis envoyé"],
+      ["client_signe", "Client signé ✅"],
+      ["perdu", "Sans suite"],
+    ];
+    tbody.innerHTML = items.map((it) => {
+      const intBadge = it.interest_level === "chaud"
+        ? '<span class="badge" style="background:#fef2f2;color:#991b1b;">🔥 Chaud</span>'
+        : (it.interest_level === "tiede"
+          ? '<span class="badge" style="background:#fffbeb;color:#92400e;">🟡 Tiède</span>'
+          : '<span class="badge badge-manual">🔵 Froid</span>');
+      return `
+        <tr>
+          <td>
+            <strong>${esc(it.business_icon || "🏪")} ${esc(it.business_name)}</strong>
+            <div class="subtitle" style="font-size:11px;">${esc(it.business_type_short)} · ${esc(it.district || it.city || "")} · Score ${it.priority_score}</div>
+          </td>
+          <td>${esc(it.owner_name || "Gérant")}<div class="subtitle" style="font-size:11px;">${esc(it.owner_phone || it.owner_email || "")}</div></td>
+          <td>${intBadge}<div class="subtitle" style="font-size:11px;">${esc(it.pack_setup_fmt)} (${esc(it.recommended_pack)})</div></td>
+          <td>${it.rep_username ? `<code>${esc(it.rep_username)}</code>` : '<span class="subtitle">—</span>'}</td>
+          <td>
+            <select class="select input-sm cs-status-sel" data-id="${it.id}" style="min-width:130px;font-size:11.5px;">
+              ${statusOpts.map(([k, lbl]) => `<option value="${k}" ${it.status === k ? "selected" : ""}>${lbl}</option>`).join("")}
+            </select>
+          </td>
+          <td class="col-actions" style="white-space:nowrap;">
+            <a href="${esc(it.wa_share_url)}" target="_blank" rel="noopener" class="icon-btn" title="Envoyer la plaquette sur WhatsApp">💬</a>
+            ${it.quote_url
+              ? `<a href="${esc(it.quote_url)}" target="_blank" rel="noopener" class="icon-btn" title="Ouvrir le devis existant">📄</a>`
+              : `<button type="button" class="icon-btn cs-quote-btn" data-id="${it.id}" title="Générer un Devis Proforma 1-clic">🧾</button>`}
+          </td>
+        </tr>`;
+    }).join("");
+
+    tbody.querySelectorAll(".cs-status-sel").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          await api(`/api/commerce-suite/census/${sel.dataset.id}`, {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ status: sel.value }),
+          });
+          toast("Statut mis à jour !", "success");
+          loadCommerceSuiteCensus();
+        } catch (err) { toast(err.message, "error"); }
+      });
+    });
+    tbody.querySelectorAll(".cs-quote-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        try {
+          const res = await api(`/api/commerce-suite/census/${btn.dataset.id}/create-quote`, { method: "POST" });
+          toast(`Devis ${res.quote?.quote_num} créé !`, "success");
+          if (res.quote_url) window.open(res.quote_url, "_blank", "noopener");
+          loadCommerceSuiteCensus();
+        } catch (err) { toast(err.message, "error"); }
+        finally { btn.disabled = false; }
+      });
+    });
+  } catch (_) { }
+}
+
+$("copyCsOfferUrlBtn")?.addEventListener("click", () => {
+  navigator.clipboard.writeText(`${window.location.origin}/offre-gestion-commerce`);
+  toast("Lien Plaquette Mini-App Commerce copié !", "success");
+});
+$("copyCsCensusUrlBtn")?.addEventListener("click", () => {
+  navigator.clipboard.writeText(`${window.location.origin}/recensement-commerce`);
+  toast("Lien Fiche Recensement Terrain copié !", "success");
+});
+$("csRefreshBtn")?.addEventListener("click", loadCommerceSuiteCensus);
+$("csFilterType")?.addEventListener("change", loadCommerceSuiteCensus);
+$("csFilterInterest")?.addEventListener("change", loadCommerceSuiteCensus);
+$("csFilterSearch")?.addEventListener("input", () => {
+  clearTimeout(window._csSearchT);
+  window._csSearchT = setTimeout(loadCommerceSuiteCensus, 220);
 });
 
 

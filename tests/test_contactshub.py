@@ -4611,6 +4611,116 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("gaoPitchModal", "cvPortalsTbody", "cvAuditsTbody", "cvBulletinsTbody", "cvReviewsTbody", "gao-pitch-btn" if False else "copyAuditUrlBtn"):
             self.assertIn(tok, idx_html)
 
+    def test_55_commerce_suite_offer_and_field_census(self):
+        import html as _html
+        import catalog_hub
+        import growth_pack
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Public offer page /offre-gestion-commerce & alias /mini-app
+        for url in ("/offre-gestion-commerce", "/mini-app", "/offre-gestion-commerce?type=pressing"):
+            r = self.client.get(url)
+            self.assertEqual(r.status_code, 200)
+            body = _html.unescape(r.get_data(as_text=True))
+            for tok in ("Boutiques", "Restaurants", "Lavages à Sec", "75 000 FCFA", "150 000 FCFA", "250 000 FCFA", "Stock", "Fidélisation", "Rapports Hebdo"):
+                self.assertIn(tok, body)
+
+        # 2. Field census page works WITHOUT auth even when auth_enabled='1'
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            r_fc = self.client.get("/recensement-commerce?rep=adelin")
+            self.assertEqual(r_fc.status_code, 200)
+            self.assertIn("Recensement Commerces", _html.unescape(r_fc.get_data(as_text=True)))
+
+            # Public POST creates census record + CRM contact with rep attribution
+            r_post = self.client.post(
+                "/api/public/commerce-census",
+                json={
+                    "source": "field_census",
+                    "rep": "adelin",
+                    "business_type": "pressing",
+                    "business_name": "Pressing Élégance Avédji",
+                    "district": "Avédji",
+                    "staff_count": 4,
+                    "owner_name": "M. Agboka",
+                    "owner_phone": "+22890334455",
+                    "pain_points": ["stocks_ruptures", "fidelisation_wa", "rapports_hebdo"],
+                    "interest_level": "chaud",
+                    "demo_date": "2026-12-23",
+                },
+            )
+            self.assertEqual(r_post.status_code, 201)
+            pj = r_post.get_json()
+            self.assertTrue(pj["ok"])
+            import urllib.parse as _up
+            self.assertIn("/offre-gestion-commerce?", _up.unquote(pj["wa_share_url"]))
+            self.assertIn("wa.me/22890334455", pj["wa_share_url"])
+            eid = pj["id"]
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
+        with db.get_conn() as conn:
+            c_row = conn.execute(
+                "SELECT source_type, assigned_to, tags, industry FROM contacts WHERE phone = '+22890334455'"
+            ).fetchone()
+        self.assertIsNotNone(c_row)
+        self.assertEqual(c_row["source_type"], "field_census")
+        self.assertEqual(c_row["assigned_to"], "adelin")
+        self.assertIn("Recensement Terrain", c_row["tags"] or "")
+        self.assertIn("Mini-App Commerce", c_row["tags"] or "")
+
+        # 3. CRM list, update & 1-click quote generation (/quote/<int:id> returns 200)
+        r_list = self.client.get("/api/commerce-suite/census?business_type=pressing")
+        self.assertEqual(r_list.status_code, 200)
+        lj = r_list.get_json()
+        self.assertEqual(lj["summary"]["pressings"], 1)
+        self.assertEqual(lj["summary"]["hot_count"], 1)
+        self.assertGreaterEqual(lj["summary"]["pipeline_fcfa"], 150000.0)
+
+        r_upd = self.client.put(
+            f"/api/commerce-suite/census/{eid}",
+            headers=hdrs,
+            json={"status": "demo_planifiee"},
+        )
+        self.assertEqual(r_upd.status_code, 200)
+        self.assertEqual(r_upd.get_json()["entry"]["status"], "demo_planifiee")
+
+        r_quote = self.client.post(f"/api/commerce-suite/census/{eid}/create-quote", headers=hdrs)
+        self.assertEqual(r_quote.status_code, 201)
+        q_url = r_quote.get_json()["quote_url"]
+        q_id = q_url.split("/quote/", 1)[1]
+        self.assertEqual(self.client.get(f"/quote/{q_id}").status_code, 200)
+
+        # 4. Catalog items + Rep Portal links & WA Agent 24/7
+        catalog_hub._CATALOG_SEEDED_WS.clear()
+        slugs = {it["slug"] for it in catalog_hub.list_items(1, active_only=True)}
+        for s in ("pole3-miniapp-starter", "pole3-miniapp-pro", "pole3-miniapp-multi"):
+            self.assertIn(s, slugs)
+
+        self.client.post("/api/crm/team/quick-add", headers=hdrs, json={"username": "rep_cs", "display_name": "Rep Commerce", "role": "commercial"})
+        tok = growth_pack.make_rep_portal_token("rep_cs", 1)
+        p_html = self.client.get(f"/mon-equipe/{tok}").get_data(as_text=True)
+        self.assertIn("/offre-gestion-commerce?rep=rep_cs", p_html)
+        self.assertIn("/recensement-commerce?rep=rep_cs", p_html)
+
+        r_wa = self.client.post(
+            "/api/future/wa-agent/simulate",
+            headers=hdrs,
+            json={"message": "Bonjour je gère un pressing lavage à sec et je veux gérer mes clients et stocks", "push_name": "Koffi"},
+        )
+        self.assertEqual(r_wa.status_code, 200)
+        wj = r_wa.get_json()
+        self.assertEqual(wj["intent"], "commerce_mini_app")
+        self.assertIn("/offre-gestion-commerce", wj["reply"])
+
+        # 5. CRM UI markers
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok_ui in ("csCensusTbody", "copyCsOfferUrlBtn", "copyCsCensusUrlBtn", "app.js?v=20261221-commerce-suite"):
+            self.assertIn(tok_ui, idx_html)
+
 
 if __name__ == "__main__":
     unittest.main()
