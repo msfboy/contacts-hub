@@ -27,6 +27,7 @@ import booking_hub
 import campaigns
 import catalog_hub
 import cba_hub
+import client_value_hub
 import codir_hub
 import connectors
 import db
@@ -209,6 +210,12 @@ PUBLIC_PREFIXES = (
     "/espace-formateur/",
     "/pointage-equipe",
     "/rejoindre-msf",
+    "/audit-entreprise",
+    "/api/public/audit-entreprise",
+    "/espace-entreprise/",
+    "/bulletin/",
+    "/avis",
+    "/api/public/avis",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -239,6 +246,10 @@ CSRF_EXEMPT_PREFIXES = (
     "/espace-formateur/",
     "/pointage-equipe",
     "/rejoindre-msf",
+    "/audit-entreprise",
+    "/api/public/audit-entreprise",
+    "/avis",
+    "/api/public/avis",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -5627,7 +5638,14 @@ def public_certificate_view(cert_code: str):
         ws = db.get_workspace(ws_id)
         base = _public_base_url(ws_id)
         verify_url = f"{base}/verifier/{cert['cert_code']}" if base.startswith("http") else f"/verifier/{cert['cert_code']}"
-        return render_template("certificate_view.html", workspace=ws, cert=cert, verify_url=verify_url)
+        linkedin_url = client_value_hub.build_linkedin_cert_url(
+            program_title=cert.get("program_title") or "Certificat MSF GROUP",
+            cert_code=cert.get("cert_code") or "",
+            verify_url=verify_url,
+            issued_date=cert.get("issued_date") or "",
+            org_name=ws.get("name") or "MSF GROUP",
+        )
+        return render_template("certificate_view.html", workspace=ws, cert=cert, verify_url=verify_url, linkedin_url=linkedin_url)
     acad = academy_hub.get_certificate_by_code(cert_code)
     if acad:
         acert = acad["certificate"]
@@ -5635,7 +5653,14 @@ def public_certificate_view(cert_code: str):
         ws_id = int(acert.get("workspace_id") or 1)
         base = _public_base_url(ws_id)
         v_url = f"{base}/certificat/{acert['certificate_code']}" if base.startswith("http") else f"/certificat/{acert['certificate_code']}"
-        return render_template("certificate_public.html", workspace=aws, cert=acert, verify_url=v_url)
+        linkedin_url = client_value_hub.build_linkedin_cert_url(
+            program_title=acert.get("course_name") or acert.get("cohort_title") or "Certificat MSF GROUP",
+            cert_code=acert.get("certificate_code") or "",
+            verify_url=v_url,
+            issued_date=acert.get("certificate_issued_at") or "",
+            org_name=aws.get("name") or "MSF GROUP",
+        )
+        return render_template("certificate_public.html", workspace=aws, cert=acert, verify_url=v_url, linkedin_url=linkedin_url)
     return "Certificat introuvable.", 404
 
 
@@ -6884,7 +6909,30 @@ def public_instructor_portal_page(cohort_code: str):
     portal = governance_hub.get_instructor_portal(cohort_code)
     if not portal:
         return "Cohorte introuvable.", 404
-    return render_template("instructor_portal.html", portal=portal)
+    ws_id = int(portal["cohort"].get("workspace_id") or 1)
+    bulletins = client_value_hub.list_parent_bulletins(
+        ws_id,
+        cohort_code=cohort_code,
+        limit=15,
+        public_base_url=_public_base_url(ws_id),
+    )
+    return render_template("instructor_portal.html", portal=portal, bulletins=bulletins)
+
+
+@app.route("/espace-formateur/<cohort_code>/bulletin", methods=["POST"])
+def public_instructor_create_bulletin(cohort_code: str):
+    portal = governance_hub.get_instructor_portal(cohort_code)
+    if not portal:
+        return jsonify({"ok": False, "error": "Cohorte introuvable."}), 404
+    coh = portal["cohort"]
+    ws_id = int(coh.get("workspace_id") or 1)
+    data = request.get_json(force=True, silent=True) or {}
+    data["cohort_code"] = coh["code"]
+    data.setdefault("instructor_name", coh.get("instructor_name") or "Équipe Pédagogique MSF")
+    res = client_value_hub.create_parent_bulletin(ws_id, data, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    return jsonify(res), 201
 
 
 @app.route("/espace-formateur/<cohort_code>/session", methods=["POST"])
@@ -7052,6 +7100,165 @@ def api_governance_send_codir_digest():
     res = governance_hub.dispatch_weekly_codir_digest(_active_ws_id(), force=True)
     _log_audit("governance_codir_send", f"wa={res.get('wa_sent')} em={res.get('email_sent')}")
     return jsonify(res)
+
+
+# ==============================================================================
+# 5 LEVIERS DE VALEUR CLIENT (AUDIT B2B, PORTAIL DRH, BULLETINS, AVIS, PITCH)
+# ==============================================================================
+
+
+@app.route("/audit-entreprise", methods=["GET"])
+def public_b2b_audit_page():
+    ws_id = _active_ws_id()
+    return render_template(
+        "audit_entreprise.html",
+        workspace=db.get_workspace(ws_id),
+        sectors=goafrica_hub.GOAFRICA_SECTORS,
+        countries=goafrica_hub.GOAFRICA_COUNTRIES,
+        prefill_company=(request.args.get("company") or "").strip()[:140],
+        prefill_sector=(request.args.get("sector") or "").strip()[:80],
+        prefill_country=(request.args.get("country") or "Togo").strip()[:60],
+        prefill_rep=(request.args.get("rep") or "").strip()[:60],
+    )
+
+
+@app.route("/api/public/audit-entreprise", methods=["POST"])
+def api_public_b2b_audit_submit():
+    if not _check_rate_limit("b2b_audit", max_hits=20, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = client_value_hub.submit_b2b_audit(ws_id, data, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("b2b_audit_submitted", f"{res['audit']['audit_code']} {res['audit']['company_name']} score={res['audit']['overall_score']}")
+    return jsonify(res), 201
+
+
+@app.route("/audit-entreprise/rapport/<audit_code>", methods=["GET"])
+def public_b2b_audit_report_page(audit_code: str):
+    ws_id = _active_ws_id()
+    audit = client_value_hub.get_b2b_audit(audit_code, public_base_url=_public_base_url(ws_id))
+    if not audit:
+        return "Rapport d'audit introuvable.", 404
+    ws = db.get_workspace(int(audit.get("workspace_id") or ws_id))
+    return render_template("audit_entreprise_report.html", workspace=ws, audit=audit)
+
+
+@app.route("/espace-entreprise/<token>", methods=["GET"])
+def public_corporate_portal_page(token: str):
+    ws_id = _active_ws_id()
+    data = client_value_hub.get_corporate_portal_data(token, public_base_url=_public_base_url(ws_id))
+    if not data:
+        return "Portail entreprise introuvable ou désactivé.", 404
+    return render_template("corporate_portal.html", **data)
+
+
+@app.route("/bulletin/<token>", methods=["GET"])
+def public_parent_bulletin_page(token: str):
+    ws_id = _active_ws_id()
+    b = client_value_hub.get_parent_bulletin(token, public_base_url=_public_base_url(ws_id))
+    if not b:
+        return "Bulletin mensuel introuvable.", 404
+    ws = db.get_workspace(int(b.get("workspace_id") or ws_id))
+    return render_template("parent_bulletin.html", workspace=ws, bulletin=b)
+
+
+@app.route("/avis", methods=["GET"])
+def public_nps_feedback_page():
+    ws_id = _active_ws_id()
+    return render_template(
+        "nps_feedback.html",
+        workspace=db.get_workspace(ws_id),
+        prefill_name=(request.args.get("name") or "").strip()[:120],
+        prefill_program=(request.args.get("program") or "").strip()[:140],
+        prefill_ref=(request.args.get("ref") or "").strip()[:60],
+    )
+
+
+@app.route("/api/public/avis", methods=["POST"])
+def api_public_nps_feedback_submit():
+    if not _check_rate_limit("nps_feedback", max_hits=20, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    res = client_value_hub.submit_client_review(ws_id, data)
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("client_review", f"stars={res['review']['rating_stars']} routing={res['routing']} name={res['review']['reviewer_name']}")
+    return jsonify(res), 201
+
+
+@app.route("/api/value/dashboard", methods=["GET"])
+def api_value_dashboard():
+    ws_id = _active_ws_id()
+    return jsonify(client_value_hub.get_value_hub_dashboard(ws_id, public_base_url=_public_base_url(ws_id)))
+
+
+@app.route("/api/value/corporate-portals", methods=["GET", "POST"])
+def api_value_corporate_portals():
+    ws_id = _active_ws_id()
+    base = _public_base_url(ws_id)
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = client_value_hub.create_corporate_portal(ws_id, data, public_base_url=base)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        _log_audit("corporate_portal_created", f"{res['portal']['company_name']} token={res['portal']['token']}")
+        return jsonify(res), 201
+    return jsonify({"items": client_value_hub.list_corporate_portals(ws_id, public_base_url=base)})
+
+
+@app.route("/api/value/corporate-portals/<int:pid>", methods=["DELETE"])
+def api_value_corporate_portal_delete(pid: int):
+    return jsonify(client_value_hub.delete_corporate_portal(_active_ws_id(), pid))
+
+
+@app.route("/api/value/bulletins", methods=["GET", "POST"])
+def api_value_bulletins():
+    ws_id = _active_ws_id()
+    base = _public_base_url(ws_id)
+    if request.method == "POST":
+        data = request.get_json(force=True, silent=True) or {}
+        res = client_value_hub.create_parent_bulletin(ws_id, data, public_base_url=base)
+        if not res.get("ok"):
+            return jsonify(res), 400
+        _log_audit("parent_bulletin_created", f"{res['bulletin']['student_name']} {res['bulletin']['month_label']}")
+        return jsonify(res), 201
+    coh = (request.args.get("cohort_code") or "").strip()
+    return jsonify({"items": client_value_hub.list_parent_bulletins(ws_id, cohort_code=coh, public_base_url=base)})
+
+
+@app.route("/api/value/reviews", methods=["GET"])
+def api_value_reviews():
+    return jsonify(client_value_hub.list_client_reviews(_active_ws_id()))
+
+
+@app.route("/api/value/reviews/<int:rid>/resolve", methods=["POST"])
+def api_value_review_resolve(rid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    res = client_value_hub.resolve_review_alert(_active_ws_id(), rid, note=data.get("note") or "")
+    _log_audit("review_alert_resolved", f"review_id={rid}")
+    return jsonify(res)
+
+
+@app.route("/api/goafrica/entry/<int:entry_id>/pitch", methods=["GET"])
+def api_goafrica_entry_pitch(entry_id: int):
+    ws_id = _active_ws_id()
+    res = client_value_hub.build_sectoral_b2b_pitch(ws_id, entry_id, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
+
+
+@app.route("/api/goafrica/entry/<int:entry_id>/create-quote", methods=["POST"])
+def api_goafrica_entry_create_quote(entry_id: int):
+    ws_id = _active_ws_id()
+    res = client_value_hub.create_sectoral_quote_from_goafrica(ws_id, entry_id, public_base_url=_public_base_url(ws_id))
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("goafrica_quote_created", f"entry_id={entry_id} quote={res['quote']['quote_num']}")
+    return jsonify(res), 201
 
 
 if __name__ == "__main__":

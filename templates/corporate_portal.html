@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portail DRH {{ portal.company_name }} — {{ workspace.name or 'MSF GROUP' }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 14px 52px;
+      background: linear-gradient(155deg, #f6f9fc 0%, #e0f2fe 65%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; min-height: 100vh; -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 1020px; margin: 0 auto; }
+    .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+      border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 700; font-size: 12.5px; cursor: pointer; font-family: inherit;
+    }
+    .btn-primary { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; }
+    .btn-gold { background: #facc15; color: #02283d; }
+    .btn-light { background: #fff; color: #02283d; border: 1px solid #cbd5e1; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      color: #fff; border-radius: 20px; padding: 26px 28px; margin-bottom: 16px;
+      border-bottom: 4px solid #facc15; box-shadow: 0 18px 44px rgba(2, 40, 61, 0.2);
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 16px; }
+    .msf-logo { height: 50px; max-width: 140px; object-fit: contain; background: #fff; padding: 5px 10px; border-radius: 10px; }
+    .logo-fallback {
+      width: 50px; height: 50px; border-radius: 13px; background: rgba(255,255,255,0.12);
+      border: 2px solid #facc15; color: #facc15; font-weight: 800; display: grid; place-items: center;
+    }
+    .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 4px 0 4px; font-size: 24px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .kpi {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.1); border-radius: 14px; padding: 15px 16px;
+      box-shadow: 0 6px 18px rgba(2, 40, 61, 0.05);
+    }
+    .kpi .lbl { font-size: 11.5px; color: #64748b; font-weight: 700; text-transform: uppercase; }
+    .kpi .val { font-size: 24px; font-weight: 800; color: #02283d; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .card {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.1); border-radius: 16px;
+      padding: 20px 22px; margin-bottom: 14px; box-shadow: 0 6px 20px rgba(2, 40, 61, 0.05);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+    th { text-align: left; font-size: 11.5px; text-transform: uppercase; color: #64748b; padding: 10px 8px; border-bottom: 2px solid #e2e8f0; }
+    td { padding: 10px 8px; border-bottom: 1px solid #f1f5f9; font-variant-numeric: tabular-nums; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; background: #e0f2fe; color: #075985; }
+    .badge-ok { background: #ecfdf5; color: #065f46; }
+    .prog-track { width: 90px; height: 8px; background: #e2e8f0; border-radius: 999px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+    .prog-fill { height: 100%; background: #006e89; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media print {
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .card, .kpi { box-shadow: none; }
+    }
+    @media (max-width: 720px) { .grid-2 { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="toolbar">
+      <a href="/avis?program={{ (portal.program_focus or 'Formation Corporate B2B') | urlencode }}" class="btn btn-light">⭐ Évaluer notre accompagnement</a>
+      <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ Imprimer Rapport DRH</button>
+    </div>
+
+    <div class="hero">
+      <div class="brand">
+        {% if workspace.logo_url %}
+          <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('cpLogoFb').style.display='grid';" />
+          <div id="cpLogoFb" class="logo-fallback" style="display:none;">MSF</div>
+        {% else %}
+          <div id="cpLogoFb" class="logo-fallback">MSF</div>
+        {% endif %}
+        <div>
+          <div class="over">{{ workspace.name or 'MSF GROUP' }} · PORTAIL PRIVÉ DRH &amp; ENTREPRISE</div>
+          <h1>{{ portal.company_name }}</h1>
+          <div style="font-size:13px;color:#e0f2fe;">
+            Programme : <strong>{{ portal.program_focus or 'Formation Corporate' }}</strong>
+            {% if portal.cohort_code %} · Cohorte <code>{{ portal.cohort_code }}</code>{% endif %}
+            {% if portal.contact_name %} · Référent DRH : {{ portal.contact_name }}{% endif %}
+          </div>
+        </div>
+      </div>
+      <div style="text-align:right;font-size:12px;color:#e0f2fe;">
+        <div>Tableau de bord temps réel</div>
+        <div style="color:#facc15;font-weight:700;">Accès sécurisé · {{ portal.token }}</div>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="kpi"><div class="lbl">👥 Collaborateurs suivis</div><div class="val">{{ kpis.employees_count }}</div></div>
+      <div class="kpi"><div class="lbl">✅ Assiduité moyenne</div><div class="val" style="color:#059669;">{{ kpis.avg_attendance_pct }} %</div></div>
+      <div class="kpi"><div class="lbl">📈 Progression moyenne</div><div class="val" style="color:#006e89;">+{{ kpis.avg_progress_pts }} pts</div></div>
+      <div class="kpi"><div class="lbl">🏅 Certificats prêts</div><div class="val">{{ kpis.certificates_count }}</div></div>
+      <div class="kpi"><div class="lbl">💳 Montant réglé</div><div class="val" style="font-size:18px;">{{ kpis.total_paid_fmt }}</div></div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 12px;font-size:17px;">👥 Suivi Individuel des Collaborateurs</h2>
+      <div style="overflow-x:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Collaborateur</th>
+              <th>Programme / Cohorte</th>
+              <th>Assiduité</th>
+              <th>Niveau (Début → Fin)</th>
+              <th>Score</th>
+              <th>Certificat</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for e in employees %}
+              <tr>
+                <td><strong>{{ e.student_name }}</strong><div style="font-size:11.5px;color:#64748b;">{{ e.student_email or e.student_phone }}</div></td>
+                <td>{{ e.course_name }}<div style="font-size:11.5px;color:#64748b;">{{ e.cohort_code }}</div></td>
+                <td>
+                  <div class="prog-track"><div class="prog-fill" style="width:{{ e.attendance_pct }}%;"></div></div>
+                  <strong>{{ e.attendance_pct }}%</strong>
+                  <span style="font-size:11px;color:#64748b;">({{ e.sessions_attended }}/{{ e.sessions_total }})</span>
+                </td>
+                <td><span class="badge">{{ e.level_start }} → {{ e.level_end or e.level_start }}</span></td>
+                <td>{{ e.score_start|int }} → <strong>{{ e.score_end|int }}</strong></td>
+                <td>
+                  {% if e.cert_url %}
+                    <a href="{{ e.cert_url }}" target="_blank" class="btn btn-gold" style="padding:5px 10px;font-size:11.5px;">🏅 Certificat PDF</a>
+                  {% else %}
+                    <span class="badge">En cours</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% else %}
+              <tr><td colspan="6" style="text-align:center;color:#64748b;padding:24px;">Les collaborateurs inscrits apparaîtront ici en temps réel dès l'ouverture de la cohorte.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15.5px;">📄 Devis &amp; Propositions Corporate</h3>
+        {% for q in quotes %}
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #f1f5f9;gap:10px;">
+            <div>
+              <strong style="font-size:13px;">{{ q.quote_num }}</strong>
+              <div style="font-size:11.5px;color:#64748b;">{{ q.title }}</div>
+            </div>
+            <a href="{{ q.quote_url }}" target="_blank" class="btn btn-light" style="padding:5px 10px;font-size:11.5px;">Ouvrir</a>
+          </div>
+        {% else %}
+          <div style="color:#64748b;font-size:13px;">Aucun devis associé pour le moment.</div>
+        {% endfor %}
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 10px;font-size:15.5px;">🧾 Reçus Officiels &amp; Paiements</h3>
+        {% for r in receipts %}
+          <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #f1f5f9;gap:10px;">
+            <div>
+              <strong style="font-size:13px;">{{ r.receipt_num }}</strong> · <span class="badge badge-ok">{{ (r.amount_paid or 0)|int }} F</span>
+              <div style="font-size:11.5px;color:#64748b;">{{ r.course_name }} · {{ (r.paid_at or '')[:10] }}</div>
+            </div>
+            <a href="{{ r.receipt_url }}" target="_blank" class="btn btn-light" style="padding:5px 10px;font-size:11.5px;">Reçu PDF</a>
+          </div>
+        {% else %}
+          <div style="color:#64748b;font-size:13px;">Aucun reçu enregistré pour le moment.</div>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if portal.notes %}
+      <div class="card" style="background:#f8fbfe;">
+        <strong style="font-size:12.5px;color:#006e89;">Notes &amp; Objectifs convenus :</strong>
+        <div style="font-size:13.5px;margin-top:4px;line-height:1.5;">{{ portal.notes }}</div>
+      </div>
+    {% endif %}
+  </div>
+</body>
+</html>

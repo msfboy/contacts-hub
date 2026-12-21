@@ -116,6 +116,45 @@
         <button type="button" id="saveRollBtn" style="width:100%;margin-top:14px;">💾 Enregistrer la feuille d'appel</button>
       {% endif %}
     </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px;">📝 3. Générer un Bulletin Mensuel Parents (Kids &amp; Apprenants)</h3>
+      <p style="font-size:12.5px;color:#475569;margin:0 0 12px;">Crée un rapport PDF brandé MSF GROUP et prépare le lien WhatsApp prêt à envoyer aux parents.</p>
+      <form id="instBulletinForm" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:9px;">
+        <select id="bulEnrollSelect">
+          <option value="">— Saisie libre apprenant —</option>
+          {% for e in portal.enrollments %}
+            <option value="{{ e.id }}" data-name="{{ e.student_name }}" data-phone="{{ e.student_phone or '' }}">{{ e.student_name }}</option>
+          {% endfor %}
+        </select>
+        <input type="text" id="bulStudentName" placeholder="Nom de l'enfant / apprenant *" required />
+        <input type="text" id="bulMonth" placeholder="Mois (ex: Décembre 2026)" value="" required />
+        <input type="tel" id="bulParentPhone" placeholder="WhatsApp parent (+228...)" />
+        <input type="number" id="bulAttended" min="0" max="31" value="8" title="Séances suivies" placeholder="Séances suivies" />
+        <input type="number" id="bulTotal" min="1" max="31" value="8" title="Séances prévues" placeholder="Séances prévues" />
+        <input type="number" id="bulOral" min="0" max="20" step="0.5" value="16" placeholder="Oral /20" />
+        <input type="number" id="bulPart" min="0" max="20" step="0.5" value="17" placeholder="Devoirs /20" />
+        <input type="text" id="bulStrengths" placeholder="Points forts observés..." style="grid-column:1 / -1;" />
+        <input type="text" id="bulFocus" placeholder="Axe d'amélioration prioritaire..." style="grid-column:1 / -1;" />
+        <input type="text" id="bulGoal" placeholder="Objectif du mois prochain..." style="grid-column:1 / -1;" />
+        <button type="submit" style="grid-column:1 / -1;">📄 Générer le Bulletin Mensuel + Lien WhatsApp Parent</button>
+      </form>
+      <div id="bulResultBox" style="display:none;margin-top:12px;padding:12px;border-radius:10px;background:#f0fdf4;border:1px solid #86efac;font-size:13px;"></div>
+      {% if bulletins %}
+        <div style="margin-top:14px;border-top:1px solid #e2e8f0;padding-top:10px;">
+          <div style="font-size:12px;font-weight:700;color:#475569;margin-bottom:6px;">Derniers bulletins émis pour cette cohorte :</div>
+          {% for b in bulletins[:6] %}
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f1f5f9;font-size:12.5px;flex-wrap:wrap;">
+              <span><strong>{{ b.student_name }}</strong> · {{ b.month_label }} ({{ b.avg_score_20 }}/20)</span>
+              <span>
+                <a href="/bulletin/{{ b.token }}" target="_blank" style="color:#006e89;font-weight:700;margin-right:8px;">📄 PDF</a>
+                <a href="{{ b.wa_share_url }}" target="_blank" style="color:#16a34a;font-weight:700;">💬 WhatsApp Parent</a>
+              </span>
+            </div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
   </div>
 
   <script>
@@ -165,6 +204,50 @@
       });
       const d = await r.json();
       if (d.ok) showMsg(`✅ Feuille d'appel enregistrée (${d.saved} apprenant(s)).`);
+    });
+
+    const bmEl = document.getElementById("bulMonth");
+    if (bmEl && !bmEl.value) {
+      const months = ["Janvier","Février","Mars","Avril","Mai","Juin","Juillet","Août","Septembre","Octobre","Novembre","Décembre"];
+      const now = new Date();
+      bmEl.value = `${months[now.getMonth()]} ${now.getFullYear()}`;
+    }
+    document.getElementById("bulEnrollSelect")?.addEventListener("change", (ev) => {
+      const opt = ev.target.options[ev.target.selectedIndex];
+      if (!opt || !opt.value) return;
+      document.getElementById("bulStudentName").value = opt.dataset.name || "";
+      if (opt.dataset.phone) document.getElementById("bulParentPhone").value = opt.dataset.phone;
+    });
+    document.getElementById("instBulletinForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const box = document.getElementById("bulResultBox");
+      const r = await fetch(`/espace-formateur/${encodeURIComponent(code)}/bulletin`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enrollment_id: document.getElementById("bulEnrollSelect").value || null,
+          student_name: document.getElementById("bulStudentName").value.trim(),
+          month_label: document.getElementById("bulMonth").value.trim(),
+          parent_phone: document.getElementById("bulParentPhone").value.trim(),
+          sessions_attended: Number(document.getElementById("bulAttended").value || 8),
+          sessions_total: Number(document.getElementById("bulTotal").value || 8),
+          oral_score: Number(document.getElementById("bulOral").value || 15),
+          participation_score: Number(document.getElementById("bulPart").value || 16),
+          strengths: document.getElementById("bulStrengths").value.trim(),
+          focus_area: document.getElementById("bulFocus").value.trim(),
+          next_goal: document.getElementById("bulGoal").value.trim(),
+        })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        box.style.display = "block";
+        box.innerHTML = `✅ Bulletin créé pour <strong>${d.bulletin.student_name}</strong> ! `
+          + `<a href="${d.bulletin_url}" target="_blank" style="color:#006e89;font-weight:700;margin:0 8px;">📄 Ouvrir le PDF</a>`
+          + `<a href="${d.wa_share_url}" target="_blank" style="color:#16a34a;font-weight:700;">💬 Envoyer sur WhatsApp au parent</a>`;
+        showMsg("✅ Bulletin mensuel parents généré et prêt à partager !");
+      } else {
+        alert(d.error || "Erreur création bulletin.");
+      }
     });
   </script>
 </body>

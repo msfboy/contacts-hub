@@ -7068,6 +7068,7 @@ async function loadGoAfricaDirectory() {
               <td class="contact-role">${esc(it.address || it.city || "")}</td>
               <td>${crmBadge}</td>
               <td class="col-actions" style="white-space:nowrap;">
+                <button type="button" class="icon-btn gao-pitch-btn" data-id="${it.id}" title="🎯 Pitch &amp; Devis Sectoriel B2B (Zéro Spam)">🎯</button>
                 <button type="button" class="icon-btn gao-enrich-btn" data-id="${it.id}" title="Enrichir (Email pro + Site + Mobile WA)">✨</button>
                 ${it.email ? `<button type="button" class="icon-btn gao-mail-btn" data-email="${esc(it.email)}" data-name="${esc(it.company_name)}" title="Envoyer un email B2B">✉️</button>` : ""}
                 ${bestPhone ? `<button type="button" class="icon-btn gao-wa-btn" data-name="${esc(it.company_name)}" data-phone="${esc(bestPhone)}" data-sector="${esc(it.sector_label)}" title="Ouvrir WhatsApp avec pitch B2B">💬</button>` : ""}
@@ -7077,6 +7078,9 @@ async function loadGoAfricaDirectory() {
         })
         .join("");
 
+      tbody.querySelectorAll(".gao-pitch-btn").forEach((b) => {
+        b.addEventListener("click", () => openGoaPitchModal(Number(b.dataset.id)));
+      });
       tbody.querySelectorAll(".gao-copy-em").forEach((el) => {
         el.addEventListener("click", () => {
           navigator.clipboard.writeText(el.dataset.copy || "");
@@ -11944,11 +11948,6 @@ async function loadFutureAbm() {
 
       tbody.querySelectorAll(".abm-detail-btn").forEach((btn) => {
         btn.addEventListener("click", () => openAbmDetailModal(btn.dataset.dom));
-      });
-      tbody.querySelectorAll(".abm-tag-btn").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          try {
-            const res = await api(`/api/future/abm/${encodeURIComponent(btn.dataset.dom)}/tag`, { method: "POST" });
             toast(`Tag "${res.tag}" + Segment appliqué à ${res.contacts_tagged} contact(s) !`, "success");
             loadFutureAbm();
           } catch (e) { toast(e.message, "error"); }
@@ -13379,7 +13378,10 @@ function switchGovSubtab(sub) {
 }
 
 document.querySelectorAll("#govSubtabs .subtab-btn").forEach((b) => {
-  b.addEventListener("click", () => switchGovSubtab(b.dataset.govSub));
+  b.addEventListener("click", () => {
+    switchGovSubtab(b.dataset.govSub);
+    if (b.dataset.govSub === "portals") loadClientValueHub();
+  });
 });
 
 async function loadGovernanceHub() {
@@ -13533,6 +13535,7 @@ async function loadGovernanceHub() {
             </tr>`).join("")
         : '<tr><td colspan="4" class="empty-cell">Aucune cohorte active.</td></tr>';
     }
+    loadClientValueHub();
   } catch (e) { toast(e.message, "error"); }
 }
 
@@ -13580,6 +13583,215 @@ $("govSendCodirBtn")?.addEventListener("click", async () => {
     const r = await api("/api/governance/codir-digest/send", { method: "POST" });
     toast(`Synthèse CODIR envoyée : ${r.wa_sent || 0} WhatsApp · ${r.email_sent || 0} Email(s)`, "success");
   } catch (e) { toast(e.message, "error"); }
+});
+
+// ==============================================================================
+// 5 LEVIERS DE VALEUR CLIENT — PORTAILS DRH, AUDITS B2B, BULLETINS, AVIS & PITCH
+// ==============================================================================
+
+let _currentGaoPitchData = null;
+
+async function openGoaPitchModal(entryId) {
+  try {
+    const d = await api(`/api/goafrica/entry/${entryId}/pitch`);
+    _currentGaoPitchData = d;
+    if ($("gaoPitchTitle")) $("gaoPitchTitle").textContent = `🎯 Pitch & Devis Sectoriel — ${d.entry.company_name}`;
+    if ($("gaoPitchOfferBox")) {
+      const delivs = (d.offer.deliverables || []).map((x) => `<li>${esc(x)}</li>`).join("");
+      $("gaoPitchOfferBox").innerHTML =
+        `<div style="font-size:11px;font-weight:800;color:#006e89;text-transform:uppercase;">Offre recommandée · ${esc(d.offer.vertical)}</div>` +
+        `<div style="font-size:15px;font-weight:800;margin:2px 0 4px;">${esc(d.offer.offer_title)}</div>` +
+        `<ul style="margin:4px 0 0 18px;padding:0;font-size:12.5px;color:#334155;">${delivs}</ul>`;
+    }
+    if ($("gaoWaPitchText")) $("gaoWaPitchText").value = d.whatsapp_pitch || "";
+    if ($("gaoOpenWaPitchBtn")) {
+      $("gaoOpenWaPitchBtn").href = d.wa_share_url || `https://wa.me/?text=${encodeURIComponent(d.whatsapp_pitch || "")}`;
+    }
+    if ($("gaoEmPitchSubject")) $("gaoEmPitchSubject").value = d.email_subject || "";
+    if ($("gaoEmPitchBody")) $("gaoEmPitchBody").value = d.email_body || "";
+    if ($("gaoQuoteHint")) {
+      $("gaoQuoteHint").textContent = `Proposition suggérée : ${d.suggested_quote?.total_fmt || ""}`;
+    }
+    $("gaoPitchModal")?.classList.remove("hidden");
+  } catch (e) {
+    toast(e.message || "Erreur chargement pitch sectoriel.", "error");
+  }
+}
+
+$("closeGaoPitchBtn")?.addEventListener("click", () => $("gaoPitchModal")?.classList.add("hidden"));
+$("gaoCopyWaPitchBtn")?.addEventListener("click", () => {
+  navigator.clipboard.writeText($("gaoWaPitchText")?.value || "");
+  toast("Pitch WhatsApp copié !", "success");
+});
+$("gaoCopyEmPitchBtn")?.addEventListener("click", () => {
+  const txt = `${$("gaoEmPitchSubject")?.value || ""}\n\n${$("gaoEmPitchBody")?.value || ""}`;
+  navigator.clipboard.writeText(txt);
+  toast("Email B2B copié !", "success");
+});
+$("gaoSendEmPitchBtn")?.addEventListener("click", () => {
+  if (!_currentGaoPitchData) return;
+  const e = _currentGaoPitchData.entry;
+  if (!e.email) {
+    toast("Cette entreprise n'a pas encore d'email — cliquez d'abord sur ✨ Enrichir.", "error");
+    return;
+  }
+  $("gaoPitchModal")?.classList.add("hidden");
+  if (typeof openDirectEmailModal === "function") {
+    openDirectEmailModal({ email: e.email, name: e.company_name });
+    if ($("deSubject")) $("deSubject").value = $("gaoEmPitchSubject")?.value || "";
+    if ($("deBody")) $("deBody").value = $("gaoEmPitchBody")?.value || "";
+  }
+});
+$("gaoCreateQuoteBtn")?.addEventListener("click", async () => {
+  if (!_currentGaoPitchData?.entry?.id) return;
+  const btn = $("gaoCreateQuoteBtn");
+  btn.disabled = true;
+  try {
+    const res = await api(`/api/goafrica/entry/${_currentGaoPitchData.entry.id}/create-quote`, { method: "POST" });
+    toast(`Devis ${res.quote?.quote_num} créé !`, "success");
+    if (res.quote_url) window.open(res.quote_url, "_blank", "noopener");
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function loadClientValueHub() {
+  if (!$("cvPortalsTbody") && !$("cvAuditsTbody")) return;
+  try {
+    const d = await api("/api/value/dashboard");
+    const rs = d.reviews_summary || {};
+    if ($("cvReviewsSummaryBadge")) {
+      $("cvReviewsSummaryBadge").textContent = rs.total
+        ? `★ ${rs.avg_stars}/5 · NPS ${rs.nps_score}${rs.open_alerts_count ? ` · ${rs.open_alerts_count} alerte(s)` : ""}`
+        : "Aucun avis";
+    }
+
+    const pBody = $("cvPortalsTbody");
+    if (pBody) {
+      const portals = d.portals || [];
+      pBody.innerHTML = portals.length
+        ? portals.map((p) => `
+            <tr>
+              <td><strong>${esc(p.company_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(p.program_focus || "")}</div></td>
+              <td>${esc(p.contact_name || "—")}<div class="subtitle" style="font-size:11px;">${esc(p.contact_email || "")}</div></td>
+              <td>${p.cohort_code ? `<code>${esc(p.cohort_code)}</code>` : "—"}</td>
+              <td><a href="${esc(p.portal_url)}" target="_blank" class="btn btn-secondary btn-xs">🏢 Ouvrir</a> <button type="button" class="btn btn-ghost btn-xs cv-copy-url" data-url="${esc(p.portal_url)}">📋</button></td>
+              <td><button type="button" class="icon-btn danger cv-del-portal" data-id="${p.id}" title="Supprimer">🗑</button></td>
+            </tr>`).join("")
+        : '<tr><td colspan="5" class="empty-cell">Aucun portail DRH créé pour le moment.</td></tr>';
+      pBody.querySelectorAll(".cv-copy-url").forEach((b) => {
+        b.addEventListener("click", () => {
+          navigator.clipboard.writeText(b.dataset.url || "");
+          toast("Lien Portail DRH copié !", "success");
+        });
+      });
+      pBody.querySelectorAll(".cv-del-portal").forEach((b) => {
+        b.addEventListener("click", async () => {
+          if (!confirm("Supprimer ce portail DRH ?")) return;
+          await api(`/api/value/corporate-portals/${b.dataset.id}`, { method: "DELETE" });
+          loadClientValueHub();
+        });
+      });
+    }
+
+    const aBody = $("cvAuditsTbody");
+    if (aBody) {
+      const audits = d.audits || [];
+      aBody.innerHTML = audits.length
+        ? audits.map((a) => `
+            <tr>
+              <td><strong>${esc(a.company_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(a.sector_label)} · ${esc(a.country)}</div></td>
+              <td><span class="badge">${a.overall_score}/100</span></td>
+              <td style="font-size:12px;">${esc(a.fcfa_saved_fmt)}/m</td>
+              <td><a href="${esc(a.report_url)}" target="_blank" class="btn btn-secondary btn-xs">📄 PDF</a></td>
+            </tr>`).join("")
+        : '<tr><td colspan="4" class="empty-cell">Aucun diagnostic reçu.</td></tr>';
+    }
+
+    const bBody = $("cvBulletinsTbody");
+    if (bBody) {
+      const buls = d.bulletins || [];
+      bBody.innerHTML = buls.length
+        ? buls.map((b) => `
+            <tr>
+              <td><strong>${esc(b.student_name)}</strong><div class="subtitle" style="font-size:11px;">${esc(b.cohort_code || "")}</div></td>
+              <td>${esc(b.month_label)}</td>
+              <td><strong>${b.avg_score_20}/20</strong></td>
+              <td style="white-space:nowrap;">
+                <a href="${esc(b.bulletin_url)}" target="_blank" class="btn btn-secondary btn-xs">📄 PDF</a>
+                <a href="${esc(b.wa_share_url)}" target="_blank" class="btn btn-primary btn-xs">💬 WA</a>
+              </td>
+            </tr>`).join("")
+        : '<tr><td colspan="4" class="empty-cell">Aucun bulletin émis.</td></tr>';
+    }
+
+    const rBody = $("cvReviewsTbody");
+    if (rBody) {
+      const revs = d.reviews || [];
+      rBody.innerHTML = revs.length
+        ? revs.map((r) => {
+            const isOpenAlert = Number(r.needs_attention) === 1 && !r.resolved_at;
+            return `
+            <tr style="${isOpenAlert ? "background:#fef2f2;" : ""}">
+              <td><strong>${esc(r.reviewer_name)}</strong><div class="subtitle" style="font-size:11px;">${esc((r.created_at || "").slice(0, 10))}</div></td>
+              <td style="font-size:12px;">${esc(r.program_name || "—")}</td>
+              <td style="white-space:nowrap;"><strong>${"★".repeat(Number(r.rating_stars || 0))}</strong> <span class="badge">NPS ${r.nps_score}</span></td>
+              <td style="font-size:12px;max-width:260px;">${esc(r.comment || "")}</td>
+              <td>
+                ${isOpenAlert
+                  ? `<button type="button" class="btn btn-danger btn-xs cv-resolve-rev" data-id="${r.id}">⚠️ Traiter</button>`
+                  : (Number(r.is_public_ready) === 1 ? '<span class="badge badge-st-client">✅ Témoignage</span>' : '<span class="subtitle">OK</span>')}
+              </td>
+            </tr>`;
+          }).join("")
+        : '<tr><td colspan="5" class="empty-cell">Aucun avis enregistré pour le moment.</td></tr>';
+      rBody.querySelectorAll(".cv-resolve-rev").forEach((b) => {
+        b.addEventListener("click", async () => {
+          await api(`/api/value/reviews/${b.dataset.id}/resolve`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ note: "Pris en charge par la Direction" }),
+          });
+          toast("Alerte avis marquée comme traitée.", "success");
+          loadClientValueHub();
+        });
+      });
+    }
+  } catch (_) { }
+}
+
+$("copyAuditUrlBtn")?.addEventListener("click", () => {
+  navigator.clipboard.writeText(`${window.location.origin}/audit-entreprise`);
+  toast("Lien Diagnostic Express B2B copié !", "success");
+});
+$("copyAvisUrlBtn")?.addEventListener("click", () => {
+  navigator.clipboard.writeText(`${window.location.origin}/avis`);
+  toast("Lien Avis & NPS copié !", "success");
+});
+$("cvPortalForm")?.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  try {
+    const res = await api("/api/value/corporate-portals", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        company_name: $("cvPortalCompany")?.value || "",
+        contact_name: $("cvPortalContact")?.value || "",
+        contact_email: $("cvPortalEmail")?.value || "",
+        cohort_code: $("cvPortalCohort")?.value || "",
+      }),
+    });
+    if ($("cvPortalCompany")) $("cvPortalCompany").value = "";
+    if ($("cvPortalContact")) $("cvPortalContact").value = "";
+    if ($("cvPortalEmail")) $("cvPortalEmail").value = "";
+    if ($("cvPortalCohort")) $("cvPortalCohort").value = "";
+    toast(`Portail DRH créé : ${res.portal_url}`, "success");
+    loadClientValueHub();
+  } catch (e) {
+    toast(e.message, "error");
+  }
 });
 
 

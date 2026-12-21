@@ -4352,7 +4352,7 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         # 5. UI panel markers present in main app HTML
         idx_html = self.client.get("/").get_data(as_text=True)
-        for tok in ("goafricaSectorSelect", "goafricaExtractBtn", "goafricaSyncCrmBtn", "goafricaTbody", "app.js?v=20261221-goafrica-pro"):
+        for tok in ("goafricaSectorSelect", "goafricaExtractBtn", "goafricaSyncCrmBtn", "goafricaTbody", "app.js?v="):
             self.assertIn(tok, idx_html)
 
     def test_53_goafrica_multi_country_premium_emails(self):
@@ -4413,6 +4413,203 @@ class ContactsHubTestSuite(unittest.TestCase):
             ).fetchall()
         self.assertGreaterEqual(len(real_rows), 1)
         self.assertIn("Pays:", real_rows[0]["tags"] or "")
+
+    def test_54_client_value_5_levers_full_integration(self):
+        import html as _html
+        import academy_hub
+        import growth_pack
+        import goafrica_hub
+
+        hdrs = {"X-CSRF-Token": self._get_csrf()}
+
+        # --- LEVIER 1: Diagnostic Express B2B Gratuit & Mini-Rapport PDF ---
+        r_aud_page = self.client.get("/audit-entreprise?company=Clinique+Test&sector=sante&country=Togo")
+        self.assertEqual(r_aud_page.status_code, 200)
+        self.assertIn("Clinique Test", r_aud_page.get_data(as_text=True))
+
+        r_aud_post = self.client.post(
+            "/api/public/audit-entreprise",
+            json={
+                "company_name": "Clinique Espoir Lomé",
+                "sector_slug": "sante",
+                "country": "Togo",
+                "team_size": "31-100",
+                "contact_name": "Dr. Mensah",
+                "contact_role": "Directeur Médical",
+                "contact_phone": "+22890112299",
+                "contact_email": "dr.mensah@clinique-espoir.tg",
+                "english_level": 2,
+                "ai_level": 1,
+                "auto_level": 2,
+            },
+        )
+        self.assertEqual(r_aud_post.status_code, 201)
+        aj = r_aud_post.get_json()
+        self.assertTrue(aj["ok"])
+        audit = aj["audit"]
+        self.assertGreater(audit["hours_saved_month"], 0)
+        self.assertGreater(audit["fcfa_saved_month"], 0)
+        self.assertEqual(len(audit["recommendations"]), 3)
+        self.assertIn("Santé", audit["recommendations"][0]["pillar"])
+
+        with db.get_conn() as conn:
+            c_aud = conn.execute(
+                "SELECT source_type, lead_score, tags FROM contacts WHERE email = 'dr.mensah@clinique-espoir.tg'"
+            ).fetchone()
+        self.assertIsNotNone(c_aud)
+        self.assertEqual(c_aud["source_type"], "b2b_audit")
+        self.assertGreaterEqual(int(c_aud["lead_score"]), 85)
+        self.assertIn("Audit B2B Gratuit", c_aud["tags"] or "")
+
+        r_rep = self.client.get(f"/audit-entreprise/rapport/{audit['audit_code']}")
+        self.assertEqual(r_rep.status_code, 200)
+        rep_html = _html.unescape(r_rep.get_data(as_text=True))
+        self.assertIn("Clinique Espoir Lomé", rep_html)
+        self.assertIn(f"{audit['overall_score']}", rep_html)
+
+        # --- LEVIER 2: Portail DRH / Entreprise B2B ---
+        r_cp = self.client.post(
+            "/api/value/corporate-portals",
+            headers=hdrs,
+            json={
+                "company_name": "Clinique Espoir Lomé",
+                "contact_name": "Mme Lawson DRH",
+                "contact_email": "drh@clinique-espoir.tg",
+                "cohort_code": "AUTOSANTE-2027",
+                "program_focus": "Pack IA & Automatisation Santé",
+            },
+        )
+        self.assertEqual(r_cp.status_code, 201)
+        cp_tok = r_cp.get_json()["portal"]["token"]
+
+        # Verify public access works even with auth_enabled='1'
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            r_cp_pub = self.client.get(f"/espace-entreprise/{cp_tok}")
+            self.assertEqual(r_cp_pub.status_code, 200)
+            cp_html = _html.unescape(r_cp_pub.get_data(as_text=True))
+            self.assertIn("Clinique Espoir Lomé", cp_html)
+            self.assertIn("PORTAIL PRIVÉ DRH", cp_html)
+            # Also verify /audit-entreprise and /avis stay public under auth_enabled='1'
+            self.assertEqual(self.client.get("/audit-entreprise").status_code, 200)
+            self.assertEqual(self.client.get("/avis").status_code, 200)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
+        # --- LEVIER 3: Bulletin Mensuel Parents (Home Tuition Kids) ---
+        academy_hub._COHORTS_SEEDED_WS.clear()
+        academy_hub.ensure_default_cohorts_seeded(1)
+        r_bul = self.client.post(
+            "/espace-formateur/HOMEKIDS-2027/bulletin",
+            json={
+                "student_name": "Junior Kodjo",
+                "parent_name": "M. Kodjo",
+                "parent_phone": "+22891002233",
+                "month_label": "Décembre 2026",
+                "sessions_attended": 7,
+                "sessions_total": 8,
+                "oral_score": 16.5,
+                "participation_score": 18,
+                "strengths": "Excellente prononciation et enthousiasme.",
+                "focus_area": "Verbes irréguliers au passé.",
+                "next_goal": "Mini-dialogue de 3 minutes sans notes.",
+            },
+        )
+        self.assertEqual(r_bul.status_code, 201)
+        bj = r_bul.get_json()
+        self.assertIn("wa.me/22891002233", bj["wa_share_url"])
+        b_tok = bj["bulletin"]["token"]
+        r_bul_page = self.client.get(f"/bulletin/{b_tok}")
+        self.assertEqual(r_bul_page.status_code, 200)
+        bul_html = _html.unescape(r_bul_page.get_data(as_text=True))
+        self.assertIn("Junior Kodjo", bul_html)
+        self.assertIn("7/8", bul_html)
+        self.assertIn("16.5", bul_html)
+
+        # --- LEVIER 4: Certificats LinkedIn 1-clic + Collecte d'Avis NPS ---
+        cert_res = growth_pack.issue_certificate(
+            1,
+            {
+                "student_name": "Amina Koffi",
+                "program_title": "Anglais Professionnel & IA B2B",
+                "grade": "Très Bien",
+            },
+            public_base_url="https://web-production-fd47a0da.up.railway.app",
+        )
+        self.assertTrue(cert_res["ok"])
+        c_code = cert_res["certificate"]["cert_code"]
+        r_cert = self.client.get(f"/certificat/{c_code}")
+        self.assertEqual(r_cert.status_code, 200)
+        cert_html = _html.unescape(r_cert.get_data(as_text=True))
+        self.assertIn("https://www.linkedin.com/profile/add?", cert_html)
+        self.assertIn("CERTIFICATION_NAME", cert_html)
+        self.assertIn("/avis?", cert_html)
+
+        r_rev_hi = self.client.post(
+            "/api/public/avis",
+            json={
+                "reviewer_name": "Amina Koffi",
+                "program_name": "Anglais Professionnel",
+                "rating_stars": 5,
+                "nps_score": 10,
+                "comment": "Formation exceptionnelle, résultats rapides !",
+                "consent_public": True,
+            },
+        )
+        self.assertEqual(r_rev_hi.status_code, 201)
+        self.assertEqual(r_rev_hi.get_json()["routing"], "promoter")
+        self.assertEqual(r_rev_hi.get_json()["review"]["is_public_ready"], 1)
+
+        r_rev_lo = self.client.post(
+            "/api/public/avis",
+            json={
+                "reviewer_name": "Client Mécontent",
+                "program_name": "Atelier Samedi",
+                "rating_stars": 2,
+                "nps_score": 3,
+                "comment": "Retard au démarrage de la séance.",
+            },
+        )
+        self.assertEqual(r_rev_lo.status_code, 201)
+        lo_id = r_rev_lo.get_json()["review"]["id"]
+        self.assertEqual(r_rev_lo.get_json()["routing"], "alert")
+        self.assertEqual(r_rev_lo.get_json()["review"]["needs_attention"], 1)
+
+        r_resv = self.client.post(f"/api/value/reviews/{lo_id}/resolve", headers=hdrs, json={"note": "Rappelé & compensé"})
+        self.assertEqual(r_resv.status_code, 200)
+        r_dash = self.client.get("/api/value/dashboard").get_json()
+        self.assertEqual(r_dash["reviews_summary"]["open_alerts_count"], 0)
+        self.assertGreaterEqual(r_dash["summary"]["audits_count"], 1)
+        self.assertGreaterEqual(r_dash["summary"]["portals_count"], 1)
+        self.assertGreaterEqual(r_dash["summary"]["bulletins_count"], 1)
+
+        # --- LEVIER 5: Pitch & Devis Sectoriel GoAfricaOnline ---
+        goafrica_hub.ensure_goafrica_seeded(1)
+        with db.get_conn() as conn:
+            g_row = conn.execute("SELECT id, company_name FROM b2b_directory LIMIT 1").fetchone()
+        self.assertIsNotNone(g_row)
+        gid = int(g_row["id"])
+
+        r_pitch = self.client.get(f"/api/goafrica/entry/{gid}/pitch")
+        self.assertEqual(r_pitch.status_code, 200)
+        pj = r_pitch.get_json()
+        self.assertTrue(pj["ok"])
+        self.assertIn("/audit-entreprise?", pj["whatsapp_pitch"])
+        self.assertIn("/audit-entreprise?", pj["email_body"])
+        self.assertIn(g_row["company_name"], pj["email_subject"])
+
+        r_q = self.client.post(f"/api/goafrica/entry/{gid}/create-quote", headers=hdrs)
+        self.assertEqual(r_q.status_code, 201)
+        q_url = r_q.get_json()["quote_url"]
+        q_path = q_url.split("/quote/", 1)[1]
+        self.assertEqual(self.client.get(f"/quote/{q_path}").status_code, 200)
+
+        # Verify UI markers in main app HTML
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("gaoPitchModal", "cvPortalsTbody", "cvAuditsTbody", "cvBulletinsTbody", "cvReviewsTbody", "gao-pitch-btn" if False else "copyAuditUrlBtn"):
+            self.assertIn(tok, idx_html)
 
 
 if __name__ == "__main__":

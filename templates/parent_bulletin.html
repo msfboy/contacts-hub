@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Bulletin Mensuel {{ bulletin.student_name }} — {{ bulletin.month_label }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 20px 14px 48px; background: #eef5fa;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .toolbar { max-width: 800px; margin: 0 auto 12px; display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+    .btn {
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none; border: 0;
+      border-radius: 10px; padding: 9px 15px; font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit;
+    }
+    .btn-primary { background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff; }
+    .btn-light { background: #fff; color: #02283d; border: 1px solid #cbd5e1; }
+    .sheet {
+      max-width: 800px; margin: 0 auto; background: #fff; border-radius: 18px; overflow: hidden;
+      box-shadow: 0 18px 44px rgba(2, 40, 61, 0.12); border: 1px solid rgba(2, 40, 61, 0.1);
+    }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      color: #fff; padding: 26px 30px; border-bottom: 4px solid #facc15;
+      display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 14px; }
+    .msf-logo { height: 48px; max-width: 135px; object-fit: contain; background: #fff; padding: 5px 10px; border-radius: 10px; }
+    .logo-fallback {
+      width: 48px; height: 48px; border-radius: 12px; background: rgba(255,255,255,0.12);
+      border: 2px solid #facc15; color: #facc15; font-weight: 800; display: grid; place-items: center;
+    }
+    .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 4px 0 3px; font-size: 22px; }
+    .body { padding: 26px 30px; }
+    .score-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 22px; }
+    .score-box {
+      background: #f8fbfe; border: 1px solid #dbeafe; border-radius: 12px; padding: 13px 12px; text-align: center;
+    }
+    .score-box .lbl { font-size: 11px; font-weight: 700; text-transform: uppercase; color: #64748b; }
+    .score-box .val { font-size: 22px; font-weight: 800; color: #02283d; margin-top: 4px; font-variant-numeric: tabular-nums; }
+    .score-box.accent { background: #ecfdf5; border-color: #a7f3d0; }
+    .panel {
+      border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; border-left: 4px solid #006e89; background: #f8fbfe;
+    }
+    .panel.good { border-left-color: #059669; background: #f0fdf4; }
+    .panel.focus { border-left-color: #d97706; background: #fffbeb; }
+    .panel h3 { margin: 0 0 5px; font-size: 13.5px; text-transform: uppercase; letter-spacing: 0.4px; }
+    .panel p { margin: 0; font-size: 14px; line-height: 1.55; color: #1e293b; }
+    .sign-row {
+      display: flex; justify-content: space-between; align-items: flex-end; gap: 18px;
+      margin-top: 26px; padding-top: 18px; border-top: 1px solid #e2e8f0; font-size: 13px;
+    }
+    .sign-line { border-top: 1.5px solid #02283d; padding-top: 5px; margin-top: 30px; min-width: 190px; font-weight: 700; text-align: center; }
+    @media print {
+      @page { size: A4; margin: 10mm; }
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none; }
+      .sheet { box-shadow: none; border: 0; }
+    }
+    @media (max-width: 600px) { .score-grid { grid-template-columns: repeat(2, 1fr); } .body, .hero { padding: 18px; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <a href="/avis?name={{ (bulletin.parent_name or bulletin.student_name) | urlencode }}&program={{ ('Home Tuition Kids / ' ~ bulletin.cohort_code) | urlencode }}&ref={{ bulletin.token }}" class="btn btn-light">⭐ Laisser un avis parent</a>
+    <button type="button" class="btn btn-primary" onclick="window.print()">🖨️ Télécharger / Imprimer PDF</button>
+  </div>
+
+  <div class="sheet">
+    <div class="hero">
+      <div class="brand">
+        {% if workspace.logo_url %}
+          <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('blLogoFb').style.display='grid';" />
+          <div id="blLogoFb" class="logo-fallback" style="display:none;">MSF</div>
+        {% else %}
+          <div id="blLogoFb" class="logo-fallback">MSF</div>
+        {% endif %}
+        <div>
+          <div class="over">{{ workspace.name or 'MSF GROUP' }} · BULLETIN MENSUEL PARENTS</div>
+          <h1>{{ bulletin.student_name }}</h1>
+          <div style="font-size:13px;color:#e0f2fe;">
+            Période : <strong>{{ bulletin.month_label }}</strong>
+            {% if bulletin.cohort_code %} · Cohorte <code>{{ bulletin.cohort_code }}</code>{% endif %}
+            {% if bulletin.parent_name %} · Parent : {{ bulletin.parent_name }}{% endif %}
+          </div>
+        </div>
+      </div>
+      <div style="text-align:right;font-size:12px;color:#e0f2fe;">
+        <div>Réf. officielle</div>
+        <div style="color:#facc15;font-weight:800;font-size:14px;">{{ bulletin.token }}</div>
+      </div>
+    </div>
+
+    <div class="body">
+      <div class="score-grid">
+        <div class="score-box accent">
+          <div class="lbl">Séances suivies</div>
+          <div class="val" style="color:#059669;">{{ bulletin.sessions_attended }}/{{ bulletin.sessions_total }}</div>
+          <div style="font-size:11.5px;color:#065f46;font-weight:700;">{{ bulletin.attendance_pct }} % présence</div>
+        </div>
+        <div class="score-box">
+          <div class="lbl">Anglais Oral</div>
+          <div class="val">{{ bulletin.oral_score }}<span style="font-size:13px;color:#64748b;">/20</span></div>
+        </div>
+        <div class="score-box">
+          <div class="lbl">Devoirs &amp; Discipline</div>
+          <div class="val">{{ bulletin.participation_score }}<span style="font-size:13px;color:#64748b;">/20</span></div>
+        </div>
+        <div class="score-box">
+          <div class="lbl">Niveau / Moyenne</div>
+          <div class="val" style="font-size:18px;color:#006e89;">{{ bulletin.avg_score_20 }}/20</div>
+          <div style="font-size:11.5px;color:#475569;font-weight:600;">{{ bulletin.level_label }}</div>
+        </div>
+      </div>
+
+      <div class="panel good">
+        <h3>🌟 Points Forts Observés ce Mois</h3>
+        <p>{{ bulletin.strengths }}</p>
+      </div>
+
+      <div class="panel focus">
+        <h3>🎯 Axe Prioritaire d'Amélioration</h3>
+        <p>{{ bulletin.focus_area }}</p>
+      </div>
+
+      <div class="panel">
+        <h3>🚀 Objectif du Mois Prochain</h3>
+        <p>{{ bulletin.next_goal }}</p>
+      </div>
+
+      <div class="sign-row">
+        <div>
+          <div style="color:#64748b;font-size:12px;">Émis le {{ bulletin.created_at[:10] }}</div>
+          <div class="sign-line">{{ bulletin.instructor_name or 'Équipe Pédagogique' }}</div>
+          <div style="text-align:center;font-size:11.5px;color:#64748b;">Formateur / Encadrant MSF</div>
+        </div>
+        <div>
+          <div class="sign-line">La Direction Académique</div>
+          <div style="text-align:center;font-size:11.5px;color:#64748b;">{{ workspace.name or 'MSF GROUP' }} · Lomé</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

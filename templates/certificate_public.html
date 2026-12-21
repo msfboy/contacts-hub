@@ -156,7 +156,12 @@
 <body>
   <div class="toolbar">
     <div class="verified-pill">✅ Certificat Officiel Authentifié · {{ cert.certificate_code }}</div>
-    <button type="button" class="print-btn" onclick="window.print()">🖨️ Télécharger / Imprimer en PDF</button>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <a href="{{ linkedin_url }}" target="_blank" rel="noopener" class="print-btn" style="background:#0a66c2;text-decoration:none;">💼 Ajouter à LinkedIn</a>
+      <a href="https://wa.me/?text={{ ('Je viens d’obtenir mon certificat officiel MSF GROUP : ' ~ (cert.course_name or cert.cohort_title) ~ ' (' ~ cert.certificate_code ~ '). Vérifiable ici : ' ~ verify_url) | urlencode }}" target="_blank" rel="noopener" class="print-btn" style="background:#16a34a;text-decoration:none;">💬 Partager WhatsApp</a>
+      <a href="/avis?name={{ cert.student_name | urlencode }}&program={{ (cert.course_name or cert.cohort_title) | urlencode }}&ref={{ cert.certificate_code | urlencode }}" class="print-btn" style="background:#006e89;text-decoration:none;">⭐ Donner mon avis</a>
+      <button type="button" class="print-btn" onclick="window.print()">🖨️ Télécharger / Imprimer PDF</button>
+    </div>
   </div>
 
   <div class="diploma-shell">

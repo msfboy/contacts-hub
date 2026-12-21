@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Diagnostic Express B2B Gratuit — {{ workspace.name or 'MSF GROUP' }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px 14px 56px;
+      background: linear-gradient(155deg, #f6f9fc 0%, #e0f2fe 60%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; min-height: 100vh;
+      -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 780px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      color: #fff; border-radius: 20px; padding: 28px 30px; margin-bottom: 18px;
+      border-bottom: 4px solid #facc15;
+      box-shadow: 0 20px 48px rgba(2, 40, 61, 0.22);
+      display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    }
+    .msf-logo { height: 54px; width: auto; max-width: 150px; object-fit: contain; background: #fff; padding: 6px 12px; border-radius: 12px; }
+    .logo-fallback {
+      width: 52px; height: 52px; border-radius: 14px; flex-shrink: 0;
+      background: rgba(255,255,255,0.12); border: 2px solid #facc15;
+      color: #facc15; font-weight: 800; font-size: 15px; display: grid; place-items: center;
+    }
+    .over { font-size: 11px; letter-spacing: 1.5px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 6px 0 6px; font-size: 24px; line-height: 1.25; }
+    .hero p { margin: 0; color: #e0f2fe; font-size: 13.5px; line-height: 1.5; }
+    .pills { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+    .pill { background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.22); color: #fff; padding: 4px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+    .card {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.12);
+      border-radius: 18px; padding: 24px 26px; margin-bottom: 16px;
+      box-shadow: 0 8px 26px rgba(2, 40, 61, 0.06);
+    }
+    .sec-title { font-size: 15px; font-weight: 800; color: #02283d; margin: 0 0 14px; display: flex; align-items: center; gap: 8px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12.5px; font-weight: 700; color: #0f3a52; }
+    input, select, textarea {
+      padding: 10px 12px; border: 1px solid #b8dfee; background: #f8fcff;
+      color: #02283d; border-radius: 10px; font-size: 14px; font-family: inherit;
+    }
+    input:focus, select:focus, textarea:focus {
+      outline: none; border-color: #0e89ab; background: #fff;
+      box-shadow: 0 0 0 3px rgba(14, 137, 171, 0.16);
+    }
+    .axis-box {
+      border: 1px solid #dbeafe; background: #f8fbff; border-radius: 14px; padding: 14px 16px; margin-bottom: 12px;
+    }
+    .axis-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 8px; }
+    .axis-head strong { font-size: 14px; color: #02283d; }
+    .axis-val { background: #006e89; color: #fff; font-weight: 800; font-size: 12px; padding: 3px 10px; border-radius: 999px; }
+    .axis-hint { font-size: 12px; color: #475569; margin-bottom: 8px; }
+    input[type="range"] { width: 100%; accent-color: #006e89; padding: 0; background: transparent; border: 0; }
+    .scale-labels { display: flex; justify-content: space-between; font-size: 11px; color: #64748b; margin-top: 4px; }
+    .btn-submit {
+      width: 100%; border: 0; border-radius: 12px; padding: 14px 20px;
+      background: linear-gradient(135deg, #006e89 0%, #0e89ab 100%);
+      color: #fff; font-size: 15px; font-weight: 800; cursor: pointer; font-family: inherit;
+      box-shadow: 0 10px 24px rgba(0, 110, 137, 0.28);
+      transition: transform 0.12s ease, opacity 0.12s ease;
+    }
+    .btn-submit:hover { transform: translateY(-1px); background: linear-gradient(135deg, #02283d, #006e89); }
+    .err-box {
+      display: none; background: #fef2f2; border: 1px solid #fecaca; color: #991b1b;
+      border-radius: 10px; padding: 10px 14px; font-size: 13px; font-weight: 600; margin-bottom: 12px;
+    }
+    .foot { text-align: center; font-size: 12px; color: #64748b; margin-top: 18px; }
+    @media (max-width: 620px) { .grid-2 { grid-template-columns: 1fr; } .hero { padding: 20px; } .card { padding: 18px; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      {% if workspace.logo_url %}
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('audLogoFallback').style.display='grid';" />
+        <div id="audLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="audLogoFallback" class="logo-fallback">MSF</div>
+      {% endif %}
+      <div style="flex:1;min-width:240px;">
+        <div class="over">{{ workspace.name or 'MSF GROUP' }} · AUDIT EXÉCUTIF OFFERT</div>
+        <h1>Diagnostic Express B2B : Anglais Pro, IA &amp; Automatisation</h1>
+        <p>En 2 minutes, obtenez votre <strong>mini-rapport PDF personnalisé</strong> avec votre score de maturité /100, l'estimation des heures &amp; FCFA économisés par mois et 3 recommandations concrètes adaptées à votre secteur.</p>
+        <div class="pills">
+          <span class="pill">⏱ 2 minutes</span>
+          <span class="pill">📊 Score /100 + ROI FCFA</span>
+          <span class="pill">📄 Rapport PDF immédiat</span>
+          <span class="pill">🔒 100 % gratuit &amp; confidentiel</span>
+        </div>
+      </div>
+    </div>
+
+    <div id="auditErr" class="err-box"></div>
+
+    <form id="auditForm">
+      <input type="hidden" id="audRep" value="{{ prefill_rep or '' }}" />
+
+      <div class="card">
+        <h2 class="sec-title">🏢 1. Votre Entreprise &amp; Contact</h2>
+        <div class="grid-2">
+          <div class="field">
+            <label for="audCompany">Nom de l'entreprise *</label>
+            <input type="text" id="audCompany" required value="{{ prefill_company or '' }}" placeholder="Ex : Clinique Espoir / Cabinet Atlas" />
+          </div>
+          <div class="field">
+            <label for="audSector">Secteur d'activité *</label>
+            <select id="audSector" required>
+              {% for s in sectors %}
+                <option value="{{ s.slug }}" data-label="{{ s.label }}" {% if prefill_sector == s.slug %}selected{% endif %}>{{ s.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="audCountry">Pays</label>
+            <select id="audCountry">
+              {% for c in countries %}
+                <option value="{{ c.label }}" {% if (prefill_country or 'Togo') == c.label %}selected{% endif %}>{{ c.flag }} {{ c.label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field">
+            <label for="audTeamSize">Taille de l'équipe</label>
+            <select id="audTeamSize">
+              <option value="1-10">1 à 10 collaborateurs</option>
+              <option value="11-30" selected>11 à 30 collaborateurs</option>
+              <option value="31-100">31 à 100 collaborateurs</option>
+              <option value="100+">Plus de 100 collaborateurs</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="audName">Votre nom complet</label>
+            <input type="text" id="audName" placeholder="Ex : Jean Mensah" />
+          </div>
+          <div class="field">
+            <label for="audRole">Fonction / Poste</label>
+            <input type="text" id="audRole" placeholder="Ex : DG, DRH, Responsable Opérations" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label for="audPhone">WhatsApp / Téléphone *</label>
+            <input type="tel" id="audPhone" placeholder="Ex : +228 90 12 34 56" />
+          </div>
+          <div class="field">
+            <label for="audEmail">Email professionnel</label>
+            <input type="email" id="audEmail" placeholder="Ex : direction@entreprise.tg" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="sec-title">📊 2. Évaluez la Maturité Actuelle de vos Équipes (1 à 5)</h2>
+
+        <div class="axis-box">
+          <div class="axis-head">
+            <strong>🌍 Anglais Professionnel &amp; Échanges Internationaux</strong>
+            <span class="axis-val" id="engVal">2 / 5</span>
+          </div>
+          <div class="axis-hint">Aisance des équipes en réunion, email, accueil client et négociation avec des partenaires anglophones.</div>
+          <input type="range" id="audEng" min="1" max="5" step="1" value="2" />
+          <div class="scale-labels"><span>1 — Bloquant</span><span>2 — Basique</span><span>3 — Correct</span><span>4 — Solide</span><span>5 — Bilingue</span></div>
+        </div>
+
+        <div class="axis-box">
+          <div class="axis-head">
+            <strong>🤖 Usage de l'IA &amp; Productivité Bureautique</strong>
+            <span class="axis-val" id="aiVal">2 / 5</span>
+          </div>
+          <div class="axis-hint">Utilisation encadrée et efficace de l'IA pour rapports, synthèses, présentations, recherche et support client.</div>
+          <input type="range" id="audAi" min="1" max="5" step="1" value="2" />
+          <div class="scale-labels"><span>1 — Aucun</span><span>2 — Ponctuel</span><span>3 — Quelques équipes</span><span>4 — Structuré</span><span>5 — Stratégique</span></div>
+        </div>
+
+        <div class="axis-box">
+          <div class="axis-head">
+            <strong>⚡ Automatisation WhatsApp, Devis &amp; Relances</strong>
+            <span class="axis-val" id="autoVal">2 / 5</span>
+          </div>
+          <div class="axis-hint">Niveau d'automatisation du suivi prospects, rappels de RDV, facturation/reçus et reporting de direction.</div>
+          <input type="range" id="audAuto" min="1" max="5" step="1" value="2" />
+          <div class="scale-labels"><span>1 — 100 % manuel</span><span>2 — Outils isolés</span><span>3 — Partiel</span><span>4 — Connecté</span><span>5 — Autonome</span></div>
+        </div>
+
+        <div class="field" style="margin-bottom:0;">
+          <label for="audPriority">Quelle est votre priorité #1 pour les 90 prochains jours ? (optionnel)</label>
+          <textarea id="audPriority" rows="2" placeholder="Ex : Réduire le temps administratif, former les cadres à l'anglais, automatiser la relation client WhatsApp…"></textarea>
+        </div>
+      </div>
+
+      <button type="submit" class="btn-submit" id="auditSubmitBtn">🚀 Générer mon Mini-Rapport PDF Gratuit</button>
+    </form>
+
+    <div class="foot">{{ workspace.name or 'MSF GROUP' }} · Avédji Limousine, Lomé · Togo — Formations, Anglais Pro, IA &amp; Automatisation B2B</div>
+  </div>
+
+  <script>
+    const bindRange = (id, outId) => {
+      const el = document.getElementById(id);
+      const out = document.getElementById(outId);
+      const upd = () => { if (out && el) out.textContent = `${el.value} / 5`; };
+      el?.addEventListener("input", upd);
+      upd();
+    };
+    bindRange("audEng", "engVal");
+    bindRange("audAi", "aiVal");
+    bindRange("audAuto", "autoVal");
+
+    document.getElementById("auditForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("auditErr");
+      const btn = document.getElementById("auditSubmitBtn");
+      errBox.style.display = "none";
+      const secEl = document.getElementById("audSector");
+      const secOpt = secEl?.options?.[secEl.selectedIndex];
+      const payload = {
+        company_name: document.getElementById("audCompany").value.trim(),
+        sector_slug: secEl?.value || "",
+        sector_label: secOpt?.dataset?.label || "",
+        country: document.getElementById("audCountry").value,
+        team_size: document.getElementById("audTeamSize").value,
+        contact_name: document.getElementById("audName").value.trim(),
+        contact_role: document.getElementById("audRole").value.trim(),
+        contact_phone: document.getElementById("audPhone").value.trim(),
+        contact_email: document.getElementById("audEmail").value.trim(),
+        english_level: Number(document.getElementById("audEng").value),
+        ai_level: Number(document.getElementById("audAi").value),
+        auto_level: Number(document.getElementById("audAuto").value),
+        top_priority: document.getElementById("audPriority").value.trim(),
+        rep: document.getElementById("audRep").value.trim(),
+      };
+      btn.disabled = true;
+      btn.textContent = "⏳ Calcul du score & génération du rapport…";
+      try {
+        const res = await fetch("/api/public/audit-entreprise", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur lors de l'envoi du diagnostic.");
+        window.location.href = data.report_url || `/audit-entreprise/rapport/${data.audit.audit_code}`;
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.style.display = "block";
+        btn.disabled = false;
+        btn.textContent = "🚀 Générer mon Mini-Rapport PDF Gratuit";
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Votre Avis Compte — {{ workspace.name or 'MSF GROUP' }}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 28px 14px 56px;
+      background: linear-gradient(155deg, #f6f9fc 0%, #e0f2fe 65%, #eef9fe 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      color: #02283d; min-height: 100vh; -webkit-font-smoothing: antialiased;
+    }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
+    .wrap { max-width: 640px; margin: 0 auto; }
+    .hero {
+      background: linear-gradient(135deg, #02283d 0%, #006e89 65%, #0e89ab 100%);
+      color: #fff; border-radius: 20px; padding: 24px 26px; margin-bottom: 16px;
+      border-bottom: 4px solid #facc15; box-shadow: 0 18px 42px rgba(2, 40, 61, 0.2);
+      display: flex; align-items: center; gap: 15px;
+    }
+    .msf-logo { height: 48px; max-width: 135px; object-fit: contain; background: #fff; padding: 5px 10px; border-radius: 10px; }
+    .logo-fallback {
+      width: 48px; height: 48px; border-radius: 12px; background: rgba(255,255,255,0.12);
+      border: 2px solid #facc15; color: #facc15; font-weight: 800; display: grid; place-items: center; flex-shrink: 0;
+    }
+    .over { font-size: 11px; letter-spacing: 1.4px; text-transform: uppercase; color: #facc15; font-weight: 700; }
+    .hero h1 { margin: 4px 0 3px; font-size: 21px; }
+    .card {
+      background: #fff; border: 1px solid rgba(2, 40, 61, 0.12); border-radius: 18px;
+      padding: 24px 26px; box-shadow: 0 8px 26px rgba(2, 40, 61, 0.06);
+    }
+    .stars { display: flex; justify-content: center; gap: 10px; margin: 10px 0 16px; }
+    .star-btn {
+      font-size: 38px; border: 0; background: transparent; cursor: pointer; color: #cbd5e1;
+      transition: transform 0.1s ease, color 0.1s ease; line-height: 1; padding: 4px;
+    }
+    .star-btn.active { color: #f59e0b; transform: scale(1.1); }
+    .nps-grid { display: grid; grid-template-columns: repeat(11, 1fr); gap: 4px; margin: 6px 0 14px; }
+    .nps-btn {
+      border: 1px solid #cbd5e1; background: #f8fbfe; border-radius: 8px; padding: 8px 0;
+      font-weight: 700; font-size: 12px; cursor: pointer; color: #02283d;
+    }
+    .nps-btn.active { background: #006e89; color: #fff; border-color: #006e89; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12.5px; font-weight: 700; }
+    input, textarea {
+      padding: 10px 12px; border: 1px solid #b8dfee; background: #f8fcff;
+      color: #02283d; border-radius: 10px; font-size: 14px; font-family: inherit;
+    }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .btn-submit {
+      width: 100%; border: 0; border-radius: 12px; padding: 13px 18px;
+      background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff;
+      font-size: 15px; font-weight: 800; cursor: pointer; font-family: inherit;
+    }
+    .btn-cta {
+      display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+      padding: 10px 16px; border-radius: 10px; font-weight: 700; font-size: 13px;
+    }
+    .btn-gold { background: #facc15; color: #02283d; }
+    .btn-wa { background: #16a34a; color: #fff; }
+    .err { display: none; background: #fef2f2; color: #991b1b; border: 1px solid #fecaca; padding: 10px 12px; border-radius: 10px; margin-bottom: 12px; font-size: 13px; font-weight: 600; }
+    .result-box { display: none; text-align: center; padding: 14px 8px; }
+    @media (max-width: 540px) { .grid-2 { grid-template-columns: 1fr; } .nps-grid { grid-template-columns: repeat(6, 1fr); } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hero">
+      {% if workspace.logo_url %}
+        <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('avLogoFb').style.display='grid';" />
+        <div id="avLogoFb" class="logo-fallback" style="display:none;">MSF</div>
+      {% else %}
+        <div id="avLogoFb" class="logo-fallback">MSF</div>
+      {% endif %}
+      <div>
+        <div class="over">{{ workspace.name or 'MSF GROUP' }} · SATISFACTION &amp; QUALITÉ</div>
+        <h1>Comment évaluez-vous votre expérience ?</h1>
+        <div style="font-size:13px;color:#e0f2fe;">30 secondes pour nous aider à toujours mieux vous accompagner.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div id="avErr" class="err"></div>
+
+      <form id="avForm">
+        <input type="hidden" id="avRef" value="{{ prefill_ref or '' }}" />
+        <div style="text-align:center;font-weight:700;font-size:13.5px;">Note globale *</div>
+        <div class="stars" id="starRow">
+          {% for i in range(1, 6) %}
+            <button type="button" class="star-btn {% if i <= 5 %}active{% endif %}" data-val="{{ i }}">★</button>
+          {% endfor %}
+        </div>
+
+        <div style="font-size:12.5px;font-weight:700;">Recommanderiez-vous MSF GROUP à un proche ou collègue ? (0 à 10)</div>
+        <div class="nps-grid" id="npsRow">
+          {% for n in range(0, 11) %}
+            <button type="button" class="nps-btn {% if n == 9 %}active{% endif %}" data-nps="{{ n }}">{{ n }}</button>
+          {% endfor %}
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="avName">Votre nom *</label>
+            <input type="text" id="avName" required value="{{ prefill_name or '' }}" placeholder="Ex : Amina Koffi" />
+          </div>
+          <div class="field">
+            <label for="avProgram">Programme / Service suivi</label>
+            <input type="text" id="avProgram" value="{{ prefill_program or '' }}" placeholder="Ex : Anglais Pro, Home Tuition Kids…" />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label for="avPhone">WhatsApp (optionnel)</label>
+            <input type="tel" id="avPhone" placeholder="+228 90 12 34 56" />
+          </div>
+          <div class="field">
+            <label for="avEmail">Email (optionnel)</label>
+            <input type="email" id="avEmail" placeholder="nom@email.com" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="avComment">Un mot sur ce que vous avez apprécié (ou à améliorer) :</label>
+          <textarea id="avComment" rows="3" placeholder="Partagez librement votre retour…"></textarea>
+        </div>
+
+        <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:#334155;margin-bottom:14px;cursor:pointer;">
+          <input type="checkbox" id="avConsent" checked style="margin-top:2px;" />
+          <span>J'autorise MSF GROUP à partager mon témoignage (prénom &amp; programme) si ma note est de 4 ou 5 étoiles.</span>
+        </label>
+
+        <button type="submit" class="btn-submit" id="avSubmitBtn">Envoyer mon avis</button>
+      </form>
+
+      <div id="avPromoterBox" class="result-box">
+        <div style="font-size:44px;">🎉</div>
+        <h2 style="margin:6px 0 8px;">Merci infiniment pour votre confiance !</h2>
+        <p style="font-size:14px;color:#334155;line-height:1.55;">Votre retour motive toute l'équipe MSF GROUP. Envie de faire profiter vos proches ou de gagner des commissions en recommandant nos programmes ?</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;">
+          <a href="/cba/rejoindre" class="btn-cta btn-gold">🤝 Rejoindre le Programme Ambassadeur CBA</a>
+          <a href="https://wa.me/?text={{ 'Je recommande MSF GROUP pour leurs formations Anglais Pro, IA et accompagnement Kids ! Découvrez : https://web-production-fd47a0da.up.railway.app/catalogue' | urlencode }}" target="_blank" rel="noopener" class="btn-cta btn-wa">💬 Recommander sur WhatsApp</a>
+        </div>
+      </div>
+
+      <div id="avAlertBox" class="result-box">
+        <div style="font-size:44px;">🤝</div>
+        <h2 style="margin:6px 0 8px;">Merci pour votre franchise</h2>
+        <p style="font-size:14px;color:#334155;line-height:1.55;">Votre retour a été transmis en <strong>priorité directe à la Direction MSF GROUP</strong>. Un responsable reviendra vers vous très rapidement pour trouver une solution concrète.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let stars = 5;
+    let nps = 9;
+    const paintStars = () => {
+      document.querySelectorAll("#starRow .star-btn").forEach((b) => {
+        b.classList.toggle("active", Number(b.dataset.val) <= stars);
+      });
+    };
+    document.querySelectorAll("#starRow .star-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        stars = Number(b.dataset.val);
+        paintStars();
+      });
+    });
+    document.querySelectorAll("#npsRow .nps-btn").forEach((b) => {
+      b.addEventListener("click", () => {
+        nps = Number(b.dataset.nps);
+        document.querySelectorAll("#npsRow .nps-btn").forEach((x) => x.classList.toggle("active", Number(x.dataset.nps) === nps));
+      });
+    });
+
+    document.getElementById("avForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errBox = document.getElementById("avErr");
+      const btn = document.getElementById("avSubmitBtn");
+      errBox.style.display = "none";
+      btn.disabled = true;
+      try {
+        const res = await fetch("/api/public/avis", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            reviewer_name: document.getElementById("avName").value.trim(),
+            reviewer_phone: document.getElementById("avPhone").value.trim(),
+            reviewer_email: document.getElementById("avEmail").value.trim(),
+            program_name: document.getElementById("avProgram").value.trim(),
+            ref_code: document.getElementById("avRef").value.trim(),
+            rating_stars: stars,
+            nps_score: nps,
+            comment: document.getElementById("avComment").value.trim(),
+            consent_public: document.getElementById("avConsent").checked,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || "Erreur lors de l'envoi.");
+        document.getElementById("avForm").style.display = "none";
+        document.getElementById(data.routing === "promoter" ? "avPromoterBox" : "avAlertBox").style.display = "block";
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.style.display = "block";
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
