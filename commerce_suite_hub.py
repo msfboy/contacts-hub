@@ -23,6 +23,20 @@ COMMERCE_VERTICALS: List[Dict[str, Any]] = [
         "label": "Boutiques & Commerces",
         "short_label": "Boutique",
         "icon": "🛍️",
+        "flyer_url": "/static/flyers/plaquette-commerce-boutique.jpg",
+        "headline_light": "Votre Boutique",
+        "headline_bold": "100 % Maîtrisée",
+        "badge_top": "72H",
+        "badge_sub": "Clé en main",
+        "left_highlights": [
+            {"icon": "🧾", "title": "CAISSE & STOCK AUTO", "desc": "Reçus WhatsApp, TMoney/Flooz et alertes rupture."},
+            {"icon": "⭐", "title": "FIDÉLISATION CLIENTS", "desc": "Crédits, relances polies et promos WhatsApp."},
+        ],
+        "right_checks": [
+            {"title": "PACK STARTER — 75 000 F", "desc": "Caisse, reçus WA, stock & rapport mensuel."},
+            {"title": "PACK PRO ⭐ — 150 000 F", "desc": "Fidélisation WA, vitrine & rapports hebdo."},
+            {"title": "MULTI-SITES — 250 000 F", "desc": "Plusieurs boutiques & dashboard PDG."},
+        ],
         "tagline": "Pilotez vos ventes, stocks, crédits clients et bénéfices nets depuis votre téléphone.",
         "examples": "Prêt-à-porter, cosmétiques, téléphonie, quincaillerie, supérette, pharmacie / parapharmacie, librairie",
         "kpis_demo": [
@@ -53,6 +67,20 @@ COMMERCE_VERTICALS: List[Dict[str, Any]] = [
         "label": "Restaurants, Maquis & Fast-Foods",
         "short_label": "Restaurant",
         "icon": "🍽️",
+        "flyer_url": "/static/flyers/plaquette-commerce-restaurant.jpg",
+        "headline_light": "Votre Restaurant",
+        "headline_bold": "Toujours Rentable",
+        "badge_top": "24/7",
+        "badge_sub": "Menu QR",
+        "left_highlights": [
+            {"icon": "🛎️", "title": "COMMANDES & MENU QR", "desc": "Salle, emporter, livraisons & suivi serveurs."},
+            {"icon": "📣", "title": "STOCKS & FIDÉLISATION", "desc": "Alertes cuisine, menu du jour WhatsApp en 1 clic."},
+        ],
+        "right_checks": [
+            {"title": "PACK STARTER — 75 000 F", "desc": "Caisse, reçus WA, stock & clôture."},
+            {"title": "PACK PRO ⭐ — 150 000 F", "desc": "Menu QR, livraisons & rapports hebdo."},
+            {"title": "MULTI-SITES — 250 000 F", "desc": "Chaînes restos & contrôle PDG."},
+        ],
         "tagline": "Fluidifiez les commandes salle/cuisine/livraison, maîtrisez vos stocks et fidélisez vos habitués.",
         "examples": "Restaurants, maquis, fast-foods, cafés, pâtisseries, traiteurs, jus naturels & grills",
         "kpis_demo": [
@@ -83,6 +111,20 @@ COMMERCE_VERTICALS: List[Dict[str, Any]] = [
         "label": "Lavages à Sec & Pressings",
         "short_label": "Pressing",
         "icon": "👔",
+        "flyer_url": "/static/flyers/plaquette-commerce-pressing.jpg",
+        "headline_light": "Votre Pressing",
+        "headline_bold": "Zéro Litige & Pro",
+        "badge_top": "AUTO",
+        "badge_sub": "Linge Prêt",
+        "left_highlights": [
+            {"icon": "🎫", "title": "TICKET PHOTO & ATELIER", "desc": "Reçu WhatsApp, n° casier & zéro contestation."},
+            {"icon": "🔔", "title": "ALERTE LINGE PRÊT", "desc": "Message WhatsApp auto, acomptes & VIP."},
+        ],
+        "right_checks": [
+            {"title": "PACK STARTER — 75 000 F", "desc": "Tickets WA, avances/soldes & stock."},
+            {"title": "PACK PRO ⭐ — 150 000 F", "desc": "Suivi atelier, alertes « Prêt » & hebdo."},
+            {"title": "MULTI-SITES — 250 000 F", "desc": "Agences multiples & dashboard PDG."},
+        ],
         "tagline": "Zéro vêtement perdu, zéro litige, des clients alertés automatiquement dès que leur linge est prêt.",
         "examples": "Pressings, lavages à sec, blanchisseries, repasseries, nettoyage de tapis/canapés",
         "kpis_demo": [

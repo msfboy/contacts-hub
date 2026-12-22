@@ -115,6 +115,7 @@
           <summary style="font-size:12px;font-weight:700;color:#92400e;cursor:pointer;margin-bottom:6px;">🗣️ Script d'accroche terrain (30 secondes)</summary>
           <div id="fcScriptBox" class="script-box"></div>
         </details>
+        <a id="fcFlyerBtn" href="/plaquettes-commerce?type=boutique" target="_blank" rel="noopener" class="btn-act btn-offer" style="margin-top:8px;padding:10px;font-size:13px;">🖼️ Montrer / Partager la Plaquette HD</a>
       </div>
 
       <div class="card">
@@ -215,6 +216,12 @@
 
     const renderScript = () => {
       document.getElementById("fcScriptBox").textContent = SCRIPTS[curType] || SCRIPTS.boutique;
+      const fBtn = document.getElementById("fcFlyerBtn");
+      if (fBtn) {
+        const rep = encodeURIComponent(document.getElementById("fcRep")?.value?.trim() || "");
+        const t = ["boutique", "restaurant", "pressing"].includes(curType) ? curType : "all";
+        fBtn.href = `/plaquettes-commerce?type=${t}${rep ? `&rep=${rep}` : ""}`;
+      }
     };
     renderScript();
 

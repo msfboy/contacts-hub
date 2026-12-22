@@ -219,6 +219,7 @@ PUBLIC_PREFIXES = (
     "/api/public/avis",
     "/offre-gestion-commerce",
     "/mini-app",
+    "/plaquettes-commerce",
     "/recensement-commerce",
     "/api/public/commerce-census",
 )
@@ -7304,6 +7305,32 @@ def public_commerce_census_field_page():
         prefill_rep=(request.args.get("rep") or "").strip()[:60],
         scripts_json=json.dumps(scripts_map, ensure_ascii=False),
         **pack,
+    )
+
+
+@app.route("/plaquettes-commerce", methods=["GET"])
+def public_commerce_plaquettes_kit_page():
+    ws_id = _active_ws_id()
+    req_type = (request.args.get("type") or "all").strip().lower()
+    if req_type not in ("boutique", "restaurant", "pressing", "all"):
+        req_type = "all"
+    rep = (request.args.get("rep") or "").strip()[:60]
+    base = _public_base_url(ws_id).rstrip("/") or request.host_url.rstrip("/")
+    pack = commerce_suite_hub.get_offer_catalog_payload()
+    enriched_verticals = []
+    for v in pack["verticals"]:
+        vd = dict(v)
+        q = f"type={vd['key']}" + (f"&rep={rep}" if rep else "")
+        vd["offer_qr_url"] = f"{base}/offre-gestion-commerce?{q}"
+        enriched_verticals.append(vd)
+    return render_template(
+        "commerce_plaquettes_kit.html",
+        workspace=db.get_workspace(ws_id),
+        verticals=enriched_verticals,
+        packs=pack["packs"],
+        active_type=req_type,
+        prefill_rep=rep,
+        base_url=base,
     )
 
 

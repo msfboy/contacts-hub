@@ -68,6 +68,7 @@ def build_rep_links(
         "booking": f"{prefix}/rdv?rep={q}",
         "catalog": f"{prefix}/catalogue?rep={q}",
         "commerce_offer": f"{prefix}/offre-gestion-commerce?rep={q}",
+        "commerce_plaquettes": f"{prefix}/plaquettes-commerce?rep={q}",
         "commerce_census": f"{prefix}/recensement-commerce?rep={q}",
         "voucher": f"{prefix}/bon/VIP15K?rep={q}",
         "quiz": f"{prefix}/test-niveau?rep={q}",

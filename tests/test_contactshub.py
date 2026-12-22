@@ -4645,7 +4645,7 @@ class ContactsHubTestSuite(unittest.TestCase):
                     "district": "Avédji",
                     "staff_count": 4,
                     "owner_name": "M. Agboka",
-                    "owner_phone": "+22890334455",
+                    "owner_phone": "+22897334499",
                     "pain_points": ["stocks_ruptures", "fidelisation_wa", "rapports_hebdo"],
                     "interest_level": "chaud",
                     "demo_date": "2026-12-23",
@@ -4656,7 +4656,7 @@ class ContactsHubTestSuite(unittest.TestCase):
             self.assertTrue(pj["ok"])
             import urllib.parse as _up
             self.assertIn("/offre-gestion-commerce?", _up.unquote(pj["wa_share_url"]))
-            self.assertIn("wa.me/22890334455", pj["wa_share_url"])
+            self.assertIn("wa.me/22897334499", pj["wa_share_url"])
             eid = pj["id"]
         finally:
             with db.get_conn() as conn:
@@ -4664,7 +4664,7 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         with db.get_conn() as conn:
             c_row = conn.execute(
-                "SELECT source_type, assigned_to, tags, industry FROM contacts WHERE phone = '+22890334455'"
+                "SELECT source_type, assigned_to, tags, industry FROM contacts WHERE phone = '+22897334499'"
             ).fetchone()
         self.assertIsNotNone(c_row)
         self.assertEqual(c_row["source_type"], "field_census")
@@ -4704,7 +4704,30 @@ class ContactsHubTestSuite(unittest.TestCase):
         tok = growth_pack.make_rep_portal_token("rep_cs", 1)
         p_html = self.client.get(f"/mon-equipe/{tok}").get_data(as_text=True)
         self.assertIn("/offre-gestion-commerce?rep=rep_cs", p_html)
+        self.assertIn("/plaquettes-commerce?rep=rep_cs", p_html)
         self.assertIn("/recensement-commerce?rep=rep_cs", p_html)
+
+        # 4b. All 3 HD flyers & /plaquettes-commerce kit serve HTTP 200 (even with auth_enabled='1')
+        for fp in (
+            "/static/flyers/plaquette-commerce-boutique.jpg",
+            "/static/flyers/plaquette-commerce-restaurant.jpg",
+            "/static/flyers/plaquette-commerce-pressing.jpg",
+        ):
+            r_fl = self.client.get(fp)
+            self.assertEqual(r_fl.status_code, 200)
+            r_fl.close()
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            r_pk = self.client.get("/plaquettes-commerce?type=pressing&rep=adelin")
+            self.assertEqual(r_pk.status_code, 200)
+            pk_html = r_pk.get_data(as_text=True)
+            self.assertIn("plaquette-commerce-pressing.jpg", pk_html)
+            self.assertIn("?rep=adelin", pk_html)
+            self.assertEqual(self.client.get("/plaquettes-commerce").status_code, 200)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
 
         r_wa = self.client.post(
             "/api/future/wa-agent/simulate",

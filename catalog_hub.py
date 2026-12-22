@@ -531,6 +531,7 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
         "item_format": "service",
         "price": 75000,
         "delivery_url": "/offre-gestion-commerce",
+        "image_url": "/static/flyers/plaquette-commerce-boutique.jpg",
         "featured": 1,
     },
     {
@@ -543,6 +544,7 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
         "item_format": "service",
         "price": 150000,
         "delivery_url": "/offre-gestion-commerce",
+        "image_url": "/static/flyers/plaquette-commerce-restaurant.jpg",
         "featured": 1,
     },
     {
@@ -555,6 +557,7 @@ DEFAULT_CATALOG_ITEMS: List[Dict[str, Any]] = [
         "item_format": "service",
         "price": 250000,
         "delivery_url": "/offre-gestion-commerce",
+        "image_url": "/static/flyers/plaquette-commerce-pressing.jpg",
         "featured": 1,
     },
 ]
@@ -639,12 +642,12 @@ def ensure_default_catalog(workspace_id: int = 1) -> None:
                     """,
                     (item["subtitle"], item["description"], item["image_url"], slug),
                 )
-            if item["slug"] in ("pole1-msf-kid-programm", "pole1-programm-aspire") and item.get("image_url"):
+            if item["slug"] in ("pole1-msf-kid-programm", "pole1-programm-aspire", "pole3-miniapp-starter", "pole3-miniapp-pro", "pole3-miniapp-multi") and item.get("image_url"):
                 conn.execute(
                     """
                     UPDATE catalog_items
                     SET title = ?, subtitle = ?, description = ?, image_url = ?, featured = 1
-                    WHERE slug = ? AND COALESCE(image_url, '') = ''
+                    WHERE slug = ? AND COALESCE(TRIM(image_url), '') = ''
                     """,
                     (item["title"], item["subtitle"], item["description"], item["image_url"], slug),
                 )
