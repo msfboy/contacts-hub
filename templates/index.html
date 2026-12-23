@@ -1570,6 +1570,7 @@
             <button class="btn btn-secondary btn-sm" id="bulkAssignBtn">Assigner</button>
             <input type="text" id="bulkTagInput" class="input input-sm" placeholder="Nom du tag…" />
             <button class="btn btn-secondary btn-sm" id="bulkTagBtn">Ajouter tag</button>
+            <button class="btn btn-primary btn-sm" id="bulkEmailSelectedBtn">✉️ Envoyer un email</button>
             <button class="btn btn-danger btn-sm" id="bulkDeleteBtn">Supprimer</button>
           </div>
         </div>
@@ -4530,7 +4531,27 @@ Virement</textarea></label>
                 </label>
                 <label class="field"><span>Limite par lot</span><input type="number" id="campMax" class="input" value="50" min="1" max="200" /></label>
               </div>
-              <div class="info-box" style="margin-top:14px;">
+
+              <div style="margin-top:14px;border:1px solid #cbd5e1;border-radius:12px;padding:12px;background:#f8fafc;">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+                  <strong style="font-size:13px;color:#02283d;">✅ Choisir les emails destinataires</strong>
+                  <span style="font-size:12px;color:#475569;"><strong id="campSelectedCount" style="color:#006e89;">0</strong> sélectionné(s) · <span id="campEligibleCount">0</span> affiché(s)</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">
+                  <input type="text" id="campRecipientSearch" class="input input-sm" style="flex:1;min-width:160px;" placeholder="🔍 Rechercher un nom, email, entreprise…" />
+                  <button type="button" class="btn btn-secondary btn-sm" id="campSelectAllBtn">☑ Tout cocher</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="campClearAllBtn">☐ Tout décocher</button>
+                </div>
+                <div id="campRecipientList" style="max-height:240px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:10px;padding:6px;background:#ffffff;font-size:12.5px;">
+                  <div class="empty-cell">Chargement des adresses email…</div>
+                </div>
+                <label class="field" style="margin-top:10px;">
+                  <span style="font-size:12px;font-weight:700;">➕ Autres adresses email manuelles <small style="font-weight:500;color:#64748b;">(séparées par virgule ou saut de ligne · <span id="campCustomCount">0</span> ajoutée(s))</small></span>
+                  <textarea id="campCustomEmails" class="input" rows="2" placeholder="exemple1@gmail.com, direction@entreprise.tg"></textarea>
+                </label>
+              </div>
+
+              <div class="info-box" style="margin-top:12px;">
                 <strong>Sécurité RGPD :</strong> Les contacts marqués <em>Ne plus contacter</em> sont exclus automatiquement.
               </div>
               <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">

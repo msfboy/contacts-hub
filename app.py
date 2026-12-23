@@ -2028,6 +2028,38 @@ def api_test_smtp():
     return jsonify(res)
 
 
+@app.route("/api/campaigns/recipients", methods=["GET"])
+def api_campaign_recipients():
+    tag = (request.args.get("tag") or "").strip()
+    status = (request.args.get("status") or "").strip()
+    email_type = (request.args.get("email_type") or "").strip()
+    q = (request.args.get("q") or "").strip()
+    try:
+        limit = min(500, max(1, int(request.args.get("limit") or 250)))
+    except Exception:
+        limit = 250
+
+    items, _ = db.query_contacts(
+        q=q, tag=tag, status=status, email_type=email_type, channel="email",
+        workspace_id=_current_workspace_id(), all_rows=True,
+    )
+    eligible = [
+        {
+            "id": c["id"],
+            "full_name": c.get("full_name") or "",
+            "first_name": c.get("first_name") or "",
+            "email": (c.get("email") or "").strip().lower(),
+            "company": c.get("company") or "",
+            "email_type": c.get("email_type") or "",
+            "status": c.get("status") or "",
+            "tags": c.get("tags") or "",
+        }
+        for c in items
+        if c.get("status") != "unsubscribed" and db.is_real_email(c.get("email") or "")
+    ]
+    return jsonify({"total": len(eligible), "items": eligible[:limit]})
+
+
 @app.route("/api/campaigns/send", methods=["POST"])
 def api_send_campaign():
     data = request.get_json(force=True, silent=True) or {}
@@ -2036,7 +2068,9 @@ def api_send_campaign():
     tag = (data.get("tag") or "").strip()
     status = (data.get("status") or "").strip()
     email_type = (data.get("email_type") or "").strip()
-    max_recipients = min(200, int(data.get("max_recipients", 50)))
+    max_recipients = min(200, max(1, int(data.get("max_recipients", 50))))
+    raw_selected_ids = data.get("selected_ids")
+    raw_custom_emails = data.get("custom_emails")
 
     if not subject or not body:
         return jsonify({"error": "Objet et message requis."}), 400
@@ -2045,19 +2079,88 @@ def api_send_campaign():
     if not cfg_acc:
         return jsonify({"error": "Configurez d'abord votre envoi email (HTTPS Cloud ou SMTP)."}), 400
 
-    contacts, _ = db.query_contacts(
-        tag=tag, status=status, email_type=email_type, channel="email",
-        workspace_id=_current_workspace_id(), all_rows=True
-    )
-    contacts = [
-        c for c in contacts
-        if c["status"] != "unsubscribed" and db.is_real_email(c.get("email") or "")
-    ][:max_recipients]
+    ws_id = _current_workspace_id()
+    sel_ids: List[int] = []
+    if isinstance(raw_selected_ids, list):
+        for v in raw_selected_ids:
+            try:
+                iv = int(v)
+                if iv > 0 and iv not in sel_ids:
+                    sel_ids.append(iv)
+            except Exception:
+                pass
+
+    custom_list: List[str] = []
+    if isinstance(raw_custom_emails, str):
+        tokens = re.split(r"[\s,;]+", raw_custom_emails.strip())
+    elif isinstance(raw_custom_emails, list):
+        tokens = [str(x or "").strip() for x in raw_custom_emails]
+    else:
+        tokens = []
+    for tok in tokens:
+        em = tok.strip().lower()
+        if em and db.is_real_email(em) and em not in custom_list:
+            custom_list.append(em)
+
+    contacts: List[Dict[str, Any]] = []
+    seen_emails = set()
+    if sel_ids or custom_list:
+        with db.get_conn() as conn:
+            if sel_ids:
+                placeholders = ",".join("?" for _ in sel_ids)
+                rows = conn.execute(
+                    f"""
+                    SELECT * FROM contacts
+                    WHERE COALESCE(workspace_id, 1) = ? AND id IN ({placeholders})
+                    """,
+                    [ws_id] + sel_ids,
+                ).fetchall()
+                for r in rows:
+                    c = dict(r)
+                    em = (c.get("email") or "").strip().lower()
+                    if c.get("status") != "unsubscribed" and db.is_real_email(em) and em not in seen_emails:
+                        contacts.append(c)
+                        seen_emails.add(em)
+            if custom_list:
+                placeholders = ",".join("?" for _ in custom_list)
+                unsub_rows = conn.execute(
+                    f"""
+                    SELECT LOWER(email) FROM contacts
+                    WHERE COALESCE(workspace_id, 1) = ? AND status = 'unsubscribed' AND LOWER(email) IN ({placeholders})
+                    """,
+                    [ws_id] + custom_list,
+                ).fetchall()
+                unsub_set = {r[0] for r in unsub_rows}
+                for em in custom_list:
+                    if em in seen_emails or em in unsub_set:
+                        continue
+                    contacts.append({
+                        "id": None,
+                        "email": em,
+                        "first_name": "",
+                        "last_name": "",
+                        "full_name": em.split("@")[0],
+                        "company": "",
+                        "status": "new",
+                    })
+                    seen_emails.add(em)
+        contacts = contacts[:max_recipients]
+    else:
+        contacts, _ = db.query_contacts(
+            tag=tag, status=status, email_type=email_type, channel="email",
+            workspace_id=ws_id, all_rows=True,
+        )
+        contacts = [
+            c for c in contacts
+            if c["status"] != "unsubscribed" and db.is_real_email(c.get("email") or "")
+        ][:max_recipients]
+
     if not contacts:
-        return jsonify({"error": "Aucun contact éligible trouvé avec ces filtres."}), 400
+        return jsonify({"error": "Aucun contact éligible trouvé avec ces filtres ou cette sélection."}), 400
 
     try:
         res = services.send_campaign_smtp(contacts, subject, body, cfg_acc)
+        res["targeted"] = len(contacts)
         return jsonify(res)
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400

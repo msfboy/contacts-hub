@@ -291,15 +291,16 @@ def send_campaign_smtp(
                     else:
                         server.sendmail(username, [c["email"]], msg.as_string())
                     sent += 1
-                    conn.execute(
-                        """
-                        UPDATE contacts SET
-                            status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END,
-                            last_contacted_at = ?, updated_at = ?
-                        WHERE id = ?
-                        """,
-                        (now, now, c["id"]),
-                    )
+                    if c.get("id"):
+                        conn.execute(
+                            """
+                            UPDATE contacts SET
+                                status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END,
+                                last_contacted_at = ?, updated_at = ?
+                            WHERE id = ?
+                            """,
+                            (now, now, c["id"]),
+                        )
                 except Exception as exc:
                     errors.append({"email": c["email"], "error": str(exc)})
     finally:

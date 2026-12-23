@@ -6,6 +6,9 @@ const state = {
   activeViewId: null,
   contacts: [],
   selectedContactIds: new Set(),
+  campRecipients: [],
+  campSelectedIds: new Set(),
+  campSelectedEmails: new Map(),
   driveLoaded: false,
   driveStack: [{ id: "", name: "Mon Drive" }],
   driveItems: [],
@@ -197,7 +200,7 @@ function switchTab(tab) {
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
   if (tab === "connectors") loadWebhookInfo();
-  if (tab === "emailing") { loadTemplates(); loadSmtp(); }
+  if (tab === "emailing") { loadTemplates(); loadSmtp(); loadCampaignRecipients(); }
   if (tab === "growth") loadGrowthHub();
   if (tab === "cba-network") loadCbaNetworkHub();
   if (tab === "history") loadHistory();
@@ -3132,13 +3135,154 @@ $("deleteTemplateBtn").addEventListener("click", async () => {
   loadTemplates();
 });
 
-$("openMailtoBtn").addEventListener("click", async () => {
+function parseCustomCampaignEmails() {
+  const raw = ($("campCustomEmails")?.value || "").trim();
+  const out = [];
+  const seen = new Set();
+  if (raw) {
+    raw.split(/[\s,;]+/).forEach((tok) => {
+      const em = tok.trim().toLowerCase();
+      if (em && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(em) && !em.endsWith(".local") && !seen.has(em)) {
+        seen.add(em);
+        out.push(em);
+      }
+    });
+  }
+  if ($("campCustomCount")) $("campCustomCount").textContent = String(out.length);
+  return out;
+}
+
+function updateCampaignSelectedCount() {
+  const custom = parseCustomCampaignEmails();
+  const total = state.campSelectedIds.size + custom.length;
+  if ($("campSelectedCount")) $("campSelectedCount").textContent = String(total);
+  return { custom, total };
+}
+
+function renderCampaignRecipients() {
+  const box = $("campRecipientList");
+  if (!box) return;
+  const items = state.campRecipients || [];
+  if ($("campEligibleCount")) $("campEligibleCount").textContent = String(items.length);
+  if (!items.length) {
+    box.innerHTML = '<div class="empty-cell">Aucune adresse email trouvée avec ces filtres.</div>';
+    updateCampaignSelectedCount();
+    return;
+  }
+  box.innerHTML = items.map((c) => {
+    const idNum = Number(c.id);
+    const checked = state.campSelectedIds.has(idNum) ? "checked" : "";
+    const badge = c.email_type === "pro" ? '<span class="badge badge-pro" style="font-size:10px;padding:1px 6px;">Pro</span>' : '<span class="badge" style="font-size:10px;padding:1px 6px;">Perso</span>';
+    return `
+      <label style="display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid #f1f5f9;cursor:pointer;">
+        <input type="checkbox" class="camp-rec-cb" data-id="${idNum}" data-email="${esc(c.email)}" ${checked} />
+        <div style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;">
+          <div style="font-weight:600;color:#0f172a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.full_name || c.email)} ${badge}</div>
+          <div style="font-size:11.5px;color:#475569;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(c.email)}${c.company ? " · " + esc(c.company) : ""}</div>
+        </div>
+      </label>`;
+  }).join("");
+
+  box.querySelectorAll(".camp-rec-cb").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      const idNum = Number(cb.dataset.id);
+      const em = (cb.dataset.email || "").trim().toLowerCase();
+      if (cb.checked) {
+        state.campSelectedIds.add(idNum);
+        if (em) state.campSelectedEmails.set(idNum, em);
+      } else {
+        state.campSelectedIds.delete(idNum);
+        state.campSelectedEmails.delete(idNum);
+      }
+      updateCampaignSelectedCount();
+    });
+  });
+  updateCampaignSelectedCount();
+}
+
+async function loadCampaignRecipients() {
+  const box = $("campRecipientList");
+  if (!box) return;
   const params = new URLSearchParams();
-  if ($("campTag").value) params.set("tag", $("campTag").value);
-  if ($("campStatus").value) params.set("status", $("campStatus").value);
-  if ($("campType").value) params.set("email_type", $("campType").value);
-  const data = await api(`/api/contacts/emails?${params.toString()}`);
-  const emails = (data.emails || []).slice(0, Number($("campMax").value || 50));
+  if ($("campTag")?.value) params.set("tag", $("campTag").value);
+  if ($("campStatus")?.value) params.set("status", $("campStatus").value);
+  if ($("campType")?.value) params.set("email_type", $("campType").value);
+  const q = ($("campRecipientSearch")?.value || "").trim();
+  if (q) params.set("q", q);
+  params.set("limit", "250");
+  try {
+    const data = await api(`/api/campaigns/recipients?${params.toString()}`);
+    state.campRecipients = data.items || [];
+    state.campRecipients.forEach((c) => {
+      if (state.campSelectedIds.has(Number(c.id)) && c.email) {
+        state.campSelectedEmails.set(Number(c.id), c.email.toLowerCase());
+      }
+    });
+    renderCampaignRecipients();
+  } catch (e) {
+    box.innerHTML = `<div class="empty-cell">${esc(e.message)}</div>`;
+  }
+}
+
+$("campTag")?.addEventListener("change", loadCampaignRecipients);
+$("campStatus")?.addEventListener("change", loadCampaignRecipients);
+$("campType")?.addEventListener("change", loadCampaignRecipients);
+$("campRecipientSearch")?.addEventListener("input", () => {
+  clearTimeout(window._campRecTimer);
+  window._campRecTimer = setTimeout(loadCampaignRecipients, 200);
+});
+$("campCustomEmails")?.addEventListener("input", updateCampaignSelectedCount);
+
+$("campSelectAllBtn")?.addEventListener("click", () => {
+  (state.campRecipients || []).forEach((c) => {
+    const idNum = Number(c.id);
+    state.campSelectedIds.add(idNum);
+    if (c.email) state.campSelectedEmails.set(idNum, c.email.toLowerCase());
+  });
+  renderCampaignRecipients();
+});
+
+$("campClearAllBtn")?.addEventListener("click", () => {
+  state.campSelectedIds.clear();
+  state.campSelectedEmails.clear();
+  if ($("campCustomEmails")) $("campCustomEmails").value = "";
+  renderCampaignRecipients();
+});
+
+$("bulkEmailSelectedBtn")?.addEventListener("click", () => {
+  const ids = [...state.selectedContactIds];
+  if (!ids.length) return toast("Sélectionnez d'abord des contacts.", "error");
+  let added = 0;
+  (state.contacts || []).forEach((c) => {
+    const idNum = Number(c.id);
+    const em = (c.email || "").trim().toLowerCase();
+    if (state.selectedContactIds.has(idNum) && em && !em.endsWith(".local")) {
+      state.campSelectedIds.add(idNum);
+      state.campSelectedEmails.set(idNum, em);
+      added++;
+    }
+  });
+  if (!added) return toast("Aucun contact sélectionné n'a d'adresse email valide.", "error");
+  switchTab("emailing");
+  toast(`${added} adresse(s) email pré-sélectionnée(s) pour votre mailing !`, "success");
+});
+
+$("openMailtoBtn").addEventListener("click", async () => {
+  const custom = parseCustomCampaignEmails();
+  let emails = [];
+  if (state.campSelectedIds.size > 0 || custom.length > 0) {
+    const seen = new Set();
+    state.campSelectedEmails.forEach((em) => { if (em && !seen.has(em)) { seen.add(em); emails.push(em); } });
+    custom.forEach((em) => { if (em && !seen.has(em)) { seen.add(em); emails.push(em); } });
+    emails = emails.slice(0, Number($("campMax").value || 50));
+  } else {
+    const params = new URLSearchParams();
+    if ($("campTag").value) params.set("tag", $("campTag").value);
+    if ($("campStatus").value) params.set("status", $("campStatus").value);
+    if ($("campType").value) params.set("email_type", $("campType").value);
+    const data = await api(`/api/contacts/emails?${params.toString()}`);
+    emails = (data.emails || []).slice(0, Number($("campMax").value || 50));
+  }
   if (!emails.length) return toast("Aucun contact éligible trouvé.", "error");
   const subj = encodeURIComponent($("tplSubject").value.trim());
   const body = encodeURIComponent($("tplBody").value.trim());
@@ -3146,7 +3290,16 @@ $("openMailtoBtn").addEventListener("click", async () => {
 });
 
 $("sendCampaignBtn").addEventListener("click", async () => {
-  if (!confirm("Envoyer cette campagne email personnalisée via votre serveur SMTP ?")) return;
+  const { custom, total } = updateCampaignSelectedCount();
+  if (total === 0) {
+    return toast("Cochez au moins une adresse email ou saisissez un email manuel avant d'envoyer.", "error");
+  }
+  const subj = $("tplSubject").value.trim();
+  const body = $("tplBody").value.trim();
+  if (!subj || !body) {
+    return toast("Veuillez renseigner l'objet et le message.", "error");
+  }
+  if (!confirm(`Envoyer cet email à ${total} adresse(s) sélectionnée(s) ?`)) return;
   $("sendCampaignBtn").disabled = true;
   $("sendCampaignBtn").textContent = "Envoi en cours…";
   try {
@@ -3154,12 +3307,14 @@ $("sendCampaignBtn").addEventListener("click", async () => {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        subject: $("tplSubject").value.trim(),
-        body: $("tplBody").value.trim(),
+        subject: subj,
+        body: body,
         tag: $("campTag").value,
         status: $("campStatus").value,
         email_type: $("campType").value,
         max_recipients: Number($("campMax").value || 50),
+        selected_ids: [...state.campSelectedIds],
+        custom_emails: custom,
       }),
     });
     toast(`Campagne envoyée : ${res.sent} email(s) envoyé(s), ${res.errors.length} erreur(s).`, "success");

@@ -4794,6 +4794,62 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("/payer", idx_html)
         self.assertIn("+22871636346", idx_html)
 
+    def test_57_email_campaign_recipient_picker_and_custom_emails(self):
+        from unittest.mock import patch
+
+        csrf = {"X-CSRF-Token": self._get_csrf()}
+        # Seed 3 contacts: 1 picked, 1 unpicked, 1 unsubscribed
+        db.upsert_contacts(
+            records=[
+                {"email": "pick1@msftest.tg", "full_name": "Alice Choisie", "company": "Alpha", "tags": "picker_t"},
+                {"email": "skip1@msftest.tg", "full_name": "Bob NonChoisi", "company": "Beta", "tags": "picker_t"},
+                {"email": "unsub1@msftest.tg", "full_name": "Eve Desinscrite", "company": "Gamma", "tags": "picker_t", "status": "unsubscribed"},
+                {"email": "wa.22890112299@whatsapp.local", "full_name": "WA Only", "phone": "+22890112299", "tags": "picker_t"},
+            ],
+            source_type="manual",
+            source_name="test_57",
+        )
+        with db.get_conn() as conn:
+            conn.execute("UPDATE contacts SET status = 'unsubscribed' WHERE email = 'unsub1@msftest.tg'")
+
+        r_rec = self.client.get("/api/campaigns/recipients?tag=picker_t&q=msftest.tg")
+        self.assertEqual(r_rec.status_code, 200)
+        items = r_rec.get_json()["items"]
+        emails_found = {i["email"] for i in items}
+        self.assertIn("pick1@msftest.tg", emails_found)
+        self.assertIn("skip1@msftest.tg", emails_found)
+        self.assertNotIn("unsub1@msftest.tg", emails_found)
+        self.assertNotIn("wa.22890112299@whatsapp.local", emails_found)
+
+        pick_id = next(i["id"] for i in items if i["email"] == "pick1@msftest.tg")
+
+        sent_emails = []
+
+        def fake_transmit(smtp_acc, msg, to_email):
+            sent_emails.append(to_email)
+
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "username": "test@msf.tg", "from_name": "MSF"}), \
+             patch("campaigns._smtp_transmit", side_effect=fake_transmit):
+            r_send = self.client.post(
+                "/api/campaigns/send",
+                headers=csrf,
+                json={
+                    "subject": "Test Sélection",
+                    "body": "Bonjour {prenom}, message test.",
+                    "selected_ids": [pick_id],
+                    "custom_emails": "manual1@domain.tg; unsub1@msftest.tg\npick1@msftest.tg, bad.local",
+                },
+            )
+        self.assertEqual(r_send.status_code, 200)
+        sj = r_send.get_json()
+        self.assertEqual(sj["targeted"], 2)
+        self.assertEqual(sj["sent"], 2)
+        self.assertEqual(set(sent_emails), {"pick1@msftest.tg", "manual1@domain.tg"})
+
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("campRecipientList", "campCustomEmails", "campSelectedCount", "bulkEmailSelectedBtn"):
+            self.assertIn(tok, idx_html)
+
 
 if __name__ == "__main__":
     unittest.main()
