@@ -2306,6 +2306,54 @@ def init_db() -> None:
                 "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (bc27_tpl_name, bc27_email_subject, bc27_email_body, now_seed, now_seed),
             )
+
+        msf_exec_tpl_name = "🏢 Présentation Officielle — MSF GROUP (Standard Executive)"
+        msf_exec_subject = "MSF GROUP — Votre partenaire en Formation, IA & Transformation Digitale"
+        msf_exec_body = (
+            '<div style="background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
+            '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-top:4px solid #0095b6;border-radius:10px;overflow:hidden;">'
+            '<div style="padding:28px 32px 18px;border-bottom:1px solid #f1f5f9;">'
+            '<div style="font-size:20px;font-weight:800;letter-spacing:0.04em;color:#02283d;">MSF GROUP</div>'
+            '<div style="font-size:12px;color:#64748b;margin-top:3px;letter-spacing:0.02em;">Formation d&#39;Excellence &bull; Intelligence Artificielle &bull; Solutions Digitales</div>'
+            '</div>'
+            '<div style="padding:28px 32px;font-size:14.5px;line-height:1.65;color:#1e293b;">'
+            '<p style="margin:0 0 16px;">Bonjour {prenom},</p>'
+            '<p style="margin:0 0 16px;">Nous accompagnons les dirigeants, équipes et professionnels dans l&#39;accélération de leurs compétences et de leur performance opérationnelle à travers des solutions concrètes, orientées résultats.</p>'
+            '<p style="margin:0 0 18px;font-weight:700;color:#02283d;">Nos trois pôles d&#39;intervention :</p>'
+            '<div style="margin:0 0 14px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+            '<strong style="color:#02283d;">1. Formation Professionnelle &amp; Langues</strong><br/>'
+            '<span style="font-size:13.5px;color:#475569;">Programmes pratiques (90 % mise en situation) : Anglais professionnel, IA appliquée, bureautique avancée et certificats métiers.</span>'
+            '</div>'
+            '<div style="margin:0 0 14px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+            '<strong style="color:#02283d;">2. Transformation Digitale &amp; Solutions PME</strong><br/>'
+            '<span style="font-size:13.5px;color:#475569;">Déploiement de plateformes de gestion, CRM, automatisations WhatsApp/Email et mini-applications métiers sur mesure.</span>'
+            '</div>'
+            '<div style="margin:0 0 22px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+            '<strong style="color:#02283d;">3. Conseil, Workshops &amp; Accompagnement</strong><br/>'
+            '<span style="font-size:13.5px;color:#475569;">Séminaires exécutifs, audits organisationnels et plans d&#39;action chiffrés pour structurer votre croissance.</span>'
+            '</div>'
+            '<div style="text-align:center;margin:26px 0 16px;">'
+            '<a href="https://web-production-fd47a0da.up.railway.app/catalogue" style="display:inline-block;background:#02283d;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:7px;">Découvrir nos solutions</a>'
+            '</div>'
+            '<p style="text-align:center;margin:0 0 22px;font-size:13px;color:#475569;">'
+            'Souhaitez-vous échanger 15 minutes ? <a href="https://web-production-fd47a0da.up.railway.app/rdv" style="color:#006e89;font-weight:700;text-decoration:underline;">Planifier un rendez-vous</a>'
+            '</p>'
+            '<p style="margin:0;color:#1e293b;">Bien cordialement,</p>'
+            '<p style="margin:6px 0 0;"><strong style="color:#02283d;">La Direction — MSF GROUP</strong></p>'
+            '</div>'
+            '<div style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;line-height:1.5;">'
+            'Avédji Limousine (Face M. Thé), Lomé &mdash; Togo<br/>'
+            'Tél. / WhatsApp : +228 78 26 10 96 &nbsp;|&nbsp; +228 71 80 12 64<br/>'
+            'Email : micro.optima.workshops@gmail.com'
+            '</div>'
+            '</div>'
+            '</div>'
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (msf_exec_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (msf_exec_tpl_name, msf_exec_subject, msf_exec_body, now_seed, now_seed),
+            )
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:
             now_s = datetime.now().isoformat(timespec="seconds")

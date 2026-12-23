@@ -5,8 +5,12 @@ import smtplib
 import threading
 import time
 from datetime import datetime
+from email import encoders
+from email.mime.base import MIMEBase
+from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr
+import mimetypes
 from typing import Any, Dict, List, Optional, Tuple
 
 import dns.resolver
@@ -245,6 +249,9 @@ def send_campaign_smtp(
     subject_tpl: str,
     body_tpl: str,
     smtp_cfg: Dict[str, Any],
+    attachment_path: Optional[str] = None,
+    embed_flyer_url: Optional[str] = None,
+    include_flyer_inline: bool = True,
 ) -> Dict[str, Any]:
     import campaigns
 
@@ -256,6 +263,27 @@ def send_campaign_smtp(
 
     if not is_http and (not host or not username or not password):
         raise ValueError("Configuration SMTP incomplète (hôte, email et mot de passe requis).")
+
+    att_bytes: Optional[bytes] = None
+    att_name = ""
+    att_mime = "application/octet-stream"
+    if attachment_path and os.path.isfile(attachment_path):
+        with open(attachment_path, "rb") as af:
+            att_bytes = af.read()
+        att_name = os.path.basename(attachment_path)
+        guessed, _ = mimetypes.guess_type(att_name)
+        att_mime = guessed or "application/octet-stream"
+
+    inline_img_html = ""
+    if embed_flyer_url and include_flyer_inline:
+        ext_low = os.path.splitext(embed_flyer_url.split("?", 1)[0])[1].lower()
+        if ext_low in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
+            inline_img_html = (
+                f'<div style="margin:20px auto 8px;max-width:560px;text-align:center;">'
+                f'<img src="{embed_flyer_url}" alt="Flyer MSF GROUP" '
+                f'style="max-width:100%;height:auto;border-radius:10px;border:1px solid #e2e8f0;display:block;margin:0 auto;" />'
+                f'</div>'
+            )
 
     eligible = [c for c in contacts if c.get("status") != "unsubscribed"]
     skipped_unsub = len(contacts) - len(eligible)
@@ -275,14 +303,32 @@ def send_campaign_smtp(
                     subj = render_merge_text(subject_tpl, c)
                     body = render_merge_text(body_tpl, c)
                     is_html = bool(re.search(r"<(b|strong|i|em|u|p|br|div|a|ul|ol|li|h[1-6]|span)\b", body, flags=re.IGNORECASE))
-                    if is_html:
-                        from email.mime.multipart import MIMEMultipart
-                        msg = MIMEMultipart("alternative")
-                        plain = re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", body, flags=re.IGNORECASE))
-                        msg.attach(MIMEText(plain, "plain", "utf-8"))
-                        msg.attach(MIMEText(f'<html><body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;">{body}</body></html>', "html", "utf-8"))
+                    if is_html or inline_img_html:
+                        alt_msg = MIMEMultipart("alternative")
+                        plain_src = body if not is_html else re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", body, flags=re.IGNORECASE))
+                        alt_msg.attach(MIMEText(plain_src, "plain", "utf-8"))
+                        html_inner = body if is_html else "<br>".join(body.splitlines())
+                        alt_msg.attach(MIMEText(
+                            f'<html><body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;margin:0;padding:0;">{html_inner}{inline_img_html}</body></html>',
+                            "html",
+                            "utf-8",
+                        ))
+                        content_msg: Any = alt_msg
                     else:
-                        msg = MIMEText(body, "plain", "utf-8")
+                        content_msg = MIMEText(body, "plain", "utf-8")
+
+                    if att_bytes is not None:
+                        msg: Any = MIMEMultipart("mixed")
+                        msg.attach(content_msg)
+                        maintype, subtype = att_mime.split("/", 1) if "/" in att_mime else ("application", "octet-stream")
+                        part = MIMEBase(maintype, subtype)
+                        part.set_payload(att_bytes)
+                        encoders.encode_base64(part)
+                        part.add_header("Content-Disposition", "attachment", filename=att_name)
+                        msg.attach(part)
+                    else:
+                        msg = content_msg
+
                     msg["Subject"] = subj
                     msg["From"] = formataddr((from_name, username)) if from_name else username
                     msg["To"] = c["email"]

@@ -4850,6 +4850,87 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("campRecipientList", "campCustomEmails", "campSelectedCount", "bulkEmailSelectedBtn"):
             self.assertIn(tok, idx_html)
 
+    def test_58_msf_executive_email_template_and_optional_flyer(self):
+        from unittest.mock import patch
+        import campaigns
+
+        csrf = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Executive MSF GROUP presentation template seeded cleanly
+        tpls = self.client.get("/api/templates").get_json()["items"]
+        exec_tpl = next((t for t in tpls if "Présentation Officielle" in (t.get("name") or "") and "MSF GROUP" in (t.get("name") or "")), None)
+        self.assertIsNotNone(exec_tpl)
+        self.assertIn("{prenom}", exec_tpl["body"])
+        self.assertIn("/catalogue", exec_tpl["body"])
+        self.assertIn("MSF GROUP", exec_tpl["body"])
+
+        # 2. Flyers listing API returns existing flyers
+        flyers = self.client.get("/api/emailing/flyers").get_json()["items"]
+        self.assertGreaterEqual(len(flyers), 1)
+        self.assertTrue(any(f["filename"] == "workshop-avance-2027.jpg" for f in flyers))
+
+        # 3. Path traversal blocked
+        r_bad = self.client.post(
+            "/api/campaigns/send",
+            headers=csrf,
+            json={"subject": "S", "body": "B", "custom_emails": "ok@msf.tg", "flyer_filename": "../../app.py"},
+        )
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "username": "t@msf.tg"}):
+            r_bad = self.client.post(
+                "/api/campaigns/send",
+                headers=csrf,
+                json={"subject": "S", "body": "B", "custom_emails": "ok@msf.tg", "flyer_filename": "../../app.py"},
+            )
+        self.assertEqual(r_bad.status_code, 400)
+
+        # 4. Send WITHOUT flyer -> 0 attachments
+        captured = []
+
+        def fake_tx(smtp_acc, msg, to_email):
+            captured.append((to_email, msg, campaigns._extract_msg_attachments(msg)))
+
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "username": "t@msf.tg", "from_name": "MSF GROUP"}), \
+             patch("campaigns._smtp_transmit", side_effect=fake_tx):
+            r_no_flyer = self.client.post(
+                "/api/campaigns/send",
+                headers=csrf,
+                json={
+                    "subject": exec_tpl["subject"],
+                    "body": exec_tpl["body"],
+                    "custom_emails": "ceo@client.tg",
+                },
+            )
+        self.assertEqual(r_no_flyer.status_code, 200)
+        self.assertFalse(r_no_flyer.get_json()["flyer_attached"])
+        self.assertEqual(len(captured[0][2]), 0)
+
+        # 5. Send WITH flyer -> 1 real MIME attachment + inline image HTML
+        captured.clear()
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "username": "t@msf.tg", "from_name": "MSF GROUP"}), \
+             patch("campaigns._smtp_transmit", side_effect=fake_tx):
+            r_with_flyer = self.client.post(
+                "/api/campaigns/send",
+                headers=csrf,
+                json={
+                    "subject": exec_tpl["subject"],
+                    "body": exec_tpl["body"],
+                    "custom_emails": "dg@client.tg",
+                    "flyer_filename": "workshop-avance-2027.jpg",
+                    "embed_flyer_inline": True,
+                },
+            )
+        self.assertEqual(r_with_flyer.status_code, 200)
+        self.assertTrue(r_with_flyer.get_json()["flyer_attached"])
+        self.assertEqual(len(captured[0][2]), 1)
+        self.assertEqual(captured[0][2][0]["filename"], "workshop-avance-2027.jpg")
+        _, _, html_part = campaigns._extract_msg_parts(captured[0][1])
+        self.assertIn("workshop-avance-2027.jpg", html_part)
+
+        # 6. UI markers
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("campFlyerSelect", "campFlyerUploadBtn", "loadMsfPresentationBtn", "previewEmailBtn", "emailPreviewModal"):
+            self.assertIn(tok, idx_html)
+
 
 if __name__ == "__main__":
     unittest.main()

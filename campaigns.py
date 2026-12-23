@@ -389,35 +389,61 @@ def _extract_msg_parts(msg: Any) -> Tuple[str, str, str]:
     return subject, plain_body, html_body
 
 
+def _extract_msg_attachments(msg: Any) -> List[Dict[str, str]]:
+    """Extract non-text file attachments from a MIME message as base64 dicts."""
+    import base64 as _b64
+
+    atts: List[Dict[str, str]] = []
+    if not msg.is_multipart():
+        return atts
+    for part in msg.walk():
+        disp = (part.get("Content-Disposition") or "").lower()
+        fname = part.get_filename()
+        if fname or "attachment" in disp:
+            raw = part.get_payload(decode=True)
+            if not raw:
+                continue
+            atts.append({
+                "filename": _clean_header(fname or "piece-jointe"),
+                "mime_type": part.get_content_type() or "application/octet-stream",
+                "content_b64": _b64.b64encode(raw).decode("ascii"),
+            })
+    return atts
+
+
 def _send_via_http_api(
     http_acc: Dict[str, Any],
     to_email: str,
     subject: str,
     plain_body: str,
     html_body: str,
+    attachments: Optional[List[Dict[str, str]]] = None,
 ) -> None:
     provider = (http_acc.get("provider") or "brevo").strip().lower()
     from_email = _clean_header(http_acc.get("username") or http_acc.get("from_email") or DEFAULT_FROM_EMAIL)
     from_name = _clean_header(http_acc.get("from_name") or "MSF GROUP")
     api_key = (http_acc.get("api_key") or "").strip()
     webhook_url = (http_acc.get("webhook_url") or "").strip()
+    atts = attachments or []
 
     if provider == "gas_webhook":
         if not webhook_url.startswith("https://"):
             raise RuntimeError("URL Web App Google Apps Script manquante ou invalide (doit commencer par https://).")
-        resp = requests.post(
-            webhook_url,
-            json={
-                "secret": api_key,
-                "to": to_email,
-                "subject": subject,
-                "text": plain_body,
-                "html": html_body,
-                "from_name": from_name,
-                "reply_to": from_email,
-            },
-            timeout=20,
-        )
+        gas_payload: Dict[str, Any] = {
+            "secret": api_key,
+            "to": to_email,
+            "subject": subject,
+            "text": plain_body,
+            "html": html_body,
+            "from_name": from_name,
+            "reply_to": from_email,
+        }
+        if atts:
+            gas_payload["attachments"] = [
+                {"filename": a["filename"], "mimeType": a["mime_type"], "contentBase64": a["content_b64"]}
+                for a in atts
+            ]
+        resp = requests.post(webhook_url, json=gas_payload, timeout=25)
         if not resp.ok:
             raise RuntimeError(f"Relais Gmail Apps Script HTTP {resp.status_code} : {(resp.text or '')[:180]}")
         try:
@@ -435,17 +461,20 @@ def _send_via_http_api(
         sender_obj = {"email": from_email}
         if from_name:
             sender_obj["name"] = from_name
+        brevo_payload: Dict[str, Any] = {
+            "sender": sender_obj,
+            "to": [{"email": to_email}],
+            "subject": subject,
+            "htmlContent": html_body,
+            "textContent": plain_body,
+        }
+        if atts:
+            brevo_payload["attachment"] = [{"name": a["filename"], "content": a["content_b64"]} for a in atts]
         resp = requests.post(
             "https://api.brevo.com/v3/smtp/email",
             headers={"api-key": api_key, "Accept": "application/json", "Content-Type": "application/json"},
-            json={
-                "sender": sender_obj,
-                "to": [{"email": to_email}],
-                "subject": subject,
-                "htmlContent": html_body,
-                "textContent": plain_body,
-            },
-            timeout=20,
+            json=brevo_payload,
+            timeout=25,
         )
         if not resp.ok:
             raise RuntimeError(f"Brevo API HTTP {resp.status_code} : {(resp.text or '')[:220]}")
@@ -453,17 +482,20 @@ def _send_via_http_api(
 
     if provider == "resend":
         from_hdr = formataddr((from_name, from_email)) if from_name else from_email
+        resend_payload: Dict[str, Any] = {
+            "from": from_hdr,
+            "to": [to_email],
+            "subject": subject,
+            "html": html_body,
+            "text": plain_body,
+        }
+        if atts:
+            resend_payload["attachments"] = [{"filename": a["filename"], "content": a["content_b64"]} for a in atts]
         resp = requests.post(
             "https://api.resend.com/emails",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "from": from_hdr,
-                "to": [to_email],
-                "subject": subject,
-                "html": html_body,
-                "text": plain_body,
-            },
-            timeout=20,
+            json=resend_payload,
+            timeout=25,
         )
         if not resp.ok:
             raise RuntimeError(f"Resend API HTTP {resp.status_code} : {(resp.text or '')[:220]}")
@@ -473,19 +505,25 @@ def _send_via_http_api(
         from_obj = {"email": from_email}
         if from_name:
             from_obj["name"] = from_name
+        sg_payload: Dict[str, Any] = {
+            "personalizations": [{"to": [{"email": to_email}]}],
+            "from": from_obj,
+            "subject": subject,
+            "content": [
+                {"type": "text/plain", "value": plain_body},
+                {"type": "text/html", "value": html_body},
+            ],
+        }
+        if atts:
+            sg_payload["attachments"] = [
+                {"content": a["content_b64"], "filename": a["filename"], "type": a["mime_type"], "disposition": "attachment"}
+                for a in atts
+            ]
         resp = requests.post(
             "https://api.sendgrid.com/v3/mail/send",
             headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            json={
-                "personalizations": [{"to": [{"email": to_email}]}],
-                "from": from_obj,
-                "subject": subject,
-                "content": [
-                    {"type": "text/plain", "value": plain_body},
-                    {"type": "text/html", "value": html_body},
-                ],
-            },
-            timeout=20,
+            json=sg_payload,
+            timeout=25,
         )
         if not resp.ok:
             raise RuntimeError(f"SendGrid API HTTP {resp.status_code} : {(resp.text or '')[:220]}")
@@ -543,7 +581,8 @@ def _smtp_transmit(smtp_acc: Dict[str, Any], msg: Any, to_email: str) -> None:
     """Transmit a built MIME message over Cloud HTTPS API (port 443) or classic SMTP."""
     if smtp_acc.get("transport") == "http":
         subj, plain_body, html_body = _extract_msg_parts(msg)
-        _send_via_http_api(smtp_acc, to_email, subj, plain_body, html_body)
+        atts = _extract_msg_attachments(msg)
+        _send_via_http_api(smtp_acc, to_email, subj, plain_body, html_body, attachments=atts)
         return
     server, username = open_smtp_connection(smtp_acc)
     try:

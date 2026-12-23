@@ -4470,7 +4470,8 @@ Virement</textarea></label>
             <div class="card" style="padding:18px;">
               <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap;">
                 <h3 style="margin:0;">Modèles & Rédaction</h3>
-                <div style="display:flex;gap:6px;">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-secondary btn-sm" id="loadMsfPresentationBtn">🏢 Modèle Présentation MSF</button>
                   <button type="button" class="btn btn-primary btn-sm" id="openQuickDirectEmailBtn">✉️ Email Direct (1-à-1)</button>
                   <button class="btn btn-ghost btn-sm" id="newTemplateBtn">+ Nouveau</button>
                 </div>
@@ -4502,8 +4503,30 @@ Virement</textarea></label>
                   <textarea id="tplBody" class="input hidden" rows="8"></textarea>
                 </label>
               </div>
-              <div style="display:flex;gap:8px;margin-top:12px;">
+              <div style="margin-top:12px;border:1px solid #cbd5e1;border-radius:10px;padding:10px 12px;background:#f8fafc;">
+                <div style="font-size:12px;font-weight:700;color:#02283d;margin-bottom:6px;">📎 Joindre un flyer (optionnel — image JPG/PNG/WEBP ou PDF)</div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                  <select id="campFlyerSelect" class="select" style="flex:1;min-width:200px;">
+                    <option value="">— Aucun flyer (email sobre sans pièce jointe) —</option>
+                  </select>
+                  <button type="button" class="btn btn-secondary btn-sm" id="campFlyerUploadBtn">⬆ Importer</button>
+                  <input type="file" id="campFlyerFile" accept=".jpg,.jpeg,.png,.webp,.pdf" class="hidden" />
+                </div>
+                <div id="campFlyerPreviewWrap" class="hidden" style="margin-top:10px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;background:#fff;border:1px solid #e2e8f0;border-radius:8px;padding:8px 10px;">
+                  <img id="campFlyerThumb" src="" alt="Aperçu flyer" style="width:54px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #cbd5e1;" />
+                  <div style="flex:1;min-width:160px;font-size:12px;">
+                    <div id="campFlyerName" style="font-weight:700;color:#0f172a;"></div>
+                    <label style="display:flex;align-items:center;gap:6px;margin-top:4px;color:#475569;cursor:pointer;">
+                      <input type="checkbox" id="campFlyerInline" checked />
+                      <span>Afficher aussi le visuel dans le corps du mail</span>
+                    </label>
+                  </div>
+                  <button type="button" class="btn btn-ghost btn-sm" id="campFlyerClearBtn">✕ Retirer</button>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;">
                 <button class="btn btn-secondary" id="saveTemplateBtn">💾 Enregistrer modèle</button>
+                <button type="button" class="btn btn-ghost" id="previewEmailBtn">👁️ Aperçu rendu</button>
               </div>
             </div>
 
@@ -5879,6 +5902,23 @@ Virement</textarea></label>
             <div id="topsWaBubble" class="tops-wa-bubble"></div>
           </div>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Email Final Render Preview Modal -->
+  <div class="modal-backdrop hidden" id="emailPreviewModal">
+    <div class="modal" style="max-width:720px;">
+      <div class="modal-header">
+        <h2>👁️ Aperçu du Mail (Rendu Final)</h2>
+        <button type="button" class="icon-btn" id="closeEmailPreviewBtn">✕</button>
+      </div>
+      <div class="modal-body" style="max-height:80vh;overflow-y:auto;">
+        <div style="padding:10px 12px;background:#f1f5f9;border-radius:8px;font-size:13px;margin-bottom:10px;">
+          <strong>Objet :</strong> <span id="epSubject"></span><br/>
+          <span style="font-size:12px;color:#475569;"><strong>Pièce jointe :</strong> <span id="epFlyerStatus">Aucune</span></span>
+        </div>
+        <iframe id="emailPreviewFrame" style="width:100%;height:480px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;" sandbox="allow-same-origin"></iframe>
       </div>
     </div>
   </div>

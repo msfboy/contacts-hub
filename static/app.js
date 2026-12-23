@@ -200,7 +200,7 @@ function switchTab(tab) {
   if (tab === "gdrive" && !state.driveLoaded) loadDriveFiles();
   if (tab === "local" && !state.localLoaded) initLocalBrowser();
   if (tab === "connectors") loadWebhookInfo();
-  if (tab === "emailing") { loadTemplates(); loadSmtp(); loadCampaignRecipients(); }
+  if (tab === "emailing") { loadTemplates(); loadSmtp(); loadCampaignRecipients(); loadEmailingFlyers(); }
   if (tab === "growth") loadGrowthHub();
   if (tab === "cba-network") loadCbaNetworkHub();
   if (tab === "history") loadHistory();
@@ -3289,6 +3289,110 @@ $("openMailtoBtn").addEventListener("click", async () => {
   window.location.href = `mailto:?bcc=${encodeURIComponent(emails.join(","))}&subject=${subj}&body=${body}`;
 });
 
+let _emailingFlyers = [];
+
+function _updateCampFlyerPreview() {
+  const fn = $("campFlyerSelect")?.value || "";
+  const wrap = $("campFlyerPreviewWrap");
+  if (!wrap) return;
+  if (!fn) {
+    wrap.classList.add("hidden");
+    wrap.style.display = "none";
+    return;
+  }
+  const meta = _emailingFlyers.find((x) => x.filename === fn);
+  const url = meta ? meta.url : `/static/flyers/${fn}`;
+  const isImg = meta ? meta.is_image : /\.(jpe?g|png|webp)$/i.test(fn);
+  if ($("campFlyerName")) $("campFlyerName").textContent = meta ? `${meta.label} (${meta.size_kb} Ko)` : fn;
+  const thumb = $("campFlyerThumb");
+  if (thumb) {
+    if (isImg) { thumb.src = url; thumb.style.display = "block"; }
+    else { thumb.style.display = "none"; }
+  }
+  wrap.classList.remove("hidden");
+  wrap.style.display = "flex";
+}
+
+async function loadEmailingFlyers(selectFilename = "") {
+  const sel = $("campFlyerSelect");
+  if (!sel) return;
+  try {
+    const data = await api("/api/emailing/flyers");
+    _emailingFlyers = data.items || [];
+    const cur = selectFilename || sel.value || "";
+    sel.innerHTML =
+      '<option value="">— Aucun flyer (email sobre sans pièce jointe) —</option>' +
+      _emailingFlyers.map((f) => `<option value="${esc(f.filename)}">${f.is_image ? "🖼️" : "📄"} ${esc(f.label)} (${f.size_kb} Ko)</option>`).join("");
+    if (cur && _emailingFlyers.some((x) => x.filename === cur)) sel.value = cur;
+    _updateCampFlyerPreview();
+  } catch (_) {}
+}
+
+$("campFlyerSelect")?.addEventListener("change", _updateCampFlyerPreview);
+$("campFlyerClearBtn")?.addEventListener("click", () => {
+  if ($("campFlyerSelect")) $("campFlyerSelect").value = "";
+  _updateCampFlyerPreview();
+});
+$("campFlyerUploadBtn")?.addEventListener("click", () => $("campFlyerFile")?.click());
+$("campFlyerFile")?.addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  const fd = new FormData();
+  fd.append("file", file);
+  try {
+    const res = await fetch("/api/emailing/flyers/upload", {
+      method: "POST",
+      headers: { "X-CSRF-Token": state.csrfToken || "" },
+      body: fd,
+    });
+    const d = await res.json();
+    if (!res.ok || !d.ok) throw new Error(d.error || "Erreur d'import");
+    toast(`Flyer « ${d.label} » importé et sélectionné !`, "success");
+    await loadEmailingFlyers(d.filename);
+  } catch (err) {
+    toast(err.message, "error");
+  } finally {
+    e.target.value = "";
+  }
+});
+
+$("loadMsfPresentationBtn")?.addEventListener("click", async () => {
+  if (!state.templates.length) {
+    try { await loadTemplates(); } catch (_) {}
+  }
+  const tpl = state.templates.find((t) => /Présentation Officielle.*MSF GROUP/i.test(t.name || ""));
+  if (!tpl) return toast("Modèle introuvable — actualisez la page.", "error");
+  selectTemplate(tpl.id);
+  toast("Modèle officiel MSF GROUP chargé ! Ajoutez un flyer si souhaité.", "success");
+});
+
+$("previewEmailBtn")?.addEventListener("click", () => {
+  const subjRaw = ($("tplSubject")?.value || "").trim() || "(Sans objet)";
+  const bodyRaw = ($("tplBody")?.value || "").trim();
+  const sampleReplace = (s) => s
+    .replace(/\{prenom\}|\{prénom\}/gi, "Jean")
+    .replace(/\{nom\}/gi, "Dupont")
+    .replace(/\{nom_complet\}/gi, "Jean Dupont")
+    .replace(/\{entreprise\}/gi, "Votre Entreprise");
+  const subj = sampleReplace(subjRaw);
+  const bodyRendered = sampleReplace(bodyRaw);
+  const isHtml = /<[a-z][\s\S]*>/i.test(bodyRendered);
+  let htmlContent = isHtml ? sanitizeHtml(bodyRendered) : esc(bodyRendered).replace(/\n/g, "<br>");
+  const flyerFn = $("campFlyerSelect")?.value || "";
+  const inline = Boolean($("campFlyerInline")?.checked);
+  if (flyerFn && inline && /\.(jpe?g|png|webp)$/i.test(flyerFn)) {
+    htmlContent += `<div style="margin:20px auto 8px;max-width:560px;text-align:center;"><img src="/static/flyers/${encodeURIComponent(flyerFn)}" style="max-width:100%;height:auto;border-radius:10px;border:1px solid #e2e8f0;" /></div>`;
+  }
+  if ($("epSubject")) $("epSubject").textContent = subj;
+  if ($("epFlyerStatus")) $("epFlyerStatus").textContent = flyerFn ? `${flyerFn}${inline ? " (pièce jointe + visuel)" : " (pièce jointe uniquement)"}` : "Aucune (email sobre)";
+  const frame = $("emailPreviewFrame");
+  if (frame) {
+    frame.srcdoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/></head><body style="margin:0;padding:12px;font-family:Arial,sans-serif;background:#f8fafc;">${htmlContent}</body></html>`;
+  }
+  $("emailPreviewModal")?.classList.remove("hidden");
+});
+$("closeEmailPreviewBtn")?.addEventListener("click", () => $("emailPreviewModal")?.classList.add("hidden"));
+
 $("sendCampaignBtn").addEventListener("click", async () => {
   const { custom, total } = updateCampaignSelectedCount();
   if (total === 0) {
@@ -3299,7 +3403,11 @@ $("sendCampaignBtn").addEventListener("click", async () => {
   if (!subj || !body) {
     return toast("Veuillez renseigner l'objet et le message.", "error");
   }
-  if (!confirm(`Envoyer cet email à ${total} adresse(s) sélectionnée(s) ?`)) return;
+  const flyerFn = $("campFlyerSelect")?.value || "";
+  const confirmMsg = flyerFn
+    ? `Envoyer cet email avec le flyer « ${flyerFn} » à ${total} adresse(s) sélectionnée(s) ?`
+    : `Envoyer cet email sobre (sans flyer) à ${total} adresse(s) sélectionnée(s) ?`;
+  if (!confirm(confirmMsg)) return;
   $("sendCampaignBtn").disabled = true;
   $("sendCampaignBtn").textContent = "Envoi en cours…";
   try {
@@ -3315,9 +3423,11 @@ $("sendCampaignBtn").addEventListener("click", async () => {
         max_recipients: Number($("campMax").value || 50),
         selected_ids: [...state.campSelectedIds],
         custom_emails: custom,
+        flyer_filename: flyerFn,
+        embed_flyer_inline: Boolean($("campFlyerInline")?.checked),
       }),
     });
-    toast(`Campagne envoyée : ${res.sent} email(s) envoyé(s), ${res.errors.length} erreur(s).`, "success");
+    toast(`Campagne envoyée : ${res.sent} email(s) envoyé(s)${res.flyer_attached ? " (avec flyer)" : ""}, ${res.errors.length} erreur(s).`, "success");
     refreshAll();
   } catch (e) {
     toast(e.message, "error");

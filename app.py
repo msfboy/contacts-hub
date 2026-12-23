@@ -2028,6 +2028,85 @@ def api_test_smtp():
     return jsonify(res)
 
 
+_FLYER_ALLOWED_EXT = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
+
+
+def _flyers_dir() -> str:
+    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "flyers")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def _resolve_safe_flyer_path(filename: str) -> str | None:
+    raw = (filename or "").strip()
+    if not raw or "/" in raw or "\\" in raw or ".." in raw:
+        return None
+    safe = os.path.basename(raw)
+    if safe != raw:
+        return None
+    ext = os.path.splitext(safe)[1].lower()
+    if ext not in _FLYER_ALLOWED_EXT:
+        return None
+    fdir = os.path.realpath(_flyers_dir())
+    full = os.path.realpath(os.path.join(fdir, safe))
+    if not full.startswith(fdir + os.sep) or not os.path.isfile(full):
+        return None
+    return full
+
+
+def _flyer_label(filename: str) -> str:
+    stem = os.path.splitext(filename)[0]
+    return stem.replace("-", " ").replace("_", " ").strip().title()
+
+
+@app.route("/api/emailing/flyers", methods=["GET"])
+def api_list_emailing_flyers():
+    fdir = _flyers_dir()
+    items = []
+    for fn in sorted(os.listdir(fdir)):
+        ext = os.path.splitext(fn)[1].lower()
+        if ext not in _FLYER_ALLOWED_EXT:
+            continue
+        full = os.path.join(fdir, fn)
+        if not os.path.isfile(full):
+            continue
+        items.append({
+            "filename": fn,
+            "label": _flyer_label(fn),
+            "url": f"/static/flyers/{fn}",
+            "is_image": ext in (".jpg", ".jpeg", ".png", ".webp"),
+            "size_kb": max(1, round(os.path.getsize(full) / 1024)),
+        })
+    return jsonify({"items": items})
+
+
+@app.route("/api/emailing/flyers/upload", methods=["POST"])
+def api_upload_emailing_flyer():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"ok": False, "error": "Aucun fichier sélectionné."}), 400
+    safe = secure_filename(f.filename)
+    ext = os.path.splitext(safe)[1].lower()
+    if not safe or ext not in _FLYER_ALLOWED_EXT:
+        return jsonify({"ok": False, "error": "Format non autorisé (JPG, PNG, WEBP ou PDF uniquement)."}), 400
+    raw = f.read()
+    if not raw:
+        return jsonify({"ok": False, "error": "Fichier vide."}), 400
+    if len(raw) > 8 * 1024 * 1024:
+        return jsonify({"ok": False, "error": "Fichier trop volumineux (max 8 Mo)."}), 400
+    dest = os.path.join(_flyers_dir(), safe)
+    with open(dest, "wb") as out_f:
+        out_f.write(raw)
+    return jsonify({
+        "ok": True,
+        "filename": safe,
+        "label": _flyer_label(safe),
+        "url": f"/static/flyers/{safe}",
+        "is_image": ext in (".jpg", ".jpeg", ".png", ".webp"),
+        "size_kb": max(1, round(len(raw) / 1024)),
+    }), 201
+
+
 @app.route("/api/campaigns/recipients", methods=["GET"])
 def api_campaign_recipients():
     tag = (request.args.get("tag") or "").strip()
@@ -2158,9 +2237,30 @@ def api_send_campaign():
     if not contacts:
         return jsonify({"error": "Aucun contact éligible trouvé avec ces filtres ou cette sélection."}), 400
 
+    flyer_filename = (data.get("flyer_filename") or "").strip()
+    embed_flyer_inline = bool(data.get("embed_flyer_inline", True))
+    attachment_path: str | None = None
+    embed_flyer_url: str | None = None
+    if flyer_filename:
+        attachment_path = _resolve_safe_flyer_path(flyer_filename)
+        if not attachment_path:
+            return jsonify({"error": "Flyer introuvable ou format non autorisé."}), 400
+        ext_low = os.path.splitext(flyer_filename)[1].lower()
+        if ext_low in (".jpg", ".jpeg", ".png", ".webp"):
+            embed_flyer_url = f"{_public_base_url(ws_id)}/static/flyers/{flyer_filename}"
+
     try:
-        res = services.send_campaign_smtp(contacts, subject, body, cfg_acc)
+        res = services.send_campaign_smtp(
+            contacts,
+            subject,
+            body,
+            cfg_acc,
+            attachment_path=attachment_path,
+            embed_flyer_url=embed_flyer_url,
+            include_flyer_inline=embed_flyer_inline,
+        )
         res["targeted"] = len(contacts)
+        res["flyer_attached"] = bool(attachment_path)
         return jsonify(res)
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
