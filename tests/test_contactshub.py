@@ -4744,6 +4744,56 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok_ui in ("csCensusTbody", "copyCsOfferUrlBtn", "copyCsCensusUrlBtn", "app.js?v=20261221-commerce-suite"):
             self.assertIn(tok_ui, idx_html)
 
+    def test_56_payment_qr_codes_mixx_and_flooz(self):
+        # 1. Both original QR assets serve HTTP 200
+        for fp in ("/static/payments/qr-mixx-by-yas.jpg", "/static/payments/qr-flooz.jpg"):
+            r = self.client.get(fp)
+            self.assertEqual(r.status_code, 200)
+            r.close()
+
+        # 2. Public /payer page works even when auth_enabled='1'
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            r_pay = self.client.get("/payer?amount=25000&label=Formation+IA&ref=DEV-QR-1")
+            self.assertEqual(r_pay.status_code, 200)
+            html = r_pay.get_data(as_text=True)
+            for tok in ("qr-mixx-by-yas.jpg", "qr-flooz.jpg", "+22871636346", "66b2ea38-5d83-4e84-b3d7-e7470b5407dc", "YAO OSSENTINI MAWOUGNA", "25 000 FCFA"):
+                self.assertIn(tok, html)
+
+            # 3. Public payment declaration endpoint creates/updates contact and returns WA link
+            r_dec = self.client.post(
+                "/api/public/payment-declare",
+                json={
+                    "payer_name": "Koffi QR Test",
+                    "payer_phone": "+22890998877",
+                    "operator": "Mixx by Yas",
+                    "amount": 25000,
+                    "label": "Formation IA",
+                    "payment_ref": "TX-QR-991",
+                },
+            )
+            self.assertEqual(r_dec.status_code, 201)
+            dj = r_dec.get_json()
+            self.assertTrue(dj["ok"])
+            self.assertTrue(dj["declaration_ref"].startswith("QR-"))
+            self.assertIn("wa.me/22878261096", dj["wa_confirm_url"])
+
+            # 4. Catalog & Commerce Suite offer expose both QR codes
+            cat_html = self.client.get("/catalogue").get_data(as_text=True)
+            self.assertIn("qr-mixx-by-yas.jpg", cat_html)
+            self.assertIn("qr-flooz.jpg", cat_html)
+            off_html = self.client.get("/offre-gestion-commerce").get_data(as_text=True)
+            self.assertIn("qr-mixx-by-yas.jpg", off_html)
+            self.assertIn("qr-flooz.jpg", off_html)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
+        idx_html = self.client.get("/").get_data(as_text=True)
+        self.assertIn("/payer", idx_html)
+        self.assertIn("+22871636346", idx_html)
+
 
 if __name__ == "__main__":
     unittest.main()

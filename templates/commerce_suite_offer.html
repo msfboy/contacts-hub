@@ -290,6 +290,8 @@
         <button type="submit" class="btn btn-primary" id="dmSubmitBtn" style="width:100%;justify-content:center;padding:13px;font-size:15px;">🚀 Réserver ma Démo Gratuite</button>
       </form>
       <div id="demoOk" class="ok-box"></div>
+      {% set qr_compact = true %}{% set qr_label = 'MSF Commerce Suite Mini-App' %}
+      {% include '_payment_qr_box.html' %}
     </div>
   </div>
 

@@ -222,6 +222,8 @@ PUBLIC_PREFIXES = (
     "/plaquettes-commerce",
     "/recensement-commerce",
     "/api/public/commerce-census",
+    "/payer",
+    "/api/public/payment-declare",
 )
 
 CSRF_EXEMPT_PREFIXES = (
@@ -260,6 +262,8 @@ CSRF_EXEMPT_PREFIXES = (
     "/mini-app",
     "/recensement-commerce",
     "/api/public/commerce-census",
+    "/payer",
+    "/api/public/payment-declare",
 )
 
 ADMIN_ONLY_PREFIXES = (
@@ -7383,6 +7387,93 @@ def api_commerce_suite_census_create_quote(cid: int):
         return jsonify(res), 400
     _log_audit("commerce_census_quote", f"census_id={cid} quote_id={res['quote']['id']}")
     return jsonify(res), 201
+
+
+@app.route("/payer", methods=["GET"])
+def public_payment_qr_page():
+    ws_id = _active_ws_id()
+    return render_template(
+        "pay_qr_public.html",
+        workspace=db.get_workspace(ws_id),
+        prefill_amount=(request.args.get("amount") or "").strip()[:20],
+        prefill_label=(request.args.get("label") or "").strip()[:160],
+        prefill_ref=(request.args.get("ref") or "").strip()[:80],
+        prefill_name=(request.args.get("name") or "").strip()[:120],
+        prefill_phone=(request.args.get("phone") or "").strip()[:40],
+    )
+
+
+@app.route("/api/public/payment-declare", methods=["POST"])
+def api_public_payment_declare():
+    if not _check_rate_limit("pay_qr_declare", max_hits=20, window_sec=60):
+        return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
+    ws_id = _active_ws_id()
+    data = request.get_json(force=True, silent=True) or {}
+    payer_name = (data.get("payer_name") or "").strip()[:120]
+    payer_phone = (data.get("payer_phone") or "").strip()[:40]
+    operator = (data.get("operator") or "Mixx by Yas").strip()[:40]
+    if operator not in ("Mixx by Yas", "Flooz"):
+        operator = "Mixx by Yas"
+    label = (data.get("label") or "Paiement MSF GROUP").strip()[:160]
+    pay_ref = (data.get("payment_ref") or "").strip()[:80]
+    try:
+        amount = float(data.get("amount") or 0)
+    except Exception:
+        amount = 0.0
+    if not payer_name or not payer_phone or amount <= 0:
+        return jsonify({"ok": False, "error": "Nom, numéro WhatsApp et montant (> 0) sont obligatoires."}), 400
+
+    norm_phone = wa_client.format_plus_phone(payer_phone) or payer_phone
+    decl_ref = f"QR-{datetime.now().strftime('%y%m%d')}-{secrets.token_hex(2).upper()}"
+    now = datetime.now().isoformat(timespec="seconds")
+    note_line = f"[Paiement QR {decl_ref}] {operator} · {int(round(amount)):,} FCFA · {label}".replace(",", " ")
+    if pay_ref:
+        note_line += f" · Réf. {pay_ref}"
+
+    with db.get_conn() as conn:
+        cid = wa_client.find_contact_id_by_phone(conn, norm_phone)
+        if cid:
+            cur_row = conn.execute("SELECT notes, tags FROM contacts WHERE id = ?", (cid,)).fetchone()
+            old_notes = (cur_row["notes"] or "").strip() if cur_row else ""
+            old_tags = (cur_row["tags"] or "").strip() if cur_row else ""
+            new_notes = f"{old_notes}\n{note_line}".strip()[:2000]
+            tag_set = {t.strip() for t in f"{old_tags},paiement-qr".split(",") if t.strip()}
+            conn.execute(
+                "UPDATE contacts SET notes = ?, tags = ?, updated_at = ? WHERE id = ?",
+                (new_notes, ",".join(sorted(tag_set)), now, cid),
+            )
+        else:
+            parts = payer_name.split(None, 1)
+            fn = parts[0] if parts else payer_name
+            ln = parts[1] if len(parts) > 1 else ""
+            synth_email = f"qr.{secrets.token_hex(4)}@paiement.local"
+            conn.execute(
+                """
+                INSERT INTO contacts (email, first_name, last_name, full_name, phone, source_type, source_detail, status, email_type, tags, notes, deal_value, workspace_id, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, 'paiement_qr', ?, 'new', 'whatsapp', 'paiement-qr', ?, ?, ?, ?, ?)
+                """,
+                (synth_email, fn, ln, payer_name, norm_phone, f"{operator} · {label}", note_line, amount, ws_id, now, now),
+            )
+
+    _log_audit("qr_payment_declared", f"{decl_ref} {operator} {int(round(amount))} FCFA {payer_name} ({pay_ref or 'sans ref'})")
+    wa_msg = (
+        f"Bonjour MSF GROUP, j'ai effectué un paiement par QR Code ({operator}).\n"
+        f"• Déclaration : {decl_ref}\n"
+        f"• Nom : {payer_name}\n"
+        f"• Montant : {int(round(amount)):,} FCFA\n".replace(",", " ")
+        + f"• Objet : {label}\n"
+        + (f"• Réf. SMS : {pay_ref}\n" if pay_ref else "")
+        + "Je vous joins la capture d'écran pour validation."
+    )
+    from urllib.parse import quote as _url_quote
+    wa_confirm_url = f"https://wa.me/22878261096?text={_url_quote(wa_msg)}"
+    return jsonify({
+        "ok": True,
+        "declaration_ref": decl_ref,
+        "operator": operator,
+        "amount": amount,
+        "wa_confirm_url": wa_confirm_url,
+    }), 201
 
 
 if __name__ == "__main__":

@@ -231,10 +231,18 @@
           <a class="btn btn-green" href="{{ online_pay_url }}" target="_blank" rel="noopener noreferrer">💳 Payer mon
             solde</a>
           {% endif %}
+          <a class="btn btn-green" href="/payer?amount={{ summary.total_remaining|int }}&label=Solde+MSF+GROUP" target="_blank" rel="noopener noreferrer">📲 Payer par QR</a>
           <a class="btn btn-primary" href="/rdv" target="_blank">📅 Prendre RDV</a>
         </div>
       </div>
     </div>
+
+    {% if summary.total_remaining > 0 %}
+    <div class="card">
+      {% set qr_compact = false %}{% set qr_amount = summary.total_remaining %}{% set qr_label = 'Solde Client MSF GROUP' %}
+      {% include '_payment_qr_box.html' %}
+    </div>
+    {% endif %}
 
     <div class="card">
       <h2>🧾 Mes Reçus Officiels Signés</h2>

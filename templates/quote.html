@@ -425,6 +425,11 @@
       </div>
       {% endif %}
 
+      {% if quote.status != 'paid' %}
+      {% set qr_compact = false %}{% set qr_amount = quote.total_amount %}{% set qr_label = 'Devis ' ~ quote.quote_num %}
+      {% include '_payment_qr_box.html' %}
+      {% endif %}
+
       {% if quote.signed_at %}
       <div
         style="margin-top:20px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">

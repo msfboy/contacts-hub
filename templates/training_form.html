@@ -488,6 +488,8 @@
                 <input type="text" name="payment_ref" class="input" placeholder="Ex : TX-849201" />
               </div>
             </div>
+            {% set qr_compact = true %}{% set qr_label = cfg.title or 'Inscription Formation MSF GROUP' %}
+            {% include '_payment_qr_box.html' %}
           </div>
 
           <!-- SECTION 4: ENGAGEMENT & SIGNATURE -->

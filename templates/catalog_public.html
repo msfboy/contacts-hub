@@ -242,6 +242,19 @@
           <option value="Flooz">Flooz (Moov Money)</option>
           <option value="Espèces au centre">Espèces à Avédji Limousine</option>
         </select>
+        <div id="oQrPayBox" style="margin:10px 0 6px;padding:12px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;text-align:center;">
+          <div id="oQrMixx">
+            <div style="font-size:11px;font-weight:800;color:#003B73;margin-bottom:6px;">📲 Scannez pour payer via Mixx by Yas (TMoney)</div>
+            <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
+            <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">YAO OSSENTINI MAWOUGNA · <code>+22871636346</code></div>
+          </div>
+          <div id="oQrFlooz" style="display:none;">
+            <div style="font-size:11px;font-weight:800;color:#0B5D3B;margin-bottom:6px;">📲 Scannez pour payer via Flooz (Moov Money)</div>
+            <img src="/static/payments/qr-flooz.jpg" alt="QR Code Flooz" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
+            <div style="font-size:10.5px;color:#0B5D3B;word-break:break-all;margin-top:6px;"><code>66b2ea38-5d83-4e84-b3d7-e7470b5407dc</code></div>
+          </div>
+          <div style="margin-top:6px;font-size:11px;"><a href="/payer" target="_blank" rel="noopener" style="color:#006e89;font-weight:700;">Ouvrir les 2 QR Codes en grand ↗</a></div>
+        </div>
         <label>Réf. Transaction (optionnel)</label>
         <input id="oPayRef" placeholder="Si déjà payé" />
         <button type="submit" class="btn btn-gold" style="width:100%;margin-top:16px;" id="oSubmitBtn">✅ Valider ma commande</button>
@@ -409,6 +422,16 @@
         updateTotalPreview();
         modal.classList.add("open");
       });
+    });
+
+    document.getElementById("oPay").addEventListener("change", () => {
+      const m = document.getElementById("oPay").value;
+      const box = document.getElementById("oQrPayBox");
+      if (box) box.style.display = (m === "TMoney" || m === "Flooz") ? "block" : "none";
+      const mx = document.getElementById("oQrMixx");
+      const fl = document.getElementById("oQrFlooz");
+      if (mx) mx.style.display = m === "TMoney" ? "block" : "none";
+      if (fl) fl.style.display = m === "Flooz" ? "block" : "none";
     });
 
     document.getElementById("orderForm").addEventListener("submit", async (e) => {

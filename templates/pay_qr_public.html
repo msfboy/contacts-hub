@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Payer par QR Code (Mixx by Yas &amp; Flooz) — {{ workspace.name or 'MSF GROUP' }}</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --navy:#02283d; --cyan:#0095b6; --gold:#f59e0b; --mixx:#003B73; --flooz:#0B5D3B; --bg:#f1f5f9; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family:'Inter',system-ui,sans-serif; background:var(--bg); color:#0f172a; }
+    .hero { background:linear-gradient(135deg,#02283d 0%,#006e89 65%,#0095b6 100%); color:#fff; padding:30px 18px 46px; text-align:center; border-bottom:4px solid var(--gold); }
+    .hero-badge { display:inline-block; background:rgba(245,158,11,.2); border:1px solid rgba(250,204,21,.55); color:#fde68a; font-size:11.5px; font-weight:800; padding:4px 12px; border-radius:999px; letter-spacing:.04em; text-transform:uppercase; }
+    .hero h1 { font-family:'Plus Jakarta Sans',sans-serif; margin:10px 0 6px; font-size:clamp(22px,4vw,34px); }
+    .hero p { margin:0 auto; max-width:650px; color:#e0f2fe; font-size:14.5px; }
+    .wrap { max-width:980px; margin:-28px auto 48px; padding:0 16px; }
+    .summary-bar { background:#fff; border:2px solid var(--gold); border-radius:14px; padding:14px 18px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; box-shadow:0 10px 28px rgba(2,40,61,.12); margin-bottom:18px; }
+    .qr-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(290px,1fr)); gap:18px; margin-bottom:18px; }
+    .qr-card { background:#fff; border-radius:18px; padding:20px; text-align:center; box-shadow:0 8px 26px rgba(2,40,61,.08); border-top:6px solid var(--mixx); }
+    .qr-card.flooz { border-top-color:var(--flooz); }
+    .qr-pill { display:inline-block; font-size:12px; font-weight:800; padding:5px 14px; border-radius:999px; color:#fff; background:var(--mixx); margin-bottom:12px; }
+    .qr-card.flooz .qr-pill { background:linear-gradient(90deg,var(--flooz),#d97706); }
+    .qr-img { width:100%; max-width:300px; height:auto; border-radius:12px; border:1px solid #e2e8f0; display:block; margin:0 auto; background:#fff; }
+    .alias-box { background:#f8fafc; border:1px dashed #94a3b8; border-radius:10px; padding:9px 12px; margin:10px 0 12px; font-family:monospace; font-size:13px; color:#0f172a; word-break:break-all; }
+    .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:10px 14px; border-radius:10px; border:0; font-weight:700; font-size:13px; cursor:pointer; text-decoration:none; font-family:inherit; }
+    .btn-mixx { background:var(--mixx); color:#fff; }
+    .btn-flooz { background:var(--flooz); color:#fff; }
+    .btn-light { background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; }
+    .btn-gold { background:linear-gradient(135deg,#f59e0b,#d97706); color:#fff; }
+    .btn-wa { background:#16a34a; color:#fff; }
+    .card { background:#fff; border-radius:16px; padding:22px; box-shadow:0 8px 26px rgba(2,40,61,.08); border:1px solid #e2e8f0; }
+    .grid-2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+    label { display:block; font-size:12px; font-weight:700; color:#334155; margin-bottom:4px; }
+    .input, .select { width:100%; padding:10px 12px; border:1px solid #cbd5e1; border-radius:10px; font-size:14px; font-family:inherit; background:#f8fafc; }
+    .input:focus, .select:focus { outline:none; border-color:var(--cyan); background:#fff; }
+    .steps { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:10px; margin:0 0 18px; }
+    .step { background:#fff; border-radius:12px; padding:12px 14px; border:1px solid #e2e8f0; font-size:13px; }
+    .step strong { color:var(--navy); display:block; margin-bottom:2px; }
+    .ok-box { background:#ecfdf5; border:2px solid #10b981; color:#065f46; border-radius:14px; padding:18px; text-align:center; display:none; }
+    @media print {
+      .no-print { display:none !important; }
+      body { background:#fff; }
+      .hero { padding:16px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+      .wrap { margin:12px auto 0; }
+      .qr-card { box-shadow:none; border:1px solid #cbd5e1; page-break-inside:avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <span class="hero-badge">Paiement Officiel PI-SPI · {{ workspace.name or 'MSF GROUP' }}</span>
+    <h1>Payez en scannant nos QR Codes</h1>
+    <p>Règlement rapide, sécurisé et instantané par <strong>Mixx by Yas (TMoney)</strong> ou <strong>Flooz (Moov Money)</strong> — Formations, Livres, Devis, Événements &amp; Services.</p>
+  </header>
+
+  <main class="wrap">
+    {% if prefill_amount or prefill_label or prefill_ref %}
+    <div class="summary-bar">
+      <div>
+        <div style="font-size:11.5px;text-transform:uppercase;color:#b45309;font-weight:800;">Détails de votre règlement</div>
+        <strong style="font-size:16px;color:var(--navy);">{{ prefill_label or 'Prestation MSF GROUP' }}</strong>
+        {% if prefill_ref %}<span style="font-size:12px;color:#475569;"> · Réf. <code>{{ prefill_ref }}</code></span>{% endif %}
+      </div>
+      {% if prefill_amount %}
+      <div style="font-size:24px;font-weight:800;color:#02283d;">{{ "{:,.0f}".format(prefill_amount|float).replace(",", " ") }} FCFA</div>
+      {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="steps no-print">
+      <div class="step"><strong>1️⃣ Ouvrez votre app</strong>Mixx by Yas ou Flooz sur votre téléphone.</div>
+      <div class="step"><strong>2️⃣ Scannez le QR</strong>Ou copiez l'alias officiel ci-dessous pour effectuer le paiement.</div>
+      <div class="step"><strong>3️⃣ Confirmez ci-dessous</strong>Indiquez la référence reçue par SMS pour recevoir votre reçu officiel.</div>
+    </div>
+
+    <div class="qr-grid">
+      <div class="qr-card">
+        <div class="qr-pill">MIXX BY YAS · TMoney (PI-SPI)</div>
+        <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code paiement Mixx by Yas" class="qr-img" />
+        <div style="font-size:16px;font-weight:800;color:var(--mixx);margin-top:12px;">YAO OSSENTINI MAWOUGNA</div>
+        <div class="alias-box">Alias : +22871636346</div>
+        <div class="no-print" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-mixx" onclick="copyText('+22871636346', this)">📋 Copier l'alias</button>
+          <a href="/static/payments/qr-mixx-by-yas.jpg" download="MSF-GROUP-QR-Mixx-by-Yas.jpg" class="btn btn-light">⬇️ Télécharger</a>
+        </div>
+      </div>
+
+      <div class="qr-card flooz">
+        <div class="qr-pill">FLOOZ · Moov Money (PI-SPI)</div>
+        <img src="/static/payments/qr-flooz.jpg" alt="QR Code paiement Flooz" class="qr-img" />
+        <div style="font-size:16px;font-weight:800;color:var(--flooz);margin-top:12px;">Flooz PI-SPI Officiel</div>
+        <div class="alias-box">66b2ea38-5d83-4e84-b3d7-e7470b5407dc</div>
+        <div class="no-print" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
+          <button type="button" class="btn btn-flooz" onclick="copyText('66b2ea38-5d83-4e84-b3d7-e7470b5407dc', this)">📋 Copier l'alias</button>
+          <a href="/static/payments/qr-flooz.jpg" download="MSF-GROUP-QR-Flooz.jpg" class="btn btn-light">⬇️ Télécharger</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="no-print" style="text-align:center;margin-bottom:20px;">
+      <button type="button" class="btn btn-light" onclick="window.print()">🖨️ Imprimer Chevalet Caisse (A4)</button>
+      <a href="/catalogue" class="btn btn-light" style="margin-left:8px;">🛍️ Retour Catalogue</a>
+    </div>
+
+    <div class="card no-print">
+      <h2 style="margin:0 0 6px;font-family:'Plus Jakarta Sans',sans-serif;font-size:20px;color:var(--navy);">✅ Confirmer mon paiement</h2>
+      <p style="margin:0 0 14px;font-size:13.5px;color:#475569;">Une fois le scan effectué, déclarez votre règlement ici afin que l'équipe MSF GROUP valide votre commande et émette votre reçu officiel.</p>
+
+      <div id="payOkBox" class="ok-box"></div>
+
+      <form id="payDeclareForm">
+        <div class="grid-2" style="margin-bottom:12px;">
+          <div>
+            <label for="pdName">Nom &amp; Prénom *</label>
+            <input id="pdName" class="input" required value="{{ prefill_name }}" placeholder="Ex: Koffi Mensah" />
+          </div>
+          <div>
+            <label for="pdPhone">Téléphone WhatsApp *</label>
+            <input id="pdPhone" class="input" required value="{{ prefill_phone }}" placeholder="+228 90 00 00 00" />
+          </div>
+          <div>
+            <label for="pdOp">Opérateur utilisé *</label>
+            <select id="pdOp" class="select">
+              <option value="Mixx by Yas">Mixx by Yas (TMoney)</option>
+              <option value="Flooz">Flooz (Moov Money)</option>
+            </select>
+          </div>
+          <div>
+            <label for="pdAmount">Montant payé (FCFA) *</label>
+            <input id="pdAmount" class="input" type="number" min="100" required value="{{ prefill_amount }}" placeholder="Ex: 15000" />
+          </div>
+          <div>
+            <label for="pdLabel">Objet du paiement *</label>
+            <input id="pdLabel" class="input" required value="{{ prefill_label }}" placeholder="Ex: Inscription Formation, Livre, Devis…" />
+          </div>
+          <div>
+            <label for="pdRef">Référence transaction SMS</label>
+            <input id="pdRef" class="input" value="{{ prefill_ref }}" placeholder="Ex: TX-849201" />
+          </div>
+        </div>
+        <button type="submit" class="btn btn-gold" style="width:100%;padding:13px;font-size:15px;">🚀 Envoyer ma confirmation de paiement</button>
+      </form>
+    </div>
+
+    <div style="text-align:center;color:#64748b;font-size:12.5px;margin-top:20px;">
+      <strong>{{ workspace.name or 'MSF GROUP' }}</strong> · Avédji Limousine (Face M. Thé), Lomé · 📞 +228 78 26 10 96 / 71 80 12 64
+    </div>
+  </main>
+
+  <script>
+    function copyText(val, btn) {
+      if (navigator.clipboard) { navigator.clipboard.writeText(val); }
+      else {
+        const i = document.createElement("input");
+        i.value = val; document.body.appendChild(i); i.select();
+        document.execCommand("copy"); i.remove();
+      }
+      const old = btn.textContent;
+      btn.textContent = "✅ Alias copié !";
+      setTimeout(() => { btn.textContent = old; }, 1800);
+    }
+
+    document.getElementById("payDeclareForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const res = await fetch("/api/public/payment-declare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          payer_name: document.getElementById("pdName").value.trim(),
+          payer_phone: document.getElementById("pdPhone").value.trim(),
+          operator: document.getElementById("pdOp").value,
+          amount: Number(document.getElementById("pdAmount").value || 0),
+          label: document.getElementById("pdLabel").value.trim(),
+          payment_ref: document.getElementById("pdRef").value.trim(),
+        }),
+      });
+      const d = await res.json();
+      if (!res.ok || !d.ok) { alert(d.error || "Erreur lors de l'envoi."); return; }
+      const box = document.getElementById("payOkBox");
+      box.innerHTML = `<div style="font-size:17px;font-weight:800;margin-bottom:6px;">✅ Déclaration enregistrée (${d.declaration_ref})</div>
+        <div style="font-size:13.5px;margin-bottom:12px;">Merci ! Envoyez également la capture d'écran sur WhatsApp pour une validation immédiate.</div>
+        <a href="${d.wa_confirm_url}" target="_blank" rel="noopener" class="btn btn-wa">💬 Envoyer la preuve sur WhatsApp</a>`;
+      box.style.display = "block";
+      document.getElementById("payDeclareForm").style.display = "none";
+    });
+  </script>
+</body>
+</html>

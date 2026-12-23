@@ -2622,11 +2622,23 @@
             <p class="subtitle">Encaissez vos règlements (TMoney, Flooz, Espèces, En ligne), gérez vos Devis/Proforma signés et relancez les impayés en 1 clic.</p>
           </div>
           <div class="header-actions">
+            <a href="/payer" target="_blank" rel="noopener" class="btn btn-primary" style="text-decoration:none;">📲 QR Paiement (Mixx / Flooz)</a>
             <input type="month" id="payExportMonth" class="input input-sm" style="width:155px;" title="Filtrer le journal de caisse par mois (optionnel)" />
             <button class="btn btn-secondary" id="exportCashbookBtn">📊 Journal de Caisse (Excel)</button>
             <button class="btn btn-secondary" id="refreshPaymentsBtn">↻ Actualiser</button>
           </div>
         </header>
+
+        <div class="card" style="padding:14px 18px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-left:4px solid #003B73;">
+          <div style="font-size:13px;">
+            <strong>📲 QR Codes Officiels Actifs (PI-SPI) :</strong>
+            Mixx by Yas (<code>+22871636346</code> — YAO OSSENTINI MAWOUGNA) &amp; Flooz (<code>66b2ea38-5d83-4e84-b3d7-e7470b5407dc</code>)
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="navigator.clipboard&&navigator.clipboard.writeText(window.location.origin+'/payer');this.textContent='✅ Lien /payer copié';setTimeout(()=>this.textContent='📋 Copier lien /payer',1800);">📋 Copier lien /payer</button>
+            <a href="/payer" target="_blank" rel="noopener" class="btn btn-secondary btn-sm" style="text-decoration:none;">🖨️ Chevalet QR A4</a>
+          </div>
+        </div>
 
         <div class="kpi-grid" style="margin-bottom:16px;">
           <div class="card kpi-card"><div class="kpi-label">Total encaissé</div><div class="kpi-value" id="payKpiCollected">0 FCFA</div></div>

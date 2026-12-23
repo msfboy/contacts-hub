@@ -1,0 +1,36 @@
+{# Bloc réutilisable : Paiement instantané par QR Code (Mixx by Yas & Flooz PI-SPI) #}
+{% set _qr_compact = qr_compact if qr_compact is defined else false %}
+<div class="msf-qr-wrap" style="background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:14px;padding:{{ '12px' if _qr_compact else '16px 18px' }};margin-top:{{ '10px' if _qr_compact else '16px' }};">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:{{ '10px' if _qr_compact else '12px' }};">
+    <div>
+      <strong style="color:#02283d;font-size:{{ '13.5px' if _qr_compact else '15px' }};">📲 Payer par QR Code (Mixx by Yas &amp; Flooz)</strong>
+      {% if not _qr_compact %}
+      <div style="font-size:12px;color:#475569;margin-top:2px;">1. Ouvrez Mixx ou Flooz → 2. Scannez le QR ou copiez l'alias → 3. Notez la référence de transaction</div>
+      {% endif %}
+    </div>
+    <a href="/payer{% if qr_amount is defined and qr_amount %}?amount={{ qr_amount|int }}{% if qr_label is defined and qr_label %}&label={{ qr_label|urlencode }}{% endif %}{% endif %}" target="_blank" rel="noopener" style="font-size:11.5px;font-weight:700;color:#006e89;text-decoration:none;background:#e0f2fe;padding:5px 10px;border-radius:999px;white-space:nowrap;">Ouvrir page /payer ↗</a>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax({{ '165px' if _qr_compact else '220px' }},1fr));gap:12px;">
+    <!-- Mixx by Yas -->
+    <div style="background:#ffffff;border:2px solid #003B73;border-radius:12px;padding:{{ '10px' if _qr_compact else '14px' }};text-align:center;">
+      <div style="display:inline-block;background:#003B73;color:#ffffff;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;margin-bottom:8px;letter-spacing:.03em;">MIXX BY YAS · TMoney</div>
+      <a href="/static/payments/qr-mixx-by-yas.jpg" target="_blank" title="Agrandir le QR Mixx by Yas" style="display:block;">
+        <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code paiement Mixx by Yas MSF GROUP" style="width:100%;max-width:{{ '150px' if _qr_compact else '210px' }};height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
+      </a>
+      <div style="font-size:{{ '11px' if _qr_compact else '12px' }};font-weight:800;color:#003B73;margin-top:8px;">YAO OSSENTINI MAWOUGNA</div>
+      <div style="font-size:{{ '11px' if _qr_compact else '12px' }};color:#334155;font-family:monospace;margin:2px 0 6px;">Alias : +22871636346</div>
+      <button type="button" onclick="(function(b){if(navigator.clipboard){navigator.clipboard.writeText('+22871636346');}else{var i=document.createElement('input');i.value='+22871636346';document.body.appendChild(i);i.select();document.execCommand('copy');i.remove();}var o=b.textContent;b.textContent='✅ Copié !';setTimeout(function(){b.textContent=o;},1800);})(this)" style="border:1px solid #003B73;background:#eff6ff;color:#003B73;border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">📋 Copier +22871636346</button>
+    </div>
+
+    <!-- Flooz / Moov Money -->
+    <div style="background:#ffffff;border:2px solid #0B5D3B;border-radius:12px;padding:{{ '10px' if _qr_compact else '14px' }};text-align:center;">
+      <div style="display:inline-block;background:linear-gradient(90deg,#0B5D3B,#d97706);color:#ffffff;font-size:11px;font-weight:800;padding:3px 10px;border-radius:999px;margin-bottom:8px;letter-spacing:.03em;">FLOOZ · Moov Money</div>
+      <a href="/static/payments/qr-flooz.jpg" target="_blank" title="Agrandir le QR Flooz" style="display:block;">
+        <img src="/static/payments/qr-flooz.jpg" alt="QR Code paiement Flooz MSF GROUP" style="width:100%;max-width:{{ '150px' if _qr_compact else '210px' }};height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
+      </a>
+      <div style="font-size:{{ '11px' if _qr_compact else '12px' }};font-weight:800;color:#0B5D3B;margin-top:8px;">QR PI-SPI · Flooz Officiel</div>
+      <div style="font-size:10.5px;color:#334155;font-family:monospace;word-break:break-all;margin:2px 0 6px;">66b2ea38-5d83-4e84-b3d7-e7470b5407dc</div>
+      <button type="button" onclick="(function(b){var v='66b2ea38-5d83-4e84-b3d7-e7470b5407dc';if(navigator.clipboard){navigator.clipboard.writeText(v);}else{var i=document.createElement('input');i.value=v;document.body.appendChild(i);i.select();document.execCommand('copy');i.remove();}var o=b.textContent;b.textContent='✅ Copié !';setTimeout(function(){b.textContent=o;},1800);})(this)" style="border:1px solid #0B5D3B;background:#ecfdf5;color:#0B5D3B;border-radius:7px;padding:5px 10px;font-size:11.5px;font-weight:700;cursor:pointer;">📋 Copier l'alias Flooz</button>
+    </div>
+  </div>
+</div>
