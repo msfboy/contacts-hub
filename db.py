@@ -2313,7 +2313,7 @@ def init_db() -> None:
             '<div style="background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
             '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-top:4px solid #0095b6;border-radius:10px;overflow:hidden;">'
             '<div style="padding:28px 32px 18px;border-bottom:1px solid #f1f5f9;">'
-            '<div style="font-size:20px;font-weight:800;letter-spacing:0.04em;color:#02283d;">MSF GROUP</div>'
+            '<img src="https://web-production-fd47a0da.up.railway.app/static/img/msf-group-logo.png" alt="MSF GROUP" style="height:44px;width:auto;display:block;border:0;margin:0 0 8px 0;" />'
             '<div style="font-size:12px;color:#64748b;margin-top:3px;letter-spacing:0.02em;">Formation d&#39;Excellence &bull; Intelligence Artificielle &bull; Solutions Digitales</div>'
             '</div>'
             '<div style="padding:28px 32px;font-size:14.5px;line-height:1.65;color:#1e293b;">'
@@ -2353,6 +2353,11 @@ def init_db() -> None:
             conn.execute(
                 "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (msf_exec_tpl_name, msf_exec_subject, msf_exec_body, now_seed, now_seed),
+            )
+        else:
+            conn.execute(
+                "UPDATE email_templates SET body = ?, updated_at = ? WHERE name = ? AND body NOT LIKE '%msf-group-logo.png%'",
+                (msf_exec_body, now_seed, msf_exec_tpl_name),
             )
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:

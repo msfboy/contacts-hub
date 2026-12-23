@@ -3387,7 +3387,8 @@ $("previewEmailBtn")?.addEventListener("click", () => {
   if ($("epFlyerStatus")) $("epFlyerStatus").textContent = flyerFn ? `${flyerFn}${inline ? " (pièce jointe + visuel)" : " (pièce jointe uniquement)"}` : "Aucune (email sobre)";
   const frame = $("emailPreviewFrame");
   if (frame) {
-    frame.srcdoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/></head><body style="margin:0;padding:12px;font-family:Arial,sans-serif;background:#f8fafc;">${htmlContent}</body></html>`;
+    const localPreviewHtml = htmlContent.replace(/https:\/\/web-production-fd47a0da\.up\.railway\.app\/static\//gi, "/static/");
+    frame.srcdoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/></head><body style="margin:0;padding:12px;font-family:Arial,sans-serif;background:#f8fafc;">${localPreviewHtml}</body></html>`;
   }
   $("emailPreviewModal")?.classList.remove("hidden");
 });

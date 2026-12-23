@@ -4856,10 +4856,14 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         csrf = {"X-CSRF-Token": self._get_csrf()}
 
-        # 1. Executive MSF GROUP presentation template seeded cleanly
+        # 1. Executive MSF GROUP presentation template seeded cleanly with official logo
+        r_logo = self.client.get("/static/img/msf-group-logo.png")
+        self.assertEqual(r_logo.status_code, 200)
+        r_logo.close()
         tpls = self.client.get("/api/templates").get_json()["items"]
         exec_tpl = next((t for t in tpls if "Présentation Officielle" in (t.get("name") or "") and "MSF GROUP" in (t.get("name") or "")), None)
         self.assertIsNotNone(exec_tpl)
+        self.assertIn("msf-group-logo.png", exec_tpl["body"])
         self.assertIn("{prenom}", exec_tpl["body"])
         self.assertIn("/catalogue", exec_tpl["body"])
         self.assertIn("MSF GROUP", exec_tpl["body"])
