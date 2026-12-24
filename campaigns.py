@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.utils import formataddr, parseaddr
+from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from typing import Any, Dict, List, Optional, Tuple
 
 import dns.resolver
@@ -302,12 +302,17 @@ def send_single_tracked_email(
     )
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = _clean_header(subj)
-    from_name = _clean_header(smtp_acc.get("from_name") or "")
     username = _clean_header(smtp_acc["username"])
+    from_name = _clean_header(smtp_acc.get("from_name") or "")
+    sender_dom = username.split("@", 1)[1].strip() if "@" in username else "msfgroup.local"
+    msg["MIME-Version"] = "1.0"
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=sender_dom)
+    msg["Subject"] = _clean_header(subj)
     to_email = _clean_header(contact["email"])
     smtp_password = db.decrypt_secret(smtp_acc.get("password") or "")
     msg["From"] = formataddr((from_name, username)) if from_name else username
+    msg["Reply-To"] = formataddr((from_name, username)) if from_name else username
     msg["To"] = to_email
     if include_unsubscribe:
         msg["List-Unsubscribe"] = f"<{unsub_url}>"
@@ -411,6 +416,114 @@ def _extract_msg_attachments(msg: Any) -> List[Dict[str, str]]:
     return atts
 
 
+def _extract_msg_headers(msg: Any) -> Dict[str, str]:
+    """Extract deliverability-critical headers from a MIME message for HTTPS providers."""
+    out: Dict[str, str] = {}
+    for h in ("List-Unsubscribe", "List-Unsubscribe-Post", "Reply-To"):
+        val = msg.get(h)
+        if val:
+            out[h] = _clean_header(str(val))
+    return out
+
+
+def analyze_spam_risk(
+    subject: str,
+    body: str,
+    smtp_acc: Optional[Dict[str, Any]] = None,
+    flyer_filename: str = "",
+    flyer_size_kb: int = 0,
+) -> Dict[str, Any]:
+    """Evaluate spam & DMARC deliverability risks before sending a campaign."""
+    score = 100
+    checks: List[Dict[str, str]] = []
+    subj = (subject or "").strip()
+    raw_body = (body or "").strip()
+    plain = _strip_html(raw_body) if _looks_like_html(raw_body) else raw_body
+
+    acc = smtp_acc or _pick_smtp_account()
+    free_domains = ("gmail.com", "googlemail.com", "yahoo.com", "yahoo.fr", "hotmail.com", "hotmail.fr", "outlook.com", "outlook.fr", "live.com")
+    if acc:
+        from_email = (acc.get("username") or "").strip().lower()
+        dom = from_email.split("@", 1)[1] if "@" in from_email else ""
+        prov = (acc.get("provider") or ("smtp" if acc.get("transport") != "http" else "")).strip().lower()
+        if dom in free_domains and prov in ("brevo", "resend", "sendgrid"):
+            score -= 45
+            checks.append({
+                "level": "critical",
+                "title": f"Risque DMARC critique ({dom} via {prov.title()})",
+                "detail": f"Envoyer depuis {from_email} via {prov.title()} déclenche presque systématiquement les spams Gmail/Outlook (alignement DMARC échoué).",
+                "fix": "Basculez sur « Relais Gmail Google Apps Script » (authentification Google native 100 % PASS) ou utilisez un domaine pro vérifié (@msfgroup.tg).",
+            })
+        elif prov == "gas_webhook":
+            checks.append({
+                "level": "ok",
+                "title": "Authentification native Gmail / Google (SPF, DKIM, DMARC PASS)",
+                "detail": f"Les emails partent directement depuis votre compte Google ({from_email}).",
+                "fix": "",
+            })
+        else:
+            checks.append({
+                "level": "ok",
+                "title": f"Transport configuré ({prov or 'SMTP'} — {from_email})",
+                "detail": "Assurez-vous que SPF, DKIM et DMARC sont validés sur le domaine expéditeur.",
+                "fix": "",
+            })
+    else:
+        score -= 20
+        checks.append({
+            "level": "warn",
+            "title": "Aucun mode d'envoi configuré",
+            "detail": "Configurez le Relais Gmail Apps Script ou un serveur SMTP avant l'envoi.",
+            "fix": "Ouvrez ⚙ SMTP rapide pour activer l'envoi.",
+        })
+
+    if len(subj) < 5:
+        score -= 15
+        checks.append({"level": "warn", "title": "Objet trop court", "detail": "Un objet clair de 25 à 60 caractères améliore l'ouverture.", "fix": "Précisez le sujet exact du mail."})
+    else:
+        letters = [ch for ch in subj if ch.isalpha()]
+        upper_ratio = (sum(1 for ch in letters if ch.isupper()) / len(letters)) if letters else 0.0
+        if upper_ratio > 0.5 and len(letters) >= 8:
+            score -= 15
+            checks.append({"level": "warn", "title": "Trop de MAJUSCULES dans l'objet", "detail": "Les objets tout en majuscules sont pénalisés par les filtres anti-spam.", "fix": "Utilisez une casse normale."})
+        if re.search(r"(!{2,}|\?{2,}|\$\$)", subj):
+            score -= 10
+            checks.append({"level": "warn", "title": "Ponctuation excessive dans l'objet", "detail": "Évitez '!!!', '???' ou '$$'.", "fix": "Gardez une ponctuation sobre."})
+
+    spam_words = ("gratuit", "urgent", "100%", "offre limitée", "cliquez ici", "gagnez", "promo choc", "argent facile", "exclusif !!!", "free")
+    low_all = f"{subj} {plain}".lower()
+    hits = [w for w in spam_words if w in low_all]
+    if hits:
+        penalty = min(20, len(hits) * 5)
+        score -= penalty
+        checks.append({
+            "level": "warn",
+            "title": f"Mots sensibles détectés ({len(hits)})",
+            "detail": "Termes à risque spam : " + ", ".join(hits[:6]),
+            "fix": "Remplacez-les par un ton sobre et informatif.",
+        })
+
+    link_cnt = len(re.findall(r"https?://", raw_body, flags=re.IGNORECASE))
+    if link_cnt > 5:
+        score -= 10
+        checks.append({"level": "warn", "title": f"Beaucoup de liens ({link_cnt})", "detail": "Limitez les emails de prospection à 1–3 liens maximum.", "fix": "Gardez un seul CTA principal."})
+
+    if flyer_filename and flyer_size_kb > 2048:
+        score -= 10
+        checks.append({"level": "warn", "title": f"Pièce jointe lourde ({flyer_size_kb} Ko)", "detail": "Les flyers > 2 Mo augmentent le risque spam et ralentissent l'ouverture.", "fix": "Compressez le flyer sous 1 Mo (JPG)."})
+
+    checks.append({
+        "level": "ok",
+        "title": "En-têtes RFC 5322 & List-Unsubscribe (Gmail/Yahoo 2024+)",
+        "detail": "Date, Message-ID, Reply-To, version texte brut propre et désinscription 1 clic sont injectés automatiquement.",
+        "fix": "",
+    })
+
+    score = max(0, min(100, score))
+    level = "excellent" if score >= 85 else ("warning" if score >= 60 else "danger")
+    return {"ok": True, "score": score, "level": level, "checks": checks}
+
+
 def _send_via_http_api(
     http_acc: Dict[str, Any],
     to_email: str,
@@ -418,6 +531,7 @@ def _send_via_http_api(
     plain_body: str,
     html_body: str,
     attachments: Optional[List[Dict[str, str]]] = None,
+    extra_headers: Optional[Dict[str, str]] = None,
 ) -> None:
     provider = (http_acc.get("provider") or "brevo").strip().lower()
     from_email = _clean_header(http_acc.get("username") or http_acc.get("from_email") or DEFAULT_FROM_EMAIL)
@@ -425,6 +539,9 @@ def _send_via_http_api(
     api_key = (http_acc.get("api_key") or "").strip()
     webhook_url = (http_acc.get("webhook_url") or "").strip()
     atts = attachments or []
+    hdrs = extra_headers or {}
+    unsub_hdr = hdrs.get("List-Unsubscribe", "")
+    custom_hdrs = {k: v for k, v in hdrs.items() if k in ("List-Unsubscribe", "List-Unsubscribe-Post")}
 
     if provider == "gas_webhook":
         if not webhook_url.startswith("https://"):
@@ -438,6 +555,8 @@ def _send_via_http_api(
             "from_name": from_name,
             "reply_to": from_email,
         }
+        if unsub_hdr:
+            gas_payload["list_unsubscribe"] = unsub_hdr
         if atts:
             gas_payload["attachments"] = [
                 {"filename": a["filename"], "mimeType": a["mime_type"], "contentBase64": a["content_b64"]}
@@ -463,11 +582,14 @@ def _send_via_http_api(
             sender_obj["name"] = from_name
         brevo_payload: Dict[str, Any] = {
             "sender": sender_obj,
+            "replyTo": {"email": from_email, "name": from_name or from_email},
             "to": [{"email": to_email}],
             "subject": subject,
             "htmlContent": html_body,
             "textContent": plain_body,
         }
+        if custom_hdrs:
+            brevo_payload["headers"] = custom_hdrs
         if atts:
             brevo_payload["attachment"] = [{"name": a["filename"], "content": a["content_b64"]} for a in atts]
         resp = requests.post(
@@ -484,11 +606,14 @@ def _send_via_http_api(
         from_hdr = formataddr((from_name, from_email)) if from_name else from_email
         resend_payload: Dict[str, Any] = {
             "from": from_hdr,
+            "reply_to": from_email,
             "to": [to_email],
             "subject": subject,
             "html": html_body,
             "text": plain_body,
         }
+        if custom_hdrs:
+            resend_payload["headers"] = custom_hdrs
         if atts:
             resend_payload["attachments"] = [{"filename": a["filename"], "content": a["content_b64"]} for a in atts]
         resp = requests.post(
@@ -508,12 +633,15 @@ def _send_via_http_api(
         sg_payload: Dict[str, Any] = {
             "personalizations": [{"to": [{"email": to_email}]}],
             "from": from_obj,
+            "reply_to": from_obj,
             "subject": subject,
             "content": [
                 {"type": "text/plain", "value": plain_body},
                 {"type": "text/html", "value": html_body},
             ],
         }
+        if custom_hdrs:
+            sg_payload["headers"] = custom_hdrs
         if atts:
             sg_payload["attachments"] = [
                 {"content": a["content_b64"], "filename": a["filename"], "type": a["mime_type"], "disposition": "attachment"}
@@ -582,7 +710,8 @@ def _smtp_transmit(smtp_acc: Dict[str, Any], msg: Any, to_email: str) -> None:
     if smtp_acc.get("transport") == "http":
         subj, plain_body, html_body = _extract_msg_parts(msg)
         atts = _extract_msg_attachments(msg)
-        _send_via_http_api(smtp_acc, to_email, subj, plain_body, html_body, attachments=atts)
+        hdrs = _extract_msg_headers(msg)
+        _send_via_http_api(smtp_acc, to_email, subj, plain_body, html_body, attachments=atts, extra_headers=hdrs)
         return
     server, username = open_smtp_connection(smtp_acc)
     try:
@@ -637,10 +766,15 @@ def send_direct_email(
         html_body += f'<div style="margin-top:16px;padding-top:10px;border-top:1px solid #e2e8f0;color:#475569;font-size:13px;">{sig_html}</div>'
 
     msg = MIMEMultipart("alternative")
-    msg["Subject"] = subj
-    from_name = _clean_header(smtp_acc.get("from_name") or ws.get("name") or "")
     username = _clean_header(smtp_acc["username"])
+    from_name = _clean_header(smtp_acc.get("from_name") or ws.get("name") or "")
+    sender_dom = username.split("@", 1)[1].strip() if "@" in username else "msfgroup.local"
+    msg["MIME-Version"] = "1.0"
+    msg["Date"] = formatdate(localtime=True)
+    msg["Message-ID"] = make_msgid(domain=sender_dom)
+    msg["Subject"] = subj
     msg["From"] = formataddr((from_name, username)) if from_name else username
+    msg["Reply-To"] = formataddr((from_name, username)) if from_name else username
     msg["To"] = formataddr((_clean_header(to_name), recipient)) if to_name else recipient
     msg.attach(MIMEText(plain_body, "plain", "utf-8"))
     msg.attach(MIMEText(

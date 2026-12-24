@@ -1,16 +1,19 @@
 import concurrent.futures
+import html
+import mimetypes
 import os
+import random
 import re
 import smtplib
 import threading
 import time
+import uuid
 from datetime import datetime
 from email import encoders
 from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from email.utils import formataddr
-import mimetypes
+from email.utils import formataddr, formatdate, make_msgid
 from typing import Any, Dict, List, Optional, Tuple
 
 import dns.resolver
@@ -223,12 +226,45 @@ def start_background_watcher(interval_seconds: int = 60) -> None:
 # ---------------- SMTP MAIL MERGE ----------------
 
 
+def html_to_clean_text(raw: str) -> str:
+    """Convert HTML email body to crisp, entity-decoded plain text (anti-spam best practice)."""
+    s = str(raw or "")
+    s = re.sub(r"<style[\s\S]*?</style>", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"<script[\s\S]*?</script>", " ", s, flags=re.IGNORECASE)
+    s = re.sub(r"<br\s*/?>", "\n", s, flags=re.IGNORECASE)
+    s = re.sub(r"</(p|div|li|tr|h[1-6])\s*>", "\n", s, flags=re.IGNORECASE)
+    s = re.sub(r"<li[^>]*>", "• ", s, flags=re.IGNORECASE)
+    s = re.sub(r"<[^>]+>", "", s)
+    s = html.unescape(s)
+    lines = [re.sub(r"[ \t\u00a0]+", " ", ln).strip() for ln in s.splitlines()]
+    out_lines: List[str] = []
+    prev_blank = False
+    for ln in lines:
+        if not ln:
+            if not prev_blank and out_lines:
+                out_lines.append("")
+            prev_blank = True
+        else:
+            out_lines.append(ln)
+            prev_blank = False
+    return "\n".join(out_lines).strip()
+
+
 def render_merge_text(template_str: str, contact: Dict[str, Any]) -> str:
-    first = contact.get("first_name") or (contact.get("full_name") or "").split(" ")[0] or ""
-    last = contact.get("last_name") or ""
-    full = contact.get("full_name") or first or contact.get("email") or ""
-    company = contact.get("company") or ""
-    email = contact.get("email") or ""
+    raw_first = (contact.get("first_name") or "").strip()
+    if not raw_first:
+        fn_src = (contact.get("full_name") or "").strip()
+        if fn_src and "@" not in fn_src:
+            cand = fn_src.split()[0]
+            if cand and cand.lower() not in (contact.get("email") or "").split("@")[0].lower():
+                raw_first = cand
+            elif fn_src.replace(".", " ").strip().isalpha():
+                raw_first = cand
+    first = raw_first
+    last = (contact.get("last_name") or "").strip()
+    full = (contact.get("full_name") or first or "").strip()
+    company = (contact.get("company") or "").strip() or "votre organisation"
+    email = (contact.get("email") or "").strip()
 
     replacements = {
         "{prenom}": first,
@@ -241,6 +277,9 @@ def render_merge_text(template_str: str, contact: Dict[str, Any]) -> str:
     out = template_str
     for k, v in replacements.items():
         out = out.replace(k, v)
+    # Clean awkward greeting spacing when first name is unknown (e.g. "Bonjour ,")
+    if not first:
+        out = re.sub(r"\b(Bonjour|Bonsoir|Salut|Hello|Cher|Chère)\s+([,!.:])", r"\1\2", out)
     return out
 
 
@@ -252,6 +291,9 @@ def send_campaign_smtp(
     attachment_path: Optional[str] = None,
     embed_flyer_url: Optional[str] = None,
     include_flyer_inline: bool = True,
+    base_url: str = "",
+    include_unsubscribe: bool = True,
+    throttle_sec: float = 0.9,
 ) -> Dict[str, Any]:
     import campaigns
 
@@ -263,6 +305,9 @@ def send_campaign_smtp(
 
     if not is_http and (not host or not username or not password):
         raise ValueError("Configuration SMTP incomplète (hôte, email et mot de passe requis).")
+
+    sender_domain = username.split("@", 1)[1].strip() if "@" in username else "msfgroup.local"
+    base_clean = (base_url or "").rstrip("/")
 
     att_bytes: Optional[bytes] = None
     att_name = ""
@@ -298,18 +343,33 @@ def send_campaign_smtp(
 
     try:
         with db.get_conn() as conn:
-            for c in eligible:
+            for idx, c in enumerate(eligible):
                 try:
+                    tracking_id = uuid.uuid4().hex
+                    unsub_url = f"{base_clean}/unsubscribe/{tracking_id}" if (include_unsubscribe and base_clean) else ""
                     subj = render_merge_text(subject_tpl, c)
                     body = render_merge_text(body_tpl, c)
                     is_html = bool(re.search(r"<(b|strong|i|em|u|p|br|div|a|ul|ol|li|h[1-6]|span)\b", body, flags=re.IGNORECASE))
-                    if is_html or inline_img_html:
+                    if is_html or inline_img_html or unsub_url:
                         alt_msg = MIMEMultipart("alternative")
-                        plain_src = body if not is_html else re.sub(r"<[^>]+>", "", re.sub(r"<br\s*/?>", "\n", body, flags=re.IGNORECASE))
+                        plain_src = html_to_clean_text(body) if is_html else body.strip()
+                        if unsub_url:
+                            plain_src += f"\n\n---\nNe plus recevoir nos messages : {unsub_url}"
                         alt_msg.attach(MIMEText(plain_src, "plain", "utf-8"))
-                        html_inner = body if is_html else "<br>".join(body.splitlines())
+                        html_inner = body if is_html else "<br>".join(html.escape(ln) for ln in body.splitlines())
+                        unsub_html = (
+                            f'<div style="max-width:600px;margin:14px auto 0;padding:0 12px;text-align:center;'
+                            f'font-size:11px;color:#94a3b8;font-family:Arial,sans-serif;">'
+                            f'Vous recevez ce message de {html.escape(from_name or "MSF GROUP")}. '
+                            f'<a href="{unsub_url}" style="color:#64748b;text-decoration:underline;">Se désinscrire</a>.'
+                            f'</div>'
+                            if unsub_url
+                            else ""
+                        )
                         alt_msg.attach(MIMEText(
-                            f'<html><body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;margin:0;padding:0;">{html_inner}{inline_img_html}</body></html>',
+                            f'<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/></head>'
+                            f'<body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;margin:0;padding:0;">'
+                            f'{html_inner}{inline_img_html}{unsub_html}</body></html>',
                             "html",
                             "utf-8",
                         ))
@@ -329,15 +389,34 @@ def send_campaign_smtp(
                     else:
                         msg = content_msg
 
-                    msg["Subject"] = subj
+                    to_name = (c.get("full_name") or "").strip()
+                    to_name = "" if ("@" in to_name or not to_name) else to_name
+                    msg["MIME-Version"] = "1.0"
+                    msg["Date"] = formatdate(localtime=True)
+                    msg["Message-ID"] = make_msgid(domain=sender_domain)
+                    msg["Subject"] = re.sub(r"[\r\n]+", " ", subj).strip()
                     msg["From"] = formataddr((from_name, username)) if from_name else username
-                    msg["To"] = c["email"]
+                    msg["Reply-To"] = formataddr((from_name, username)) if from_name else username
+                    msg["To"] = formataddr((to_name, c["email"])) if to_name else c["email"]
+                    if unsub_url:
+                        msg["List-Unsubscribe"] = f"<{unsub_url}>"
+                        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+
                     if is_http:
                         campaigns._smtp_transmit(smtp_cfg, msg, c["email"])
                     else:
                         server.sendmail(username, [c["email"]], msg.as_string())
                     sent += 1
                     if c.get("id"):
+                        conn.execute(
+                            """
+                            INSERT INTO email_logs (
+                                tracking_id, contact_id, email, sequence_id, step_order,
+                                smtp_account_id, subject, status, sent_at
+                            ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'sent', ?)
+                            """,
+                            (tracking_id, c["id"], c["email"], smtp_cfg.get("id") or 0, subj, now),
+                        )
                         conn.execute(
                             """
                             UPDATE contacts SET
@@ -347,6 +426,9 @@ def send_campaign_smtp(
                             """,
                             (now, now, c["id"]),
                         )
+                    # Light human-like pacing between batch emails to avoid spam burst flags
+                    if throttle_sec and throttle_sec > 0 and idx < len(eligible) - 1:
+                        time.sleep(throttle_sec + random.uniform(0.0, 0.35))
                 except Exception as exc:
                     errors.append({"email": c["email"], "error": str(exc)})
     finally:

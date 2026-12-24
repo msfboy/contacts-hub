@@ -2107,6 +2107,25 @@ def api_upload_emailing_flyer():
     }), 201
 
 
+@app.route("/api/emailing/spam-check", methods=["POST"])
+def api_emailing_spam_check():
+    data = request.get_json(force=True, silent=True) or {}
+    flyer_fn = (data.get("flyer_filename") or "").strip()
+    flyer_kb = 0
+    if flyer_fn:
+        fp = _resolve_safe_flyer_path(flyer_fn)
+        if fp:
+            flyer_kb = max(1, round(os.path.getsize(fp) / 1024))
+    res = campaigns.analyze_spam_risk(
+        subject=data.get("subject") or "",
+        body=data.get("body") or "",
+        smtp_acc=campaigns._pick_smtp_account(),
+        flyer_filename=flyer_fn,
+        flyer_size_kb=flyer_kb,
+    )
+    return jsonify(res)
+
+
 @app.route("/api/campaigns/recipients", methods=["GET"])
 def api_campaign_recipients():
     tag = (request.args.get("tag") or "").strip()
@@ -2258,6 +2277,9 @@ def api_send_campaign():
             attachment_path=attachment_path,
             embed_flyer_url=embed_flyer_url,
             include_flyer_inline=embed_flyer_inline,
+            base_url=_public_base_url(ws_id),
+            include_unsubscribe=True,
+            throttle_sec=0.0 if app.config.get("TESTING") else 0.9,
         )
         res["targeted"] = len(contacts)
         res["flyer_attached"] = bool(attachment_path)

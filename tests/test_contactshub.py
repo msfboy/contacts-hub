@@ -4935,6 +4935,78 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("campFlyerSelect", "campFlyerUploadBtn", "loadMsfPresentationBtn", "previewEmailBtn", "emailPreviewModal"):
             self.assertIn(tok, idx_html)
 
+    def test_59_anti_spam_headers_dmarc_diagnostics_and_clean_text(self):
+        from unittest.mock import patch
+        import campaigns
+        import services
+
+        csrf = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Clean plain text & safe greeting merge when first name is empty
+        self.assertEqual(
+            services.render_merge_text("Bonjour {prenom}, bienvenue !", {"email": "contact@acme.tg", "full_name": ""}),
+            "Bonjour, bienvenue !",
+        )
+        cleaned = services.html_to_clean_text("<p>L&#39;équipe &amp; vous<br/>Ligne 2</p>")
+        self.assertNotIn("&#39;", cleaned)
+        self.assertNotIn("&amp;", cleaned)
+        self.assertIn("L'équipe & vous", cleaned)
+        self.assertIn("Ligne 2", cleaned)
+
+        # 2. Campaign send injects RFC 5322 + Gmail/Yahoo 2024+ headers
+        tpls = self.client.get("/api/templates").get_json()["items"]
+        exec_tpl = next(t for t in tpls if "Présentation Officielle" in (t.get("name") or ""))
+        captured = []
+
+        def fake_tx(smtp_acc, msg, to_email):
+            captured.append((to_email, msg, campaigns._extract_msg_headers(msg)))
+
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}), \
+             patch("campaigns._smtp_transmit", side_effect=fake_tx):
+            r = self.client.post(
+                "/api/campaigns/send",
+                headers=csrf,
+                json={"subject": exec_tpl["subject"], "body": exec_tpl["body"], "custom_emails": "dg@entreprise.tg"},
+            )
+        self.assertEqual(r.status_code, 200)
+        msg = captured[0][1]
+        for hdr in ("Date", "Message-ID", "Reply-To", "List-Unsubscribe", "List-Unsubscribe-Post", "MIME-Version"):
+            self.assertTrue(bool(msg.get(hdr)), f"Header manquant: {hdr}")
+        ext_hdrs = captured[0][2]
+        self.assertIn("List-Unsubscribe", ext_hdrs)
+        self.assertIn("Reply-To", ext_hdrs)
+        plain_part, _, _ = (campaigns._extract_msg_parts(msg)[1], "", "")
+        self.assertNotIn("&#39;", plain_part)
+
+        # 3. Spam risk checker catches @gmail.com via Brevo (DMARC critical)
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "brevo", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}):
+            r_bad = self.client.post(
+                "/api/emailing/spam-check",
+                headers=csrf,
+                json={"subject": exec_tpl["subject"], "body": exec_tpl["body"]},
+            )
+        self.assertEqual(r_bad.status_code, 200)
+        bj = r_bad.get_json()
+        self.assertEqual(bj["level"], "danger")
+        self.assertTrue(any(c["level"] == "critical" and "DMARC" in c["title"] for c in bj["checks"]))
+
+        # 4. Same email via Google Apps Script relay scores excellent
+        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}):
+            r_good = self.client.post(
+                "/api/emailing/spam-check",
+                headers=csrf,
+                json={"subject": exec_tpl["subject"], "body": exec_tpl["body"]},
+            )
+        self.assertEqual(r_good.status_code, 200)
+        gj = r_good.get_json()
+        self.assertGreaterEqual(gj["score"], 85)
+        self.assertEqual(gj["level"], "excellent")
+
+        # 5. UI markers present
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("checkSpamBtn", "spamCheckResult", "dmarcFreeEmailWarn", "switchToGasBtn"):
+            self.assertIn(tok, idx_html)
+
 
 if __name__ == "__main__":
     unittest.main()

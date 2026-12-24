@@ -1355,14 +1355,14 @@ async function loadContacts() {
                 </td>
                 <td>
                   ${prettyPhone
-                    ? `<button type="button" class="wa-phone-pill wa-copy-phone" data-copy="${esc(c.phone)}" title="Cliquer pour copier ${esc(prettyPhone)}">💬 ${esc(prettyPhone)}</button>`
-                    : '<span style="color:#94a3b8;">—</span>'}
+                ? `<button type="button" class="wa-phone-pill wa-copy-phone" data-copy="${esc(c.phone)}" title="Cliquer pour copier ${esc(prettyPhone)}">💬 ${esc(prettyPhone)}</button>`
+                : '<span style="color:#94a3b8;">—</span>'}
                   ${c.country ? `<div class="contact-role" style="margin-top:3px;">${flag} ${esc(c.country)}</div>` : ""}
                 </td>
                 <td>
                   ${hasRealEm
-                    ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div><div>${emailTypeBadge(c.email_type)}</div>`
-                    : '<span class="contact-role" style="color:#94a3b8;">WhatsApp uniquement</span>'}
+                ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div><div>${emailTypeBadge(c.email_type)}</div>`
+                : '<span class="contact-role" style="color:#94a3b8;">WhatsApp uniquement</span>'}
                 </td>
                 <td>${tagsHtml}</td>
                 <td>
@@ -1394,9 +1394,9 @@ async function loadContacts() {
               </td>
               <td>
                 ${hasRealEm
-                  ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div>
+              ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div>
                      <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:2px;">${emailTypeBadge(c.email_type)}${mxBadge(c.mx_status)}</div>`
-                  : `<div style="color:#64748b;font-size:12px;">💬 ${esc(prettyPhone || "Contact WhatsApp")}</div>`}
+              : `<div style="color:#64748b;font-size:12px;">💬 ${esc(prettyPhone || "Contact WhatsApp")}</div>`}
               </td>
               <td>
                 <div><strong>${esc(c.company || "—")}</strong>${webLink} ${c.industry ? `<span class="badge badge-manual">${esc(c.industry)}</span>` : ""}</div>
@@ -2955,6 +2955,7 @@ $("toggleSmtpBtn").addEventListener("click", () => $("smtpCard").classList.toggl
 function syncMailTransportUi() {
   const mode = $("mailTransportMode")?.value || "http";
   const prov = $("httpMailProvider")?.value || "brevo";
+  const fromEm = ($("httpMailFrom")?.value || "").trim().toLowerCase();
   $("httpMailFields")?.classList.toggle("hidden", mode !== "http");
   $("classicSmtpFields")?.classList.toggle("hidden", mode !== "smtp");
   $("httpMailWebhookWrap")?.classList.toggle("hidden", mode !== "http" || prov !== "gas_webhook");
@@ -2962,17 +2963,26 @@ function syncMailTransportUi() {
   if (keyLbl) {
     keyLbl.textContent = prov === "gas_webhook" ? "Mot secret du script (optionnel mais conseillé)" : "Clé API (laisser vide pour conserver) *";
   }
+  const isFreeDomain = /@(gmail|googlemail|yahoo|hotmail|outlook|live)\./i.test(fromEm);
+  $("dmarcFreeEmailWarn")?.classList.toggle("hidden", !(mode === "http" && prov !== "gas_webhook" && isFreeDomain));
 }
 
 $("mailTransportMode")?.addEventListener("change", syncMailTransportUi);
 $("httpMailProvider")?.addEventListener("change", syncMailTransportUi);
+$("httpMailFrom")?.addEventListener("input", syncMailTransportUi);
+$("switchToGasBtn")?.addEventListener("click", () => {
+  if ($("mailTransportMode")) $("mailTransportMode").value = "http";
+  if ($("httpMailProvider")) $("httpMailProvider").value = "gas_webhook";
+  syncMailTransportUi();
+  toast("Relais Gmail Apps Script sélectionné ! Copiez le code, déployez-le et collez l'URL.", "success");
+});
 
 $("copyGasScriptBtn")?.addEventListener("click", async () => {
   const secretHint = ($("httpMailApiKey")?.value || "").trim() || "MSF_SECRET_2026";
-  const code = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents || "{}");\n  if (d.secret !== "${secretHint}") return ContentService.createTextOutput(JSON.stringify({ok:false,error:"Secret invalide"})).setMimeType(ContentService.MimeType.JSON);\n  GmailApp.sendEmail(d.to, d.subject, d.text || "", { htmlBody: d.html || d.text, name: d.from_name || "MSF GROUP", replyTo: d.reply_to || "" });\n  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);\n}`;
+  const code = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents || "{}");\n  if (d.secret !== "${secretHint}") return ContentService.createTextOutput(JSON.stringify({ok:false,error:"Secret invalide"})).setMimeType(ContentService.MimeType.JSON);\n  var opts = { htmlBody: d.html || d.text, name: d.from_name || "MSF GROUP", replyTo: d.reply_to || "" };\n  if (d.attachments && d.attachments.length) {\n    opts.attachments = d.attachments.map(function(a){ return Utilities.newBlob(Utilities.base64Decode(a.contentBase64), a.mimeType || "application/octet-stream", a.filename || "flyer"); });\n  }\n  GmailApp.sendEmail(d.to, d.subject, d.text || "", opts);\n  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);\n}`;
   try {
     await navigator.clipboard.writeText(code);
-    toast("Code Google Apps Script copié ! Déployez-le en Web App sur script.google.com.", "success");
+    toast("Code Google Apps Script (avec support Flyers/PDF) copié !", "success");
   } catch (_) {
     window.prompt("Copiez ce script sur script.google.com :", code);
   }
@@ -3325,7 +3335,7 @@ async function loadEmailingFlyers(selectFilename = "") {
       _emailingFlyers.map((f) => `<option value="${esc(f.filename)}">${f.is_image ? "🖼️" : "📄"} ${esc(f.label)} (${f.size_kb} Ko)</option>`).join("");
     if (cur && _emailingFlyers.some((x) => x.filename === cur)) sel.value = cur;
     _updateCampFlyerPreview();
-  } catch (_) {}
+  } catch (_) { }
 }
 
 $("campFlyerSelect")?.addEventListener("change", _updateCampFlyerPreview);
@@ -3358,7 +3368,7 @@ $("campFlyerFile")?.addEventListener("change", async (e) => {
 
 $("loadMsfPresentationBtn")?.addEventListener("click", async () => {
   if (!state.templates.length) {
-    try { await loadTemplates(); } catch (_) {}
+    try { await loadTemplates(); } catch (_) { }
   }
   const tpl = state.templates.find((t) => /Présentation Officielle.*MSF GROUP/i.test(t.name || ""));
   if (!tpl) return toast("Modèle introuvable — actualisez la page.", "error");
@@ -3393,6 +3403,33 @@ $("previewEmailBtn")?.addEventListener("click", () => {
   $("emailPreviewModal")?.classList.remove("hidden");
 });
 $("closeEmailPreviewBtn")?.addEventListener("click", () => $("emailPreviewModal")?.classList.add("hidden"));
+
+$("checkSpamBtn")?.addEventListener("click", async () => {
+  const box = $("spamCheckResult");
+  if (!box) return;
+  box.classList.remove("hidden");
+  box.innerHTML = "Analyse anti-spam en cours…";
+  try {
+    const r = await api("/api/emailing/spam-check", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        subject: ($("tplSubject")?.value || "").trim(),
+        body: ($("tplBody")?.value || "").trim(),
+        flyer_filename: $("campFlyerSelect")?.value || "",
+      }),
+    });
+    const color = r.level === "excellent" ? "#15803d" : (r.level === "warning" ? "#b45309" : "#b91c1c");
+    const lbl = r.level === "excellent" ? "Excellent (Boîte de réception)" : (r.level === "warning" ? "À optimiser" : "Risque SPAM élevé");
+    const rows = (r.checks || []).map((c) => {
+      const ico = c.level === "critical" ? "🚨" : (c.level === "warn" ? "⚠️" : "✅");
+      return `<div style="padding:6px 0;border-top:1px solid #e2e8f0;"><strong>${ico} ${esc(c.title)}</strong><div style="color:#475569;margin-top:2px;">${esc(c.detail)}</div>${c.fix ? `<div style="color:#02283d;font-weight:600;margin-top:2px;">→ ${esc(c.fix)}</div>` : ""}</div>`;
+    }).join("");
+    box.innerHTML = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><strong style="color:${color};font-size:14px;">Score Anti-Spam : ${r.score}/100</strong><span style="font-weight:700;color:${color};">${esc(lbl)}</span></div>${rows}`;
+  } catch (e) {
+    box.innerHTML = `<span style="color:#b91c1c;">${esc(e.message)}</span>`;
+  }
+});
 
 $("sendCampaignBtn").addEventListener("click", async () => {
   const { custom, total } = updateCampaignSelectedCount();
@@ -11942,10 +11979,10 @@ async function loadFutureRadar() {
     if (tbody) {
       tbody.innerHTML = rows.length
         ? rows
-            .map((p) => {
-              const barColor = p.closing_prob >= 70 ? "#dc2626" : p.closing_prob >= 45 ? "#d97706" : "#2563eb";
-              const nba = p.next_best_action || {};
-              return `
+          .map((p) => {
+            const barColor = p.closing_prob >= 70 ? "#dc2626" : p.closing_prob >= 45 ? "#d97706" : "#2563eb";
+            const nba = p.next_best_action || {};
+            return `
                 <tr>
                   <td>
                     <div style="font-weight:700;">${esc(p.full_name)} ${p.company ? `<span class="badge badge-manual">${esc(p.company)}</span>` : ""}</div>
@@ -11966,8 +12003,8 @@ async function loadFutureRadar() {
                   </td>
                 </tr>
               `;
-            })
-            .join("")
+          })
+          .join("")
         : '<tr><td colspan="4" class="empty-cell">Aucun signal comportemental disponible pour le moment.</td></tr>';
 
       tbody.querySelectorAll(".radar-wa-btn").forEach((b) => {
@@ -11992,8 +12029,8 @@ async function loadFutureRadar() {
     if (feed) {
       feed.innerHTML = pulse.length
         ? pulse
-            .map(
-              (ev) => `
+          .map(
+            (ev) => `
             <div class="pulse-item">
               <span style="font-size:16px;">${ev.icon || "⚡"}</span>
               <div style="flex:1;min-width:0;">
@@ -12003,8 +12040,8 @@ async function loadFutureRadar() {
               <span class="subtitle" style="font-size:10.5px;white-space:nowrap;">${esc(String(ev.at || "").slice(5, 16).replace("T", " "))}</span>
             </div>
           `
-            )
-            .join("")
+          )
+          .join("")
         : '<div class="empty-cell">Aucune activité comportementale récente.</div>';
     }
 
@@ -12058,11 +12095,11 @@ async function loadFutureWaAgent() {
     if (container) {
       container.innerHTML = logs.length
         ? logs
-            .map((l) => {
-              const isHandoff = l.status === "handoff";
-              const isPending = l.status === "draft" || l.status === "handoff";
-              const badgeCls = isHandoff ? "badge-mx-invalid" : l.status === "sent" ? "badge-st-client" : l.status === "draft" ? "badge-tag" : "badge-manual";
-              return `
+          .map((l) => {
+            const isHandoff = l.status === "handoff";
+            const isPending = l.status === "draft" || l.status === "handoff";
+            const badgeCls = isHandoff ? "badge-mx-invalid" : l.status === "sent" ? "badge-st-client" : l.status === "draft" ? "badge-tag" : "badge-manual";
+            return `
                 <div class="fwa-log-card ${isHandoff ? "is-handoff" : ""}">
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                     <div>
@@ -12075,16 +12112,16 @@ async function loadFutureWaAgent() {
                     <strong>Message reçu :</strong> ${esc(l.incoming_text)}
                   </div>
                   ${isPending
-                    ? `<textarea class="input fwa-reply-edit" data-id="${l.id}" rows="3" style="font-size:12.5px;margin-bottom:8px;">${esc(l.reply_text)}</textarea>
+                ? `<textarea class="input fwa-reply-edit" data-id="${l.id}" rows="3" style="font-size:12.5px;margin-bottom:8px;">${esc(l.reply_text)}</textarea>
                        <div style="display:flex;gap:8px;justify-content:flex-end;">
                          <button type="button" class="btn btn-ghost btn-sm fwa-dismiss-btn" data-id="${l.id}">✕ Ignorer</button>
                          <button type="button" class="btn btn-primary btn-sm fwa-approve-btn" data-id="${l.id}">✅ Approuver &amp; Envoyer sur WhatsApp</button>
                        </div>`
-                    : `<div class="subtitle" style="font-size:12px;"><strong>Réponse traitée :</strong> ${esc(l.reply_text)}</div>`}
+                : `<div class="subtitle" style="font-size:12px;"><strong>Réponse traitée :</strong> ${esc(l.reply_text)}</div>`}
                 </div>
               `;
-            })
-            .join("")
+          })
+          .join("")
         : '<div class="empty-cell">Aucune conversation enregistrée par l\'Agent 24/7 pour le moment. Utilisez le Simulateur Live ci-dessus ou activez l\'Agent !</div>';
 
       container.querySelectorAll(".fwa-approve-btn").forEach((btn) => {
@@ -12183,8 +12220,8 @@ async function loadFutureAbm() {
     if (tbody) {
       tbody.innerHTML = accs.length
         ? accs
-            .map(
-              (a) => `
+          .map(
+            (a) => `
             <tr>
               <td>
                 <div style="font-weight:700;">🏢 ${esc(a.company_name)} ${a.abm_tagged ? '<span class="badge badge-st-client">ABM Actif</span>' : ""}</div>
@@ -12208,8 +12245,8 @@ async function loadFutureAbm() {
               </td>
             </tr>
           `
-            )
-            .join("")
+          )
+          .join("")
         : '<tr><td colspan="7" class="empty-cell">Aucune entreprise B2B détectée avec ce seuil.</td></tr>';
 
       tbody.querySelectorAll(".abm-detail-btn").forEach((btn) => {
@@ -12243,8 +12280,8 @@ async function openAbmDetailModal(domain) {
           <thead><tr><th>Contact</th><th>Email</th><th>Téléphone</th><th>Statut &amp; Score</th><th>Actions</th></tr></thead>
           <tbody>
             ${(res.contacts || [])
-              .map(
-                (c) => `
+        .map(
+          (c) => `
               <tr>
                 <td><strong>${esc(c.full_name || "Contact Pro")}</strong><div class="subtitle" style="font-size:11px;">${esc(c.role || "")}</div></td>
                 <td>${esc(c.email)}</td>
@@ -12255,8 +12292,8 @@ async function openAbmDetailModal(domain) {
                   <button type="button" class="icon-btn abm-c-prof" data-id="${c.id}">👁</button>
                 </td>
               </tr>`
-              )
-              .join("")}
+        )
+        .join("")}
           </tbody>
         </table>
       </div>`;
@@ -12663,8 +12700,8 @@ function renderTopsMembers() {
   if (!tbody) return;
   tbody.innerHTML = _topsMembers.length
     ? _topsMembers
-        .map(
-          (m) => `
+      .map(
+        (m) => `
         <tr>
           <td>
             <div style="font-weight:700;">${esc(m.full_name)} ${m.is_director ? '<span class="badge badge-tag">Direction</span>' : ""}</div>
@@ -12687,8 +12724,8 @@ function renderTopsMembers() {
           </td>
         </tr>
       `
-        )
-        .join("")
+      )
+      .join("")
     : '<tr><td colspan="5" class="empty-cell">Aucun profil configuré.</td></tr>';
 
   tbody.querySelectorAll(".tops-prev-btn").forEach((b) => {
@@ -12725,10 +12762,10 @@ function renderTopsReports(items) {
   if (!box) return;
   box.innerHTML = items.length
     ? items
-        .map((it) => {
-          const m = it.member;
-          const r = it.report;
-          return `
+      .map((it) => {
+        const m = it.member;
+        const r = it.report;
+        return `
             <div class="tops-report-card ${it.submitted ? "" : "is-missing"}">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
                 <div>
@@ -12736,11 +12773,11 @@ function renderTopsReports(items) {
                   <span class="subtitle" style="margin-left:6px;">${esc(m.role_title)}</span>
                 </div>
                 ${it.submitted
-                  ? `<span class="badge badge-st-client">✅ Soumis à ${esc((r.submitted_at || "").slice(11, 16))}</span>`
-                  : '<span class="badge badge-mx-invalid">⏳ Rapport manquant</span>'}
+            ? `<span class="badge badge-st-client">✅ Soumis à ${esc((r.submitted_at || "").slice(11, 16))}</span>`
+            : '<span class="badge badge-mx-invalid">⏳ Rapport manquant</span>'}
               </div>
               ${r
-                ? `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-bottom:6px;">
+            ? `<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;margin-bottom:6px;">
                      <span>☑️ <strong>${r.completed_tasks_count}/${r.total_tasks_count}</strong> tâches</span>
                      <span>📞 <strong>${r.contacts_made}</strong> contacts</span>
                      <span>📅 <strong>${r.rdv_booked}</strong> RDV</span>
@@ -12750,11 +12787,11 @@ function renderTopsReports(items) {
                    </div>
                    ${r.highlights ? `<div class="subtitle" style="font-size:12px;">✨ <strong>Réussites :</strong> ${esc(r.highlights)}</div>` : ""}
                    ${r.blockers ? `<div style="font-size:12px;color:#dc2626;margin-top:2px;">🚨 <strong>Blocages :</strong> ${esc(r.blockers)}</div>` : ""}`
-                : `<div class="subtitle" style="font-size:12px;">Lien personnel : <a href="/rapport-equipe/${esc(m.report_token)}" target="_blank">/rapport-equipe/${esc(m.report_token)}</a></div>`}
+            : `<div class="subtitle" style="font-size:12px;">Lien personnel : <a href="/rapport-equipe/${esc(m.report_token)}" target="_blank">/rapport-equipe/${esc(m.report_token)}</a></div>`}
             </div>
           `;
-        })
-        .join("")
+      })
+      .join("")
     : '<div class="empty-cell">Aucun rapport pour cette date.</div>';
 }
 
@@ -12763,8 +12800,8 @@ function renderTopsLogs(logs) {
   if (!tbody) return;
   tbody.innerHTML = logs.length
     ? logs
-        .map(
-          (l) => `
+      .map(
+        (l) => `
         <tr>
           <td>${esc(String(l.sent_at || "").replace("T", " ").slice(0, 16))}</td>
           <td><strong>${esc(l.full_name || `#${l.member_id}`)}</strong></td>
@@ -12774,8 +12811,8 @@ function renderTopsLogs(logs) {
           <td class="subtitle" style="font-size:11.5px;">${esc(l.error_detail || "OK")}</td>
         </tr>
       `
-        )
-        .join("")
+      )
+      .join("")
     : '<tr><td colspan="6" class="empty-cell">Aucun envoi enregistré pour le moment.</td></tr>';
 }
 
@@ -14003,8 +14040,8 @@ async function loadClientValueHub() {
       const revs = d.reviews || [];
       rBody.innerHTML = revs.length
         ? revs.map((r) => {
-            const isOpenAlert = Number(r.needs_attention) === 1 && !r.resolved_at;
-            return `
+          const isOpenAlert = Number(r.needs_attention) === 1 && !r.resolved_at;
+          return `
             <tr style="${isOpenAlert ? "background:#fef2f2;" : ""}">
               <td><strong>${esc(r.reviewer_name)}</strong><div class="subtitle" style="font-size:11px;">${esc((r.created_at || "").slice(0, 10))}</div></td>
               <td style="font-size:12px;">${esc(r.program_name || "—")}</td>
@@ -14012,11 +14049,11 @@ async function loadClientValueHub() {
               <td style="font-size:12px;max-width:260px;">${esc(r.comment || "")}</td>
               <td>
                 ${isOpenAlert
-                  ? `<button type="button" class="btn btn-danger btn-xs cv-resolve-rev" data-id="${r.id}">⚠️ Traiter</button>`
-                  : (Number(r.is_public_ready) === 1 ? '<span class="badge badge-st-client">✅ Témoignage</span>' : '<span class="subtitle">OK</span>')}
+              ? `<button type="button" class="btn btn-danger btn-xs cv-resolve-rev" data-id="${r.id}">⚠️ Traiter</button>`
+              : (Number(r.is_public_ready) === 1 ? '<span class="badge badge-st-client">✅ Témoignage</span>' : '<span class="subtitle">OK</span>')}
               </td>
             </tr>`;
-          }).join("")
+        }).join("")
         : '<tr><td colspan="5" class="empty-cell">Aucun avis enregistré pour le moment.</td></tr>';
       rBody.querySelectorAll(".cv-resolve-rev").forEach((b) => {
         b.addEventListener("click", async () => {
@@ -14125,8 +14162,8 @@ async function loadCommerceSuiteCensus() {
           <td class="col-actions" style="white-space:nowrap;">
             <a href="${esc(it.wa_share_url)}" target="_blank" rel="noopener" class="icon-btn" title="Envoyer la plaquette sur WhatsApp">💬</a>
             ${it.quote_url
-              ? `<a href="${esc(it.quote_url)}" target="_blank" rel="noopener" class="icon-btn" title="Ouvrir le devis existant">📄</a>`
-              : `<button type="button" class="icon-btn cs-quote-btn" data-id="${it.id}" title="Générer un Devis Proforma 1-clic">🧾</button>`}
+          ? `<a href="${esc(it.quote_url)}" target="_blank" rel="noopener" class="icon-btn" title="Ouvrir le devis existant">📄</a>`
+          : `<button type="button" class="icon-btn cs-quote-btn" data-id="${it.id}" title="Générer un Devis Proforma 1-clic">🧾</button>`}
           </td>
         </tr>`;
     }).join("");

@@ -4453,6 +4453,10 @@ Virement</textarea></label>
                 </div>
               </div>
             </div>
+            <div id="dmarcFreeEmailWarn" class="hidden" style="margin-top:10px;background:#fef2f2;border:1.5px solid #f87171;color:#991b1b;border-radius:10px;padding:10px 12px;font-size:12.5px;line-height:1.45;">
+              🚨 <strong>Cause principale des SPAMS détectée :</strong> envoyer depuis une adresse <code>@gmail.com</code> (ou Yahoo/Hotmail) via <strong>Brevo / Resend / SendGrid</strong> échoue au contrôle <strong>DMARC</strong> de Gmail &amp; Outlook.<br/>
+              <button type="button" class="btn btn-primary btn-sm" id="switchToGasBtn" style="margin-top:8px;">✅ Basculer sur Relais Gmail Apps Script (SPF/DKIM/DMARC 100% PASS)</button>
+            </div>
             <div id="classicSmtpFields" class="form-grid hidden">
               <label class="field"><span>Serveur SMTP</span><input type="text" id="smtpHost" class="input" placeholder="smtp.gmail.com" /></label>
               <label class="field"><span>Port (587 TLS ou 465 SSL)</span><input type="number" id="smtpPort" class="input" value="587" /></label>
@@ -4578,9 +4582,11 @@ Virement</textarea></label>
                 <strong>Sécurité RGPD :</strong> Les contacts marqués <em>Ne plus contacter</em> sont exclus automatiquement.
               </div>
               <div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap;">
+                <button type="button" class="btn btn-secondary" id="checkSpamBtn">🛡️ Contrôle Anti-Spam</button>
                 <button class="btn btn-secondary" id="openMailtoBtn">📨 Ouvrir brouillon Gmail / Mail</button>
                 <button class="btn btn-primary" id="sendCampaignBtn">🚀 Envoyer la campagne (SMTP)</button>
               </div>
+              <div id="spamCheckResult" class="hidden" style="margin-top:12px;border:1px solid #cbd5e1;border-radius:10px;padding:12px;background:#f8fafc;font-size:12.5px;"></div>
             </div>
           </div>
         </div>
