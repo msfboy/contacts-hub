@@ -1465,8 +1465,8 @@ def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int 
                     f"👑 *BON PRIVILÈGE 15 000 FCFA ACTIVÉ — {raw_code}*\n"
                     f"Bienvenue {name.split(' ')[0]} !\n\n"
                     f"🎁 *Votre Mini-Guide Gratuit :* 10 phrases d'anglais pro + 5 prompts IA prêts à l'emploi.\n"
-                    f"📍 *Débloquez votre Wi-Fi & Pass Data 500F sur place* à Avédji Limousine (Carrefour Adroukpapé, en face de Monsieur Thé) "
-                    f"lors du Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) ou votre bilan gratuit !\n"
+                    f"📍 *Finalisez votre inscription sur place* à Avédji Limousine (Carrefour Adroukpapé, en face de Monsieur Thé) "
+                    f"en vue des sessions du *11 Janvier 2027* ou lors de votre bilan gratuit !\n"
                     f"⏳ Valable jusqu'au *{updated['expires_at']}*."
                 )
                 wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
