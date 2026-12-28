@@ -241,12 +241,20 @@
         </div>
 
         <div class="section">
-          <h2 class="section-title">2. Formation, Horaires & Profil</h2>
+          <h2 class="section-title">{{ cfg.section2_title or '2. Formation, Horaires & Profil' }}</h2>
           <div class="recap-grid">
-            <div class="recap-item"><div class="recap-lbl">Formation</div><div class="recap-val">{{ form.title }}</div></div>
-            <div class="recap-item"><div class="recap-lbl">Session choisie</div><div class="recap-val">{{ sd.get('session_choice') or '—' }}</div></div>
-            <div class="recap-item"><div class="recap-lbl">Niveau estimé</div><div class="recap-val">{{ sd.get('level_choice') or '—' }}</div></div>
-            <div class="recap-item"><div class="recap-lbl">Objectif principal</div><div class="recap-val">{{ sd.get('objectif') or '—' }}</div></div>
+            <div class="recap-item"><div class="recap-lbl">Programme</div><div class="recap-val">{{ form.title }}</div></div>
+            <div class="recap-item"><div class="recap-lbl">{{ cfg.sessions_label or 'Session choisie' }}</div><div class="recap-val">{{ sd.get('session_choice') or '—' }}</div></div>
+            <div class="recap-item"><div class="recap-lbl">{{ cfg.levels_label or 'Niveau estimé' }}</div><div class="recap-val">{{ sd.get('level_choice') or '—' }}</div></div>
+            <div class="recap-item"><div class="recap-lbl">{{ cfg.objectives_label or 'Objectif principal' }}</div><div class="recap-val">{{ sd.get('objectif') or '—' }}</div></div>
+            {% if cfg.custom_fields %}
+              {% for cf in cfg.custom_fields %}
+                {% set cval = sd.get('custom_' ~ loop.index) %}
+                {% if cval %}
+                  <div class="recap-item"><div class="recap-lbl">{{ cf }}</div><div class="recap-val">{{ cval }}</div></div>
+                {% endif %}
+              {% endfor %}
+            {% endif %}
           </div>
         </div>
 
@@ -400,15 +408,18 @@
           </div>
 
           <!-- SECTION 2: HORAIRES & PROFIL -->
+          {% set preselect_f = (request.args.get('formation') or '') | trim %}
+          {% set sessions_grid_cls = 'grid-2' if (cfg.sessions_cols == 2 or (cfg.sessions and (cfg.sessions | length) == 4)) else 'grid-3' %}
           <div class="section">
-            <h2 class="section-title">2. Horaires des Cours & Profil Linguistique</h2>
+            <h2 class="section-title">{{ cfg.section2_title or '2. Horaires des Cours & Profil Linguistique' }}</h2>
             {% if cfg.sessions %}
             <div class="field" style="margin-bottom:14px;">
-              <label>Session souhaitée <span class="req">*</span></label>
-              <div class="grid-3">
+              <label>{{ cfg.sessions_label or 'Session souhaitée' }} <span class="req">*</span></label>
+              <div class="{{ sessions_grid_cls }}">
                 {% for s in cfg.sessions %}
+                  {% set is_preselected = (preselect_f and (preselect_f == (loop.index | string) or (preselect_f | lower) in (s | lower))) %}
                   <label class="card-opt">
-                    <input type="radio" name="session_choice" value="{{ s }}" {% if loop.first %}required{% endif %} />
+                    <input type="radio" name="session_choice" value="{{ s }}" {% if is_preselected %}checked {% endif %}{% if loop.first %}required{% endif %} />
                     <div class="card-opt-title">{{ s }}</div>
                   </label>
                 {% endfor %}
@@ -418,7 +429,7 @@
 
             {% if cfg.levels %}
             <div class="field" style="margin-bottom:14px;">
-              <label>Niveau estimé <span class="req">*</span></label>
+              <label>{{ cfg.levels_label or 'Niveau estimé' }} <span class="req">*</span></label>
               <div class="pills">
                 {% for lv in cfg.levels %}
                   <label class="pill-opt">
@@ -431,7 +442,7 @@
 
             {% if cfg.objectives %}
             <div class="field">
-              <label>Objectif principal de la formation</label>
+              <label>{{ cfg.objectives_label or 'Objectif principal de la formation' }}</label>
               <select name="objectif" class="select">
                 {% for obj in cfg.objectives %}
                   <option value="{{ obj }}">{{ obj }}</option>

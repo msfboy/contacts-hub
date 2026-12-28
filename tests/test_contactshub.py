@@ -5007,6 +5007,74 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("checkSpamBtn", "spamCheckResult", "dmarcFreeEmailWarn", "switchToGasBtn"):
             self.assertIn(tok, idx_html)
 
+    def test_60_rentree_11_janvier_2027_4_formations_form(self):
+        # 1. GET main form returns 200 with all 4 formations, Bon Privilège field, and QR payment box
+        r = self.client.get("/f/rentree-11-janvier-2027")
+        self.assertEqual(r.status_code, 200)
+        html = r.get_data(as_text=True)
+        expected_formations = [
+            "Anglais des Affaires pour les Professionnels",
+            "Anglais Pratique pour les Étudiants",
+            "Informatique pour les Étudiants",
+            "IA pour Booster la Productivité des Professionnels",
+        ]
+        for fname in expected_formations:
+            self.assertIn(fname, html)
+        self.assertIn("Code Bon Privilège 15 000 FCFA", html)
+        self.assertIn("Mixx by Yas", html)
+        self.assertIn("Flooz", html)
+
+        # 2. Query param ?formation=4 pre-checks the 4th radio button
+        r4 = self.client.get("/f/rentree-11-janvier-2027?formation=4")
+        self.assertEqual(r4.status_code, 200)
+        html4 = r4.get_data(as_text=True)
+        self.assertRegex(
+            html4,
+            r'value="[^"]*IA pour Booster la Productivité des Professionnels"[^>]*checked',
+        )
+
+        # 3. POST submission saves MSF-JAN27 dossier and renders recap with Bon Privilège
+        r_post = self.client.post(
+            "/f/rentree-11-janvier-2027",
+            data={
+                "dossier_num": "MSF-JAN27-TEST1",
+                "civilite": "M.",
+                "last_name": "KOFFI",
+                "first_name": "Ama",
+                "dob": "1998-05-12",
+                "phone": "+22890112233",
+                "email": "ama.jan27@example.com",
+                "adresse": "Avédji Limousine",
+                "profession": "Salarié(e) / Cadre",
+                "session_choice": "🤖 4. IA pour Booster la Productivité des Professionnels",
+                "level_choice": "Intermédiaire",
+                "objectif": "🌙 Soir / Professionnels (18h30 – 20h30)",
+                "payment_plan": "Frais d'Inscription (5 000 FCFA)",
+                "payment_method": "Mixx by Yas (TMoney)",
+                "payment_ref": "TX-JAN27-01",
+                "custom_1": "VIP15K-ABC123",
+                "consent": "on",
+            },
+        )
+        self.assertEqual(r_post.status_code, 200)
+        post_html = r_post.get_data(as_text=True)
+        self.assertIn("MSF-JAN27-TEST1", post_html)
+        self.assertIn("VIP15K-ABC123", post_html)
+        self.assertIn("IA pour Booster la Productivité des Professionnels", post_html)
+
+        # 4. Voucher page ok-box links to the Jan 11 2027 registration form
+        r_claim = self.client.post(
+            "/bon/VIP15K",
+            data={
+                "holder_name": "Kodjo Test",
+                "holder_phone": "+22890998877",
+                "holder_email": "kodjo.jan27@example.com",
+                "interest_pole": "Pôle 2 · Informatique, IA Appliquée & Python",
+            },
+        )
+        self.assertEqual(r_claim.status_code, 200)
+        self.assertIn("/f/rentree-11-janvier-2027", r_claim.get_data(as_text=True))
+
 
 if __name__ == "__main__":
     unittest.main()

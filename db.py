@@ -2043,6 +2043,118 @@ def init_db() -> None:
                 (s2_tpl_name, s2_email_subject, s2_email_body, now_seed, now_seed),
             )
 
+        # Seed official "Rentrée du 11 Janvier 2027 — 4 Formations" registration form
+        jan27_slug = "rentree-11-janvier-2027"
+        jan27_row = conn.execute(
+            "SELECT id FROM lead_forms WHERE slug = ?", (jan27_slug,)
+        ).fetchone()
+        jan27_title = "Sessions de Formation — Rentrée du 11 Janvier 2027"
+        jan27_sub = (
+            "Inscrivez-vous à l'une de nos 4 formations pratiques (Présentiel à Avédji Limousine & En ligne). "
+            "Réduction -15 000 FCFA applicable avec votre Bon Privilège."
+        )
+        jan27_cfg = {
+            "org_name": "MSF GROUP",
+            "badge": "🎓 Rentrée Officielle — Lundi 11 Janvier 2027 • 4 Formations",
+            "location": "MSF GROUP — Avédji Limousine (Carrefour Adroukpapé, face Monsieur Thé), Lomé",
+            "primary_color": "#006e89",
+            "whatsapp_number": "+228 78 26 10 96",
+            "website": "msfenglishlearningacademy.com",
+            "dossier_prefix": "MSF-JAN27",
+            "tuition_fee": "Selon la formation choisie (-15 000 F avec Bon Privilège)",
+            "registration_fee": "5 000 FCFA",
+            "total_fee": "Tarif selon parcours (Paiement par tranches possible)",
+            "section2_title": "2. Choix de la Formation, Niveau & Créneau Horaire",
+            "sessions_label": "Choisissez votre formation (Rentrée du 11 Janvier 2027)",
+            "sessions_cols": 2,
+            "levels_label": "Niveau actuel estimé",
+            "objectives_label": "Créneau horaire souhaité",
+            "sessions": [
+                "💼 1. Anglais des Affaires pour les Professionnels",
+                "🎓 2. Anglais Pratique pour les Étudiants",
+                "💻 3. Informatique pour les Étudiants",
+                "🤖 4. IA pour Booster la Productivité des Professionnels",
+            ],
+            "levels": [
+                "Débutant",
+                "Faux-débutant",
+                "Intermédiaire",
+                "Avancé / Perfectionnement",
+            ],
+            "objectives": [
+                "🌅 Matin (08h30 – 11h30)",
+                "🌤️ Après-midi (14h30 – 17h30)",
+                "🌙 Soir / Professionnels (18h30 – 20h30)",
+                "📅 Week-end (Samedi)",
+                "🌐 100 % En ligne (Visio interactive)",
+            ],
+            "payment_methods": [
+                "Mixx by Yas (TMoney)",
+                "Flooz (Moov Money)",
+                "Espèces (sur place Avédji)",
+            ],
+            "custom_fields": [
+                "Code Bon Privilège 15 000 FCFA (si vous en avez un)",
+                "Attente principale / Précision",
+            ],
+        }
+        if not jan27_row:
+            conn.execute(
+                """
+                INSERT INTO lead_forms (slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
+                VALUES (?, ?, ?, ?, ?, '', 'training', ?, 0, ?)
+                """,
+                (
+                    jan27_slug,
+                    jan27_title,
+                    jan27_sub,
+                    "✅ Valider mon inscription (11 Janvier 2027)",
+                    "Rentrée 11 Janvier 2027, Inscrit Formation",
+                    _json.dumps(jan27_cfg, ensure_ascii=False),
+                    now_seed,
+                ),
+            )
+
+        jan27_tpl_name = "🎓 Rentrée du 11 Janvier 2027 — 4 Formations MSF GROUP"
+        jan27_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "🎓 *RENTRÉE OFFICIELLE DU 11 JANVIER 2027 — MSF GROUP*\n"
+            "Inscrivez-vous dès maintenant à l'une de nos *4 formations pratiques* (Présentiel à Avédji Limousine & En ligne) :\n\n"
+            "1️⃣ *Anglais des Affaires pour les Professionnels*\n"
+            "2️⃣ *Anglais Pratique pour les Étudiants*\n"
+            "3️⃣ *Informatique pour les Étudiants*\n"
+            "4️⃣ *IA pour Booster la Productivité des Professionnels*\n\n"
+            "🎁 *Bon Privilège 15 000 FCFA* applicable sur votre inscription !\n"
+            "💳 Paiement simple par Mixx by Yas (TMoney), Flooz (Moov Money) ou espèces au centre.\n"
+            "📍 Avédji Limousine (Carrefour Adroukpapé, face Monsieur Thé), Lomé · 📞 +228 78 26 10 96\n\n"
+            "📝 *Lien officiel d'inscription :*\n"
+            "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (jan27_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (jan27_tpl_name, jan27_wa_body, now_seed),
+            )
+        jan27_email_subject = "🎓 Rentrée du 11 Janvier 2027 : 4 Formations Pratiques — MSF GROUP"
+        jan27_email_body = (
+            "Bonjour {prenom},\n\n"
+            "MSF GROUP ouvre officiellement les inscriptions pour la rentrée du Lundi 11 Janvier 2027 avec 4 formations pratiques (en présentiel à Avédji Limousine et en ligne) :\n\n"
+            "1. Anglais des Affaires pour les Professionnels\n"
+            "2. Anglais Pratique pour les Étudiants\n"
+            "3. Informatique pour les Étudiants\n"
+            "4. IA pour Booster la Productivité des Professionnels\n\n"
+            "Si vous disposez d'un Bon Privilège de 15 000 FCFA, indiquez simplement votre code dans le formulaire pour bénéficier de la réduction.\n\n"
+            "Inscrivez-vous dès maintenant via le formulaire officiel :\n"
+            "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027\n\n"
+            "Infos & assistance : +228 78 26 10 96\n"
+            "L'équipe MSF GROUP"
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (jan27_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (jan27_tpl_name, jan27_email_subject, jan27_email_body, now_seed, now_seed),
+            )
+
         # Seed official WhatsApp & Email template for Formation Anglais Pratique (12 Déc. 2026)
         promo_tpl_name = "🎓 Formation Anglais Pratique — Rentrée 12 Déc. 2026"
         promo_wa_body = (
