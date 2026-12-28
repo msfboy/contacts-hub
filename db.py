@@ -1243,6 +1243,24 @@ def init_db() -> None:
         )
         conn.execute("CREATE INDEX IF NOT EXISTS idx_social_msg_sender ON social_messages(platform, sender_id, sent_at)")
 
+        # Multi-channel Social / SMS / Phone Script Templates Library
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS social_post_templates (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                channel TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Rentrée 11 Janv. 2027',
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                cta_url TEXT NOT NULL DEFAULT '',
+                hashtags TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_social_post_tpl_channel ON social_post_templates(channel)")
+
         # Targeted WhatsApp Broadcasts
         conn.execute(
             """
@@ -2115,6 +2133,40 @@ def init_db() -> None:
                 ),
             )
 
+        jan27_base_url = "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027"
+        jan27_bon_url = "https://web-production-c827d2f7.up.railway.app/bon/VIP15K"
+        jan27_logo_url = "https://web-production-c827d2f7.up.railway.app/static/img/msf-group-logo.png"
+
+        def _msf_exec_email_html(heading_label: str, body_inner_html: str, cta_label: str = "", cta_url: str = "") -> str:
+            cta_block = ""
+            if cta_label and cta_url:
+                cta_block = (
+                    '<div style="text-align:center;margin:26px 0 18px;">'
+                    f'<a href="{cta_url}" style="display:inline-block;background:#02283d;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:13px 26px;border-radius:7px;">{cta_label}</a>'
+                    '</div>'
+                )
+            return (
+                '<div style="background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
+                '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-top:4px solid #0095b6;border-radius:10px;overflow:hidden;">'
+                '<div style="padding:26px 32px 18px;border-bottom:1px solid #f1f5f9;">'
+                f'<img src="{jan27_logo_url}" alt="MSF GROUP" style="height:44px;width:auto;display:block;border:0;margin:0 0 8px 0;" />'
+                f'<div style="font-size:12px;color:#006e89;font-weight:700;letter-spacing:0.03em;text-transform:uppercase;">{heading_label}</div>'
+                '</div>'
+                '<div style="padding:28px 32px;font-size:14.5px;line-height:1.65;color:#1e293b;">'
+                f'{body_inner_html}'
+                f'{cta_block}'
+                '<p style="margin:22px 0 0;color:#1e293b;">Bien cordialement,</p>'
+                '<p style="margin:6px 0 0;"><strong style="color:#02283d;">L&#39;équipe Pédagogique — MSF GROUP</strong></p>'
+                '</div>'
+                '<div style="padding:16px 32px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;line-height:1.5;">'
+                'Avédji Limousine (Carrefour Adroukpapé, face Monsieur Thé), Lomé &mdash; Togo<br/>'
+                'Tél. / WhatsApp : +228 78 26 10 96 &nbsp;|&nbsp; +228 71 80 12 64<br/>'
+                'Paiements acceptés : Mixx by Yas (TMoney) &bull; Flooz (Moov Money) &bull; Espèces au centre'
+                '</div>'
+                '</div>'
+                '</div>'
+            )
+
         jan27_tpl_name = "🎓 Rentrée du 11 Janvier 2027 — 4 Formations MSF GROUP"
         jan27_wa_body = (
             "Bonjour {prenom} 👋\n\n"
@@ -2128,32 +2180,503 @@ def init_db() -> None:
             "💳 Paiement simple par Mixx by Yas (TMoney), Flooz (Moov Money) ou espèces au centre.\n"
             "📍 Avédji Limousine (Carrefour Adroukpapé, face Monsieur Thé), Lomé · 📞 +228 78 26 10 96\n\n"
             "📝 *Lien officiel d'inscription :*\n"
-            "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027"
+            f"{jan27_base_url}"
         )
         if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (jan27_tpl_name,)).fetchone():
             conn.execute(
                 "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
                 (jan27_tpl_name, jan27_wa_body, now_seed),
             )
-        jan27_email_subject = "🎓 Rentrée du 11 Janvier 2027 : 4 Formations Pratiques — MSF GROUP"
-        jan27_email_body = (
-            "Bonjour {prenom},\n\n"
-            "MSF GROUP ouvre officiellement les inscriptions pour la rentrée du Lundi 11 Janvier 2027 avec 4 formations pratiques (en présentiel à Avédji Limousine et en ligne) :\n\n"
-            "1. Anglais des Affaires pour les Professionnels\n"
-            "2. Anglais Pratique pour les Étudiants\n"
-            "3. Informatique pour les Étudiants\n"
-            "4. IA pour Booster la Productivité des Professionnels\n\n"
-            "Si vous disposez d'un Bon Privilège de 15 000 FCFA, indiquez simplement votre code dans le formulaire pour bénéficier de la réduction.\n\n"
-            "Inscrivez-vous dès maintenant via le formulaire officiel :\n"
-            "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027\n\n"
-            "Infos & assistance : +228 78 26 10 96\n"
-            "L'équipe MSF GROUP"
+
+        # A. 6 additional WhatsApp templates for Jan 11, 2027
+        jan27_wa_extras = [
+            (
+                "💼 [11 Janv.] Anglais des Affaires — Professionnels",
+                (
+                    "Bonjour {prenom} 👋\n\n"
+                    "💼 *ANGLAIS DES AFFAIRES POUR LES PROFESSIONNELS*\n"
+                    "🗓️ Rentrée : *Lundi 11 Janvier 2027* (Présentiel Avédji & En ligne)\n\n"
+                    "Gagnez en aisance et en crédibilité à l'international :\n"
+                    "• Réunions, présentations & négociations en anglais\n"
+                    "• Rédaction d'e-mails pro, rapports & appels clients\n"
+                    "• Vocabulaire business, finance, management & projets\n"
+                    "• Créneaux adaptés aux cadres : *Soir (18h30–20h30)*, Week-end ou Visio\n\n"
+                    "🎁 Réduction de *15 000 FCFA* applicable avec votre Bon Privilège.\n"
+                    "📝 *Réservez votre place (inscription pré-sélectionnée) :*\n"
+                    f"{jan27_base_url}?formation=1\n\n"
+                    "📞 Infos / WhatsApp : +228 78 26 10 96"
+                ),
+            ),
+            (
+                "🎓 [11 Janv.] Anglais Pratique — Étudiants",
+                (
+                    "Bonjour {prenom} 👋\n\n"
+                    "🎓 *ANGLAIS PRATIQUE POUR LES ÉTUDIANTS*\n"
+                    "🗓️ Rentrée : *Lundi 11 Janvier 2027* — MSF GROUP (Avédji Limousine & En ligne)\n\n"
+                    "Parlez anglais avec confiance pour vos études, vos stages et vos futurs entretiens :\n"
+                    "• Méthode 90 % pratique & communicative (oral dès le 1er jour)\n"
+                    "• Compréhension, prise de parole, présentations & grammaire utile\n"
+                    "• Groupes par niveau : Débutant, Faux-débutant, Intermédiaire\n"
+                    "• Créneaux compatibles cours universitaires (Matin / Après-midi / Samedi)\n\n"
+                    "🎁 *Bon Privilège 15 000 FCFA* applicable !\n"
+                    "📝 *Je réserve ma place directement :*\n"
+                    f"{jan27_base_url}?formation=2\n\n"
+                    "📞 +228 78 26 10 96"
+                ),
+            ),
+            (
+                "💻 [11 Janv.] Informatique — Étudiants",
+                (
+                    "Bonjour {prenom} 👋\n\n"
+                    "💻 *INFORMATIQUE PRATIQUE POUR LES ÉTUDIANTS*\n"
+                    "🗓️ Rentrée : *Lundi 11 Janvier 2027* — MSF GROUP (Avédji Limousine)\n\n"
+                    "Devenez autonome sur les outils numériques indispensables en licence, master et en entreprise :\n"
+                    "• Word pro (mémoires, rapports, mise en page automatique)\n"
+                    "• Excel pratique (formules, tableaux, graphiques & suivi)\n"
+                    "• PowerPoint impactant (soutenances & exposés)\n"
+                    "• Internet pro, CV, outils collaboratifs & bases IA pour étudier plus vite\n\n"
+                    "🎁 *Bon Privilège 15 000 FCFA* valable sur cette session.\n"
+                    "📝 *Inscription directe (formation pré-sélectionnée) :*\n"
+                    f"{jan27_base_url}?formation=3\n\n"
+                    "📞 +228 78 26 10 96"
+                ),
+            ),
+            (
+                "🤖 [11 Janv.] IA Productivité — Professionnels",
+                (
+                    "Bonjour {prenom} 👋\n\n"
+                    "🤖 *IA POUR BOOSTER LA PRODUCTIVITÉ DES PROFESSIONNELS*\n"
+                    "🗓️ Rentrée : *Lundi 11 Janvier 2027* (Présentiel Avédji & En ligne)\n\n"
+                    "Économisez 5 à 10 heures par semaine grâce à des cas concrets adaptés à votre métier :\n"
+                    "• Maîtrise des meilleurs assistants IA (prompting professionnel)\n"
+                    "• Rédaction rapide : rapports, comptes rendus, propositions & e-mails\n"
+                    "• Analyse de données Excel, synthèses PDF & présentations en quelques minutes\n"
+                    "• Automatisation de tâches répétitives (90 % pratique sur vos propres dossiers)\n\n"
+                    "🎁 Réduction de *15 000 FCFA* avec votre Bon Privilège.\n"
+                    "📝 *Je bloque ma place dès maintenant :*\n"
+                    f"{jan27_base_url}?formation=4\n\n"
+                    "📞 Infos : +228 78 26 10 96"
+                ),
+            ),
+            (
+                "🎁 [11 Janv.] Explication Bon Privilège 15 000 FCFA (Suite Appel)",
+                (
+                    "Bonjour {prenom} 👋\n\n"
+                    "Merci pour votre appel ! Comme convenu, voici le récapitulatif de votre *Bon Privilège de 15 000 FCFA* valable pour la *rentrée du lundi 11 janvier 2027* chez MSF GROUP :\n\n"
+                    "✅ *15 000 FCFA de réduction immédiate* sur l'inscription à la formation de votre choix :\n"
+                    "1. Anglais des Affaires pour les Professionnels\n"
+                    "2. Anglais Pratique pour les Étudiants\n"
+                    "3. Informatique pour les Étudiants\n"
+                    "4. IA pour Booster la Productivité des Professionnels\n"
+                    "✅ *1 Bilan d'orientation gratuit + Session découverte*\n"
+                    "✅ *Bonus :* Accès bibliothèque & Wi-Fi haut débit au centre d'Avédji Limousine\n\n"
+                    "👉 *Étape 1 — Activer votre bon gratuit (1 min) :*\n"
+                    f"{jan27_bon_url}\n\n"
+                    "👉 *Étape 2 — Finaliser votre inscription (indiquez le code reçu) :*\n"
+                    f"{jan27_base_url}\n\n"
+                    "📍 Avédji Limousine (Carrefour Adroukpapé, face Monsieur Thé), Lomé\n"
+                    "📞 +228 78 26 10 96 — Je reste disponible pour bloquer votre créneau !"
+                ),
+            ),
+            (
+                "⏰ [11 Janv.] Relance Dernières Places (J-3)",
+                (
+                    "Bonjour {prenom} 👋\n\n"
+                    "⏰ *DERNIÈRE LIGNE DROITE — RENTRÉE DU 11 JANVIER 2027*\n"
+                    "Les groupes MSF GROUP sont presque complets pour le démarrage de lundi :\n"
+                    "• Anglais des Affaires (Pro)\n"
+                    "• Anglais Pratique (Étudiants)\n"
+                    "• Informatique (Étudiants)\n"
+                    "• IA Productivité (Pro)\n\n"
+                    "Il reste quelques places pour verrouiller votre horaire préféré et profiter de votre *Bon Privilège 15 000 FCFA*.\n\n"
+                    "💳 Règlement rapide et sécurisé par *QR Code Mixx by Yas (TMoney)*, *Flooz (Moov Money)* ou espèces au centre.\n"
+                    "📝 *Finaliser mon inscription maintenant :*\n"
+                    f"{jan27_base_url}\n\n"
+                    "Répondez-moi simplement *1, 2, 3 ou 4* pour que je vous aide à réserver votre place ! 😊"
+                ),
+            ),
+        ]
+        for wname, wbody in jan27_wa_extras:
+            if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (wname,)).fetchone():
+                conn.execute(
+                    "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                    (wname, wbody, now_seed),
+                )
+
+        # B. Executive HTML Email templates for Jan 11, 2027
+        jan27_email_subject = "Rentrée du 11 Janvier 2027 : 4 Formations Pratiques — MSF GROUP"
+        jan27_email_body = _msf_exec_email_html(
+            "Rentrée Officielle • Lundi 11 Janvier 2027",
+            (
+                '<p style="margin:0 0 16px;">Bonjour {prenom},</p>'
+                '<p style="margin:0 0 16px;">MSF GROUP ouvre officiellement les inscriptions pour sa rentrée du <strong>Lundi 11 Janvier 2027</strong>. Quatre parcours pratiques sont disponibles en présentiel à Avédji Limousine et en ligne :</p>'
+                '<div style="margin:0 0 10px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                '<strong style="color:#02283d;">1. Anglais des Affaires pour les Professionnels</strong><br/>'
+                '<span style="font-size:13px;color:#475569;">Réunions, négociations, e-mails et présentations professionnelles (créneaux soir &amp; week-end).</span></div>'
+                '<div style="margin:0 0 10px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                '<strong style="color:#02283d;">2. Anglais Pratique pour les Étudiants</strong><br/>'
+                '<span style="font-size:13px;color:#475569;">Méthode communicative pour parler avec aisance en cours, stage et entretien.</span></div>'
+                '<div style="margin:0 0 10px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                '<strong style="color:#02283d;">3. Informatique pour les Étudiants</strong><br/>'
+                '<span style="font-size:13px;color:#475569;">Word (mémoires/rapports), Excel, PowerPoint et outils numériques essentiels.</span></div>'
+                '<div style="margin:0 0 18px;padding:10px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                '<strong style="color:#02283d;">4. IA pour Booster la Productivité des Professionnels</strong><br/>'
+                '<span style="font-size:13px;color:#475569;">Prompting métier, automatisation des rapports, synthèses PDF et gain de temps quotidien.</span></div>'
+                '<p style="margin:0 0 6px;">Si vous disposez d&#39;un <strong>Bon Privilège de 15 000 FCFA</strong>, indiquez simplement votre code dans le formulaire lors de votre inscription.</p>'
+            ),
+            "Réserver ma place (11 Janvier 2027)",
+            jan27_base_url,
         )
         if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (jan27_tpl_name,)).fetchone():
             conn.execute(
                 "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
                 (jan27_tpl_name, jan27_email_subject, jan27_email_body, now_seed, now_seed),
             )
+        else:
+            conn.execute(
+                "UPDATE email_templates SET subject = ?, body = ?, updated_at = ? WHERE name = ? AND body NOT LIKE '%msf-group-logo.png%'",
+                (jan27_email_subject, jan27_email_body, now_seed, jan27_tpl_name),
+            )
+
+        jan27_email_extras = [
+            (
+                "💼 [11 Janv.] Anglais des Affaires pour les Professionnels",
+                "Anglais des Affaires — Session du 11 Janvier 2027 | MSF GROUP",
+                _msf_exec_email_html(
+                    "Parcours Professionnels • Rentrée 11 Janvier 2027",
+                    (
+                        '<p style="margin:0 0 16px;">Bonjour {prenom},</p>'
+                        '<p style="margin:0 0 16px;">Dans un environnement économique de plus en plus international, maîtriser l&#39;<strong>anglais des affaires</strong> est un véritable levier de performance et d&#39;évolution professionnelle.</p>'
+                        '<p style="margin:0 0 12px;font-weight:700;color:#02283d;">Au programme de la session du 11 Janvier 2027 :</p>'
+                        '<ul style="margin:0 0 16px;padding-left:20px;color:#334155;">'
+                        '<li style="margin-bottom:6px;">Conduite de réunions, appels et présentations en anglais</li>'
+                        '<li style="margin-bottom:6px;">Rédaction fluide d&#39;e-mails, propositions commerciales et comptes rendus</li>'
+                        '<li style="margin-bottom:6px;">Négociation et vocabulaire management, finance et projets</li>'
+                        '<li>Horaires compatibles avec votre agenda (Soir 18h30–20h30, Week-end ou Visio)</li>'
+                        '</ul>'
+                        '<p style="margin:0;">Une réduction de <strong>15 000 FCFA</strong> s&#39;applique avec le Bon Privilège MSF GROUP. Les places par groupe sont limitées afin de garantir un suivi individualisé.</p>'
+                    ),
+                    "S'inscrire — Anglais des Affaires",
+                    f"{jan27_base_url}?formation=1",
+                ),
+            ),
+            (
+                "🎓 [11 Janv.] Pack Étudiants — Anglais Pratique & Informatique",
+                "Rentrée Étudiants du 11 Janvier 2027 : Anglais Pratique & Informatique — MSF GROUP",
+                _msf_exec_email_html(
+                    "Parcours Étudiants • Rentrée 11 Janvier 2027",
+                    (
+                        '<p style="margin:0 0 16px;">Bonjour {prenom},</p>'
+                        '<p style="margin:0 0 16px;">Préparez vos études, vos mémoires et vos futurs entretiens avec deux compétences directement recherchées par les recruteurs dès le <strong>Lundi 11 Janvier 2027</strong> :</p>'
+                        '<div style="margin:0 0 12px;padding:12px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                        '<strong style="color:#02283d;">Anglais Pratique pour les Étudiants</strong><br/>'
+                        '<span style="font-size:13px;color:#475569;">Expression orale, compréhension, exposés et anglais utile au quotidien.</span><br/>'
+                        f'<a href="{jan27_base_url}?formation=2" style="color:#006e89;font-size:13px;font-weight:700;">Choisir Anglais Pratique &rarr;</a></div>'
+                        '<div style="margin:0 0 18px;padding:12px 14px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                        '<strong style="color:#02283d;">Informatique pour les Étudiants</strong><br/>'
+                        '<span style="font-size:13px;color:#475569;">Word avancé (mémoires/rapports), Excel pratique, PowerPoint de soutenance &amp; outils collaboratifs.</span><br/>'
+                        f'<a href="{jan27_base_url}?formation=3" style="color:#006e89;font-size:13px;font-weight:700;">Choisir Informatique &rarr;</a></div>'
+                        '<p style="margin:0;">Présentiel à Avédji Limousine (ou en ligne) avec créneaux adaptés à votre emploi du temps universitaire. Votre <strong>Bon Privilège de 15 000 FCFA</strong> est applicable à l&#39;inscription.</p>'
+                    ),
+                    "Accéder au formulaire d'inscription",
+                    jan27_base_url,
+                ),
+            ),
+            (
+                "🤖 [11 Janv.] IA pour Booster la Productivité des Professionnels",
+                "Formez-vous à l'IA appliquée au travail — Session du 11 Janvier 2027 | MSF GROUP",
+                _msf_exec_email_html(
+                    "Intelligence Artificielle & Productivité • 11 Janvier 2027",
+                    (
+                        '<p style="margin:0 0 16px;">Bonjour {prenom},</p>'
+                        '<p style="margin:0 0 16px;">L&#39;Intelligence Artificielle permet déjà aux équipes formées d&#39;économiser <strong>5 à 10 heures par semaine</strong> sur leurs tâches documentaires, analytiques et organisationnelles.</p>'
+                        '<p style="margin:0 0 12px;font-weight:700;color:#02283d;">Une formation 90 % pratique sur vos cas métiers :</p>'
+                        '<ul style="margin:0 0 16px;padding-left:20px;color:#334155;">'
+                        '<li style="margin-bottom:6px;">Méthodologie de prompting professionnel (réponses précises et fiables)</li>'
+                        '<li style="margin-bottom:6px;">Production accélérée de rapports, notes de synthèse, présentations et e-mails</li>'
+                        '<li style="margin-bottom:6px;">Assistance sur Excel, lecture de documents PDF et veille sectorielle</li>'
+                        '<li>Workflows simples pour automatiser vos routines de bureau</li>'
+                        '</ul>'
+                        '<p style="margin:0;">Démarrage le <strong>Lundi 11 Janvier 2027</strong> en présentiel à Avédji Limousine et en visio interactive. Paiement par tranches et Bon Privilège 15 000 FCFA acceptés.</p>'
+                    ),
+                    "S'inscrire — IA Productivité Pro",
+                    f"{jan27_base_url}?formation=4",
+                ),
+            ),
+            (
+                "🎁 [11 Janv.] Suite à votre appel — Votre Bon de Formation 15 000 FCFA",
+                "Suite à notre échange — Votre Bon Privilège 15 000 FCFA | MSF GROUP",
+                _msf_exec_email_html(
+                    "Pass Découverte VIP • Rentrée 11 Janvier 2027",
+                    (
+                        '<p style="margin:0 0 16px;">Bonjour {prenom},</p>'
+                        '<p style="margin:0 0 16px;">Merci pour votre appel auprès de <strong>MSF GROUP</strong>. Voici le récapitulatif complet de votre <strong>Bon Privilège de 15 000 FCFA</strong>, valable pour notre rentrée du <strong>Lundi 11 Janvier 2027</strong> :</p>'
+                        '<div style="margin:0 0 16px;padding:14px 16px;border-left:3px solid #0095b6;background:#f8fafc;">'
+                        '<strong>Ce que comprend votre Bon :</strong><br/>'
+                        '&bull; Réduction immédiate de <strong>15 000 FCFA</strong> sur votre inscription<br/>'
+                        '&bull; 1 Bilan d&#39;orientation personnalisé + Session découverte au centre<br/>'
+                        '&bull; Bonus : Accès bibliothèque &amp; Wi-Fi haut débit à Avédji Limousine'
+                        '</div>'
+                        '<p style="margin:0 0 10px;"><strong>4 formations éligibles :</strong> Anglais des Affaires (Pro), Anglais Pratique (Étudiants), Informatique (Étudiants) et IA Productivité (Pro).</p>'
+                        f'<p style="margin:0 0 10px;"><strong>Étape 1 :</strong> <a href="{jan27_bon_url}" style="color:#006e89;font-weight:700;">Activer votre Bon Privilège 15 000 FCFA ici</a> (reçu par WhatsApp).</p>'
+                        f'<p style="margin:0;"><strong>Étape 2 :</strong> <a href="{jan27_base_url}" style="color:#006e89;font-weight:700;">Compléter votre inscription en ligne</a> en renseignant votre code de bon.</p>'
+                    ),
+                    "Activer mon Bon 15 000 FCFA",
+                    jan27_bon_url,
+                ),
+            ),
+        ]
+        for ename, esubj, ebody in jan27_email_extras:
+            if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (ename,)).fetchone():
+                conn.execute(
+                    "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (ename, esubj, ebody, now_seed, now_seed),
+                )
+
+        # C. Multi-channel Social Posts, LinkedIn DMs, WA Status, TikTok, Instagram, SMS & Phone Script
+        jan27_social_seeds = [
+            (
+                "linkedin",
+                "Rentrée 11 Janv. 2027",
+                "🚀 Lancement Officiel — Rentrée du 11 Janvier 2027 (4 Formations MSF GROUP)",
+                (
+                    "2027 commence avec des compétences qui font vraiment la différence. 🚀\n\n"
+                    "Le lundi 11 janvier 2027, MSF GROUP lance sa nouvelle cohorte de 4 formations 90 % pratiques — en présentiel à Lomé (Avédji Limousine) et en ligne :\n\n"
+                    "1️⃣ Anglais des Affaires pour les Professionnels\n"
+                    "→ Réunions, présentations, négociations & e-mails internationaux.\n\n"
+                    "2️⃣ Anglais Pratique pour les Étudiants\n"
+                    "→ Prendre la parole avec confiance en cours, stage et entretien.\n\n"
+                    "3️⃣ Informatique pour les Étudiants\n"
+                    "→ Word (mémoires & rapports), Excel, PowerPoint & outils collaboratifs.\n\n"
+                    "4️⃣ IA pour Booster la Productivité des Professionnels\n"
+                    "→ Prompting métier, synthèses, automatisation & gain de temps concret.\n\n"
+                    "🎁 Les titulaires d'un Bon Privilège bénéficient de 15 000 FCFA de réduction immédiate.\n\n"
+                    "📩 Inscriptions ouvertes (places limitées par groupe) :\n"
+                    f"{jan27_base_url}\n\n"
+                    "Commentez « 2027 » ou contactez-nous sur WhatsApp au +228 78 26 10 96 pour échanger sur le parcours adapté à vos objectifs."
+                ),
+                jan27_base_url,
+                "#MSFGROUP #FormationProfessionnelle #Lomé #Togo #AnglaisDesAffaires #IntelligenceArtificielle #Productivité #Carrière2027",
+            ),
+            (
+                "linkedin",
+                "Rentrée 11 Janv. 2027",
+                "🤖 IA pour Booster la Productivité des Professionnels (Session 11 Janvier)",
+                (
+                    "Combien d'heures vos équipes perdent-elles chaque semaine à rédiger des comptes rendus, analyser des tableaux ou préparer des présentations ?\n\n"
+                    "L'IA n'est plus un sujet futuriste : c'est un avantage opérationnel immédiat pour les cadres, managers et entrepreneurs qui savent s'en servir avec méthode.\n\n"
+                    "Le 11 janvier 2027, nous ouvrons une session dédiée chez MSF GROUP :\n"
+                    "« IA pour Booster la Productivité des Professionnels »\n\n"
+                    "✅ Prompting structuré adapté à votre métier\n"
+                    "✅ Rédaction & synthèse rapide de rapports et documents PDF\n"
+                    "✅ Appui concret sur Excel et présentations exécutives\n"
+                    "✅ 90 % de pratique sur des cas réels\n\n"
+                    "Format : Présentiel (Avédji Limousine, Lomé) ou 100 % en ligne en visio interactive.\n\n"
+                    f"👉 Réserver votre place : {jan27_base_url}?formation=4\n"
+                    "💬 Infos : +228 78 26 10 96"
+                ),
+                f"{jan27_base_url}?formation=4",
+                "#IA #Productivité #Management #TransformationDigitale #AfriqueDeLOuest #Togo #MSFGROUP",
+            ),
+            (
+                "linkedin",
+                "Rentrée 11 Janv. 2027",
+                "💼 Anglais des Affaires : Débloquez votre Carrière en 2027",
+                (
+                    "On ne rate pas une opportunité internationale par manque de compétence technique… mais trop souvent à cause de la barrière de l'anglais.\n\n"
+                    "Vous maîtrisez votre métier. En 2027, donnez-vous les moyens de le défendre avec aisance devant des partenaires, clients et recruteurs internationaux.\n\n"
+                    "Notre programme « Anglais des Affaires pour les Professionnels » démarre le lundi 11 janvier 2027 :\n"
+                    "• Mises en situation réelles : réunions, pitches, négociations\n"
+                    "• Rédaction d'e-mails et rapports professionnels sans blocage\n"
+                    "• Horaires flexibles pensés pour les actifs (Soir 18h30–20h30, Samedi ou Visio)\n\n"
+                    f"🔗 Inscription directe : {jan27_base_url}?formation=1\n"
+                    "📞 +228 78 26 10 96"
+                ),
+                f"{jan27_base_url}?formation=1",
+                "#BusinessEnglish #AnglaisProfessionnel #Leadership #Carrière #Togo #Lomé #MSFGROUP",
+            ),
+            (
+                "linkedin_dm",
+                "Rentrée 11 Janv. 2027",
+                "💬 Message Privé LinkedIn (DM Prospection Cadres & DRH)",
+                (
+                    "Bonjour {prenom},\n\n"
+                    "Ravi d'être connecté avec vous ! Pour bien démarrer 2027, MSF GROUP lance le 11 janvier deux parcours très demandés par les cadres et entreprises à Lomé et en ligne :\n"
+                    "1. Anglais des Affaires pour les Professionnels\n"
+                    "2. IA pour Booster la Productivité des Professionnels\n\n"
+                    "Seriez-vous ouvert à ce que je vous partage le lien d'inscription ou qu'on prévoie 5 min d'échange pour vos besoins (individuels ou équipe) ?\n\n"
+                    f"Voici le détail si utile : {jan27_base_url}\n\n"
+                    "Belle journée à vous !"
+                ),
+                jan27_base_url,
+                "",
+            ),
+            (
+                "facebook",
+                "Rentrée 11 Janv. 2027",
+                "📘 Annonce Officielle Facebook — Rentrée 11 Janvier 2027 (+ Bon 15 000 F)",
+                (
+                    "🎉 GRANDE RENTRÉE MSF GROUP — LUNDI 11 JANVIER 2027 ! 🎉\n\n"
+                    "Cette année, ne remettez plus votre progression à demain ! Choisissez l'une de nos 4 formations 100 % pratiques (Présentiel à Avédji Limousine & En ligne) :\n\n"
+                    "💼 1. Anglais des Affaires pour les Professionnels\n"
+                    "🎓 2. Anglais Pratique pour les Étudiants\n"
+                    "💻 3. Informatique pour les Étudiants\n"
+                    "🤖 4. IA pour Booster la Productivité des Professionnels\n\n"
+                    "🎁 BONUS : Votre Bon Privilège de 15 000 FCFA est valable sur votre inscription !\n"
+                    "💳 Paiement facile par Mixx by Yas (TMoney), Flooz (Moov Money) ou au centre.\n\n"
+                    f"👉 Inscrivez-vous ici : {jan27_base_url}\n"
+                    "📍 Avédji Limousine (Carrefour Adroukpapé, face Monsieur Thé), Lomé\n"
+                    "📞 WhatsApp / Infos : +228 78 26 10 96\n\n"
+                    "Commentez « INFO » + le numéro de la formation (1, 2, 3 ou 4) et notre équipe vous répond tout de suite !"
+                ),
+                jan27_base_url,
+                "#MSFGROUP #Lomé #Togo #Formation2027 #Anglais #Informatique #IA",
+            ),
+            (
+                "facebook",
+                "Rentrée 11 Janv. 2027",
+                "🎓 Post Facebook Spécial Étudiants — Anglais Pratique & Informatique",
+                (
+                    "📣 ÉTUDIANTS DE LOMÉ & D'AILLEURS : BOOSTEZ VOTRE CV DÈS LE 11 JANVIER 2027 ! 🎓\n\n"
+                    "Le diplôme ouvre la porte… mais ce sont vos compétences PRATIQUES qui décrochent le stage et l'emploi :\n\n"
+                    "🗣️ Anglais Pratique pour les Étudiants : parlez sans peur à l'oral et brillez en entretien.\n"
+                    f"→ {jan27_base_url}?formation=2\n\n"
+                    "💻 Informatique pour les Étudiants : maîtrisez Word (mémoires), Excel et PowerPoint comme un pro.\n"
+                    f"→ {jan27_base_url}?formation=3\n\n"
+                    "⏰ Horaires adaptés à vos cours (Matin, Après-midi ou Samedi).\n"
+                    "🎁 Profitez du Bon Privilège 15 000 FCFA !\n"
+                    "📞 WhatsApp : +228 78 26 10 96"
+                ),
+                f"{jan27_base_url}?formation=2",
+                "#ÉtudiantsTogo #UniversitéDeLomé #Stage #AnglaisPratique #Informatique #MSFGROUP",
+            ),
+            (
+                "wa_status",
+                "Rentrée 11 Janv. 2027",
+                "🟢 Séquence Statut WhatsApp (3 Slides — Annonce + 4 Parcours + Lien)",
+                (
+                    "--- SLIDE 1 (Fond Bleu Nuit / Or) ---\n"
+                    "🎓 RENTRÉE OFFICIELLE : 11 JANVIER 2027\n"
+                    "Et si 2027 était l'année où vous passez un vrai cap ?\n"
+                    "MSF GROUP ouvre 4 formations pratiques à Lomé & en ligne 👇\n\n"
+                    "--- SLIDE 2 (Liste claire) ---\n"
+                    "1️⃣ Anglais des Affaires (Pro)\n"
+                    "2️⃣ Anglais Pratique (Étudiants)\n"
+                    "3️⃣ Informatique (Étudiants)\n"
+                    "4️⃣ IA Productivité (Pro)\n"
+                    "🎁 Bon Privilège -15 000 FCFA accepté !\n\n"
+                    "--- SLIDE 3 (Appel à l'action) ---\n"
+                    "Places limitées par groupe ⏳\n"
+                    "Inscription en 2 min ici :\n"
+                    f"{jan27_base_url}\n"
+                    "Écris-moi « 1, 2, 3 ou 4 » en réponse !"
+                ),
+                jan27_base_url,
+                "",
+            ),
+            (
+                "wa_status",
+                "Rentrée 11 Janv. 2027",
+                "🎁 Statut WhatsApp Focus Bon Privilège 15 000 FCFA",
+                (
+                    "🎁 BON PRIVILÈGE DE 15 000 FCFA — RENTRÉE 11 JANVIER 2027 !\n\n"
+                    "Valable sur :\n"
+                    "✅ Anglais des Affaires (Pro)\n"
+                    "✅ Anglais Pratique (Étudiants)\n"
+                    "✅ Informatique (Étudiants)\n"
+                    "✅ IA Productivité (Pro)\n\n"
+                    f"Active ton bon ici : {jan27_bon_url}\n"
+                    "Ou réponds « BON » pour recevoir les détails en 10 secondes !"
+                ),
+                jan27_bon_url,
+                "",
+            ),
+            (
+                "instagram",
+                "Rentrée 11 Janv. 2027",
+                "📸 Légende Instagram & Plan Carrousel 5 Slides (Rentrée 11 Janvier)",
+                (
+                    "[STRUCTURE DU CARROUSEL]\n"
+                    "• Slide 1 : « 4 formations pour transformer ton année 2027 🚀 | Rentrée 11 Janvier »\n"
+                    "• Slide 2 : Anglais des Affaires (Pro) — Réunions, e-mails, négociations\n"
+                    "• Slide 3 : Anglais Pratique (Étudiants) — Oral fluide & confiance\n"
+                    "• Slide 4 : Informatique (Étudiants) — Word, Excel, PowerPoint pro\n"
+                    "• Slide 5 : IA Productivité (Pro) + CTA « Bon 15 000 F & lien en bio »\n\n"
+                    "[LÉGENDE]\n"
+                    "Lundi 11 janvier 2027, on passe à l'action chez MSF GROUP ! ✨\n"
+                    "Que vous soyez étudiant ou professionnel, nos 4 formations pratiques sont conçues pour des résultats concrets dès les premières semaines.\n\n"
+                    "📍 Avédji Limousine, Lomé & 100 % En ligne\n"
+                    "🎁 Bon Privilège 15 000 FCFA applicable\n"
+                    "📲 Lien d'inscription en bio ou tape « 2027 » en DM !"
+                ),
+                jan27_base_url,
+                "#MSFGROUP #Lome #Togo #Formation2027 #Anglais #Informatique #IntelligenceArtificielle #DeveloppementProfessionnel #Etudiants",
+            ),
+            (
+                "tiktok",
+                "Rentrée 11 Janv. 2027",
+                "🎵 Script Vidéo TikTok / Reels 30 sec (Hook + 4 Formations + CTA Bio)",
+                (
+                    "[0–3s | HOOK FACE CAMÉRA]\n"
+                    "« Si tu veux vraiment changer de niveau en 2027, arrête de scroller 20 secondes ! »\n\n"
+                    "[3–12s | LE PROBLÈME]\n"
+                    "« À chaque rentrée, les recruteurs et les clients demandent les mêmes choses : parler anglais, maîtriser l'ordi et savoir utiliser l'IA au travail. »\n\n"
+                    "[12–23s | LES 4 SOLUTIONS (texte à l'écran)]\n"
+                    "« Le 11 janvier, MSF GROUP lance 4 formations pratiques à Lomé et en ligne :\n"
+                    "1. Anglais des Affaires pour les pros\n"
+                    "2. Anglais Pratique pour les étudiants\n"
+                    "3. Informatique pour les étudiants\n"
+                    "4. IA pour booster ta productivité ! »\n\n"
+                    "[23–30s | CTA]\n"
+                    "« Et tu peux même utiliser le Bon Privilège de 15 000 F ! Clique sur le lien en bio ou écris INFO en commentaire. »"
+                ),
+                jan27_base_url,
+                "#Togo #Lomé #228 #Formation #Anglais #IA #EtudiantsTogo #MSFGROUP",
+            ),
+            (
+                "sms",
+                "Rentrée 11 Janv. 2027",
+                "📱 SMS Court — Rappel Rentrée 11 Janvier 2027 (Format 160 car.)",
+                (
+                    "MSF GROUP: Rentree 11 Janv 2027! 4 formations (Anglais Pro/Etud, Info, IA Pro). "
+                    "Bon 15 000F valable. Insc: https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027 | +22878261096"
+                ),
+                jan27_base_url,
+                "",
+            ),
+            (
+                "phone_script",
+                "Rentrée 11 Janv. 2027",
+                "📞 Script d'Appel Téléphonique — Présentation Bon 15 000 F & 4 Formations",
+                (
+                    "1️⃣ ACCUEIL (10 sec)\n"
+                    "« Bonjour [Nom], c'est [Votre Prénom] de MSF GROUP à Avédji Limousine ! Merci pour votre appel. Vous appelez au sujet du Bon Privilège de 15 000 F et de nos sessions du 11 janvier ? »\n\n"
+                    "2️⃣ DÉCOUVERTE (20 sec)\n"
+                    "« Parfait ! Dites-moi rapidement : vous êtes actuellement étudiant(e) ou professionnel(le) ? Et qu'est-ce qui vous intéresse le plus parmi : Anglais, Informatique ou IA ? »\n\n"
+                    "3️⃣ PRÉSENTATION CIBLÉE (30 sec)\n"
+                    "• Si Professionnel → « Nous avons exactement Anglais des Affaires (réunions, e-mails, négo) et IA pour Booster la Productivité. Créneaux soir 18h30–20h30, samedi ou visio ! »\n"
+                    "• Si Étudiant → « Nous avons Anglais Pratique (90 % oral) et Informatique (Word mémoire, Excel, PowerPoint). Horaires compatibles avec vos cours ! »\n\n"
+                    "4️⃣ EXPLICATION DU BON 15 000 F (15 sec)\n"
+                    "« Votre Bon Privilège vous donne 15 000 FCFA de réduction immédiate sur votre inscription du 11 janvier + un bilan d'orientation gratuit au centre à Avédji Limousine (face Monsieur Thé). »\n\n"
+                    "5️⃣ CLOSING & ACTION (15 sec)\n"
+                    "« Je vous envoie tout de suite sur ce numéro WhatsApp le lien d'activation du bon et le formulaire d'inscription. Vous préférez le créneau matin, après-midi, soir ou week-end ? »"
+                ),
+                jan27_base_url,
+                "",
+            ),
+        ]
+        for ch, cat, stitle, sbody, scta, shash in jan27_social_seeds:
+            if not conn.execute(
+                "SELECT id FROM social_post_templates WHERE channel = ? AND title = ?",
+                (ch, stitle),
+            ).fetchone():
+                conn.execute(
+                    """
+                    INSERT INTO social_post_templates (channel, category, title, body, cta_url, hashtags, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (ch, cat, stitle, sbody, scta, shash, now_seed, now_seed),
+                )
 
         # Seed official WhatsApp & Email template for Formation Anglais Pratique (12 Déc. 2026)
         promo_tpl_name = "🎓 Formation Anglais Pratique — Rentrée 12 Déc. 2026"

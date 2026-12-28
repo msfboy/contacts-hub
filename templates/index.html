@@ -1782,7 +1782,7 @@
           <button class="subtab active" data-subtab="conv-wa">💬 WhatsApp Interne <span class="badge badge-st-new hidden" id="waUnreadBadge" style="margin-left:4px;font-size:10px;">0</span></button>
           <button class="subtab" data-subtab="conv-wa-groups">👥 Groupes WhatsApp</button>
           <button class="subtab" data-subtab="conv-broadcast">📣 Broadcast & Auto-WA</button>
-          <button class="subtab" data-subtab="conv-social">📘 Facebook & TikTok</button>
+          <button class="subtab" data-subtab="conv-social">📣 LinkedIn, Facebook, TikTok &amp; Statuts</button>
           <button class="subtab" data-subtab="conv-radar">🗺️ Radar Local (Maps/OSM)</button>
           <button class="subtab" data-subtab="conv-links">🔥 Signaux chauds & Liens trackés</button>
           <button class="subtab" data-subtab="conv-forms">📝 Pages de capture (Lead Magnets)</button>
@@ -2285,6 +2285,66 @@
 
         <!-- SUBTAB: FACEBOOK (MESSENGER + LEAD ADS) & TIKTOK -->
         <div class="subtab-panel" id="subtab-conv-social">
+          <!-- Multi-Channel Communication Kit -->
+          <div class="card" style="padding:18px;margin-bottom:16px;border-top:4px solid #006e89;">
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+              <div>
+                <h3 style="margin:0 0 4px;">📣 Kit de Communication Multi-Canal — LinkedIn, Facebook, Statuts WA, Instagram, TikTok, SMS &amp; Appels</h3>
+                <p class="subtitle" style="margin:0;">Tous vos textes prêts à publier ou envoyer en 1 clic pour la <strong>Rentrée du 11 Janvier 2027 (4 Formations + Bon 15 000 FCFA)</strong>.</p>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="newSocialTplToggleBtn">+ Nouveau modèle</button>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px;">
+              <select id="socialTplChannelFilter" class="select input-sm" style="min-width:190px;">
+                <option value="all">🌐 Tous les canaux</option>
+                <option value="linkedin">💼 LinkedIn (Posts)</option>
+                <option value="linkedin_dm">💬 DM LinkedIn (Prospection)</option>
+                <option value="facebook">📘 Facebook</option>
+                <option value="wa_status">🟢 Statut WhatsApp</option>
+                <option value="instagram">📸 Instagram</option>
+                <option value="tiktok">🎵 TikTok / Reels</option>
+                <option value="sms">📱 SMS</option>
+                <option value="phone_script">📞 Script d'appel</option>
+                <option value="other">📌 Autre</option>
+              </select>
+              <input type="search" id="socialTplSearch" class="input input-sm" placeholder="🔍 Rechercher un message (IA, étudiants, bon 15 000…)" style="flex:1;min-width:220px;" />
+            </div>
+
+            <div id="socialTplFormBox" class="hidden" style="background:#f8fcff;border:1px solid #bae6fd;border-radius:12px;padding:14px;margin-bottom:14px;">
+              <input type="hidden" id="socialTplEditId" value="" />
+              <div class="form-grid">
+                <label class="field">
+                  <span>Canal</span>
+                  <select id="socialTplChannel" class="select">
+                    <option value="linkedin">💼 LinkedIn (Post)</option>
+                    <option value="linkedin_dm">💬 DM LinkedIn</option>
+                    <option value="facebook">📘 Facebook</option>
+                    <option value="wa_status">🟢 Statut WhatsApp</option>
+                    <option value="instagram">📸 Instagram</option>
+                    <option value="tiktok">🎵 TikTok / Reels</option>
+                    <option value="sms">📱 SMS</option>
+                    <option value="phone_script">📞 Script d'appel</option>
+                    <option value="other">📌 Autre</option>
+                  </select>
+                </label>
+                <label class="field"><span>Catégorie / Campagne</span><input type="text" id="socialTplCategory" class="input" value="Rentrée 11 Janv. 2027" /></label>
+                <label class="field full"><span>Titre du modèle</span><input type="text" id="socialTplTitle" class="input" placeholder="Ex : Post LinkedIn — Lancement 11 Janvier" /></label>
+                <label class="field full"><span>Lien CTA (optionnel)</span><input type="url" id="socialTplCtaUrl" class="input" placeholder="https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027" /></label>
+                <label class="field full"><span>Contenu du message / post / script</span><textarea id="socialTplBody" class="input" rows="5" placeholder="Rédigez le texte complet ici…"></textarea></label>
+                <label class="field full"><span>Hashtags (optionnel)</span><input type="text" id="socialTplHashtags" class="input" placeholder="#MSFGROUP #Formation2027 #Lomé" /></label>
+              </div>
+              <div style="display:flex;gap:8px;margin-top:10px;">
+                <button type="button" class="btn btn-primary btn-sm" id="saveSocialTplBtn">💾 Enregistrer le modèle</button>
+                <button type="button" class="btn btn-secondary btn-sm" id="cancelSocialTplBtn">Annuler</button>
+              </div>
+            </div>
+
+            <div id="socialTplGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;">
+              <div class="empty-cell">Chargement de la bibliothèque multi-canal…</div>
+            </div>
+          </div>
+
           <div class="emailing-grid">
             <!-- Facebook Card -->
             <div class="card" style="padding:18px;">

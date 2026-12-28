@@ -3586,6 +3586,100 @@ def api_social_import_csv(platform: str):
     return jsonify(res)
 
 
+_SOCIAL_TPL_CHANNELS = {
+    "linkedin",
+    "linkedin_dm",
+    "facebook",
+    "wa_status",
+    "instagram",
+    "tiktok",
+    "sms",
+    "phone_script",
+    "other",
+}
+
+
+@app.route("/api/social/templates", methods=["GET"])
+def api_social_templates_list():
+    channel = (request.args.get("channel") or "").strip().lower()
+    q = (request.args.get("q") or "").strip()
+    sql = "SELECT * FROM social_post_templates WHERE 1=1"
+    params: List[Any] = []
+    if channel and channel != "all":
+        sql += " AND channel = ?"
+        params.append(channel)
+    if q:
+        like = f"%{q}%"
+        sql += " AND (title LIKE ? OR body LIKE ? OR category LIKE ? OR hashtags LIKE ?)"
+        params.extend([like, like, like, like])
+    sql += " ORDER BY id DESC"
+    with db.get_conn() as conn:
+        rows = [dict(r) for r in conn.execute(sql, params).fetchall()]
+    return jsonify({"items": rows})
+
+
+@app.route("/api/social/templates", methods=["POST"])
+def api_social_templates_create():
+    data = request.get_json(force=True, silent=True) or {}
+    channel = (data.get("channel") or "").strip().lower()
+    category = (data.get("category") or "Rentrée 11 Janv. 2027").strip()[:120]
+    title = (data.get("title") or "").strip()[:200]
+    body = (data.get("body") or "").strip()
+    cta_url = (data.get("cta_url") or "").strip()[:500]
+    hashtags = (data.get("hashtags") or "").strip()[:500]
+    if channel not in _SOCIAL_TPL_CHANNELS:
+        return jsonify({"error": "Canal invalide."}), 400
+    if not title or not body:
+        return jsonify({"error": "Titre et contenu requis."}), 400
+    now = datetime.now().isoformat(timespec="seconds")
+    with db.get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO social_post_templates (channel, category, title, body, cta_url, hashtags, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (channel, category, title, body, cta_url, hashtags, now, now),
+        )
+        item = dict(conn.execute("SELECT * FROM social_post_templates WHERE id = ?", (cur.lastrowid,)).fetchone())
+    return jsonify({"ok": True, "item": item}), 201
+
+
+@app.route("/api/social/templates/<int:tid>", methods=["PUT"])
+def api_social_templates_update(tid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    channel = (data.get("channel") or "").strip().lower()
+    category = (data.get("category") or "Rentrée 11 Janv. 2027").strip()[:120]
+    title = (data.get("title") or "").strip()[:200]
+    body = (data.get("body") or "").strip()
+    cta_url = (data.get("cta_url") or "").strip()[:500]
+    hashtags = (data.get("hashtags") or "").strip()[:500]
+    if channel not in _SOCIAL_TPL_CHANNELS:
+        return jsonify({"error": "Canal invalide."}), 400
+    if not title or not body:
+        return jsonify({"error": "Titre et contenu requis."}), 400
+    now = datetime.now().isoformat(timespec="seconds")
+    with db.get_conn() as conn:
+        cur = conn.execute(
+            """
+            UPDATE social_post_templates
+            SET channel = ?, category = ?, title = ?, body = ?, cta_url = ?, hashtags = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (channel, category, title, body, cta_url, hashtags, now, tid),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Modèle introuvable."}), 404
+        item = dict(conn.execute("SELECT * FROM social_post_templates WHERE id = ?", (tid,)).fetchone())
+    return jsonify({"ok": True, "item": item})
+
+
+@app.route("/api/social/templates/<int:tid>", methods=["DELETE"])
+def api_social_templates_delete(tid: int):
+    with db.get_conn() as conn:
+        conn.execute("DELETE FROM social_post_templates WHERE id = ?", (tid,))
+    return jsonify({"ok": True})
+
+
 # ---------------- STUDENT PAYMENTS & RECEIPTS (TMONEY / FLOOZ / CASH) ----------------
 
 @app.route("/api/payments", methods=["GET"])

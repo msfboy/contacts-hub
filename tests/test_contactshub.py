@@ -5075,6 +5075,91 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertEqual(r_claim.status_code, 200)
         self.assertIn("/f/rentree-11-janvier-2027", r_claim.get_data(as_text=True))
 
+    def test_61_multichannel_comm_kit_wa_email_linkedin_social(self):
+        csrf = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. WhatsApp templates include all 6 new Jan 11 2027 scripts + main overview
+        wa_res = self.client.get("/api/whatsapp/templates")
+        self.assertEqual(wa_res.status_code, 200)
+        wa_names = [it["name"] for it in wa_res.get_json()["items"]]
+        for expected in (
+            "[11 Janv.] Anglais des Affaires",
+            "[11 Janv.] Anglais Pratique",
+            "[11 Janv.] Informatique",
+            "[11 Janv.] IA Productivité",
+            "Bon Privilège 15 000 FCFA (Suite Appel)",
+            "Relance Dernières Places",
+        ):
+            self.assertTrue(any(expected in n for n in wa_names), f"Missing WA template: {expected}")
+
+        # 2. Email templates include 5 Executive HTML templates with logo for Jan 11 2027
+        em_res = self.client.get("/api/templates")
+        self.assertEqual(em_res.status_code, 200)
+        em_items = em_res.get_json()["items"]
+        jan_emails = [
+            it for it in em_items
+            if ("11 Janv" in (it.get("name") or "") or "11 Janvier 2027" in (it.get("name") or ""))
+        ]
+        self.assertGreaterEqual(len(jan_emails), 5)
+        for it in jan_emails:
+            self.assertIn("msf-group-logo.png", it.get("body") or "", f"Logo missing in email template: {it.get('name')}")
+
+        # 3. Social / SMS / Phone Script library has 12 seeded items covering all channels
+        soc_res = self.client.get("/api/social/templates")
+        self.assertEqual(soc_res.status_code, 200)
+        soc_items = soc_res.get_json()["items"]
+        self.assertGreaterEqual(len(soc_items), 12)
+        channels = {it["channel"] for it in soc_items}
+        for ch in ("linkedin", "linkedin_dm", "facebook", "wa_status", "instagram", "tiktok", "sms", "phone_script"):
+            self.assertIn(ch, channels, f"Missing channel: {ch}")
+
+        # 4. Channel filter works
+        li_res = self.client.get("/api/social/templates?channel=linkedin")
+        self.assertEqual(li_res.status_code, 200)
+        li_items = li_res.get_json()["items"]
+        self.assertGreaterEqual(len(li_items), 3)
+        self.assertTrue(all(it["channel"] == "linkedin" for it in li_items))
+
+        # 5. Full CRUD cycle: POST -> PUT -> DELETE
+        c_res = self.client.post(
+            "/api/social/templates",
+            headers=csrf,
+            json={
+                "channel": "linkedin",
+                "category": "Test Kit",
+                "title": "Post LinkedIn Test",
+                "body": "Contenu de test 11 Janvier 2027",
+                "cta_url": "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027",
+                "hashtags": "#MSFGROUP",
+            },
+        )
+        self.assertEqual(c_res.status_code, 201)
+        tid = c_res.get_json()["item"]["id"]
+
+        u_res = self.client.put(
+            f"/api/social/templates/{tid}",
+            headers=csrf,
+            json={
+                "channel": "sms",
+                "category": "Test Kit Maj",
+                "title": "SMS Test Modifié",
+                "body": "SMS court test",
+                "cta_url": "",
+                "hashtags": "",
+            },
+        )
+        self.assertEqual(u_res.status_code, 200)
+        self.assertEqual(u_res.get_json()["item"]["channel"], "sms")
+        self.assertEqual(u_res.get_json()["item"]["title"], "SMS Test Modifié")
+
+        d_res = self.client.delete(f"/api/social/templates/{tid}", headers=csrf)
+        self.assertEqual(d_res.status_code, 200)
+
+        # 6. UI markers exist in /
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("socialTplGrid", "saveSocialTplBtn", "socialTplChannelFilter"):
+            self.assertIn(tok, idx_html)
+
 
 if __name__ == "__main__":
     unittest.main()

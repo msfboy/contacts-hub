@@ -6686,7 +6686,205 @@ async function loadSocialHub() {
     if ($("ttAutoWa")) $("ttAutoWa").checked = Boolean(tt.auto_welcome_wa);
   } catch { }
   loadSocialConversations();
+  loadSocialPostTemplates();
 }
+
+const SOCIAL_TPL_META = {
+  linkedin: { label: "💼 LinkedIn", bg: "#dbeafe", color: "#1d4ed8" },
+  linkedin_dm: { label: "💬 DM LinkedIn", bg: "#e0e7ff", color: "#4338ca" },
+  facebook: { label: "📘 Facebook", bg: "#dbeafe", color: "#1e40af" },
+  wa_status: { label: "🟢 Statut WA", bg: "#dcfce7", color: "#15803d" },
+  instagram: { label: "📸 Instagram", bg: "#fce7f3", color: "#be185d" },
+  tiktok: { label: "🎵 TikTok", bg: "#f1f5f9", color: "#0f172a" },
+  sms: { label: "📱 SMS", bg: "#fef3c7", color: "#b45309" },
+  phone_script: { label: "📞 Script Appel", bg: "#e0f2fe", color: "#0369a1" },
+  other: { label: "📌 Autre", bg: "#f3f4f6", color: "#374151" },
+};
+let socialPostTemplatesCache = [];
+
+function _copyTextSafe(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    return navigator.clipboard.writeText(text);
+  }
+  return new Promise((resolve, reject) => {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+      resolve();
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function loadSocialPostTemplates() {
+  const grid = $("socialTplGrid");
+  if (!grid) return;
+  const ch = $("socialTplChannelFilter")?.value || "all";
+  const q = ($("socialTplSearch")?.value || "").trim();
+  const params = new URLSearchParams();
+  if (ch && ch !== "all") params.set("channel", ch);
+  if (q) params.set("q", q);
+  try {
+    const data = await api(`/api/social/templates?${params.toString()}`);
+    socialPostTemplatesCache = data.items || [];
+    renderSocialPostTemplates();
+  } catch (e) {
+    grid.innerHTML = `<div class="empty-cell">Erreur de chargement : ${esc(e.message)}</div>`;
+  }
+}
+
+function renderSocialPostTemplates() {
+  const grid = $("socialTplGrid");
+  if (!grid) return;
+  if (!socialPostTemplatesCache.length) {
+    grid.innerHTML = `<div class="empty-cell" style="grid-column:1/-1;padding:24px;">Aucun modèle pour ce filtre. Cliquez sur « + Nouveau modèle » pour en créer un.</div>`;
+    return;
+  }
+  grid.innerHTML = socialPostTemplatesCache.map((tpl) => {
+    const meta = SOCIAL_TPL_META[tpl.channel] || SOCIAL_TPL_META.other;
+    const shareUrl = (tpl.cta_url || "").trim();
+    const shareBtns = [];
+    if ((tpl.channel === "linkedin" || tpl.channel === "linkedin_dm") && shareUrl) {
+      shareBtns.push(`<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(shareUrl)}">💼 LinkedIn</a>`);
+    } else if (tpl.channel === "facebook" && shareUrl) {
+      shareBtns.push(`<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}">📘 Facebook</a>`);
+    } else if (tpl.channel === "wa_status" || tpl.channel === "sms") {
+      const fullTxt = tpl.hashtags ? `${tpl.body}\n\n${tpl.hashtags}` : tpl.body;
+      shareBtns.push(`<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=${encodeURIComponent(fullTxt)}">💬 WhatsApp</a>`);
+    }
+    return `
+      <div style="border:1px solid #cde9f6;border-radius:12px;padding:14px;background:#ffffff;display:flex;flex-direction:column;gap:8px;box-shadow:0 4px 12px rgba(2,40,61,0.05);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span style="display:inline-block;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:${meta.bg};color:${meta.color};">${esc(meta.label)}</span>
+          <span style="font-size:11px;color:#64748b;font-weight:600;">${esc(tpl.category || "")}</span>
+        </div>
+        <div style="font-weight:700;font-size:14px;color:#02283d;line-height:1.3;">${esc(tpl.title)}</div>
+        <pre style="margin:0;white-space:pre-wrap;word-break:break-word;font-family:inherit;font-size:12.5px;line-height:1.5;color:#334155;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;padding:10px;max-height:185px;overflow:auto;">${esc(tpl.body)}${tpl.hashtags ? `\n\n${esc(tpl.hashtags)}` : ""}</pre>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:auto;padding-top:4px;">
+          <button type="button" class="btn btn-primary btn-sm social-tpl-copy" data-id="${tpl.id}">📋 Copier</button>
+          ${shareBtns.join("")}
+          <button type="button" class="btn btn-ghost btn-sm social-tpl-edit" data-id="${tpl.id}" title="Modifier">✏️</button>
+          <button type="button" class="btn btn-ghost btn-sm social-tpl-del" data-id="${tpl.id}" title="Supprimer">🗑️</button>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  grid.querySelectorAll(".social-tpl-copy").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const tpl = socialPostTemplatesCache.find((x) => String(x.id) === btn.dataset.id);
+      if (!tpl) return;
+      const fullTxt = tpl.hashtags ? `${tpl.body}\n\n${tpl.hashtags}` : tpl.body;
+      try {
+        await _copyTextSafe(fullTxt);
+        toast(`Copié : ${tpl.title}`, "success");
+      } catch {
+        toast("Impossible de copier automatiquement.", "error");
+      }
+    });
+  });
+
+  grid.querySelectorAll(".social-tpl-edit").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tpl = socialPostTemplatesCache.find((x) => String(x.id) === btn.dataset.id);
+      if (!tpl) return;
+      $("socialTplEditId").value = String(tpl.id);
+      $("socialTplChannel").value = tpl.channel || "linkedin";
+      $("socialTplCategory").value = tpl.category || "";
+      $("socialTplTitle").value = tpl.title || "";
+      $("socialTplCtaUrl").value = tpl.cta_url || "";
+      $("socialTplBody").value = tpl.body || "";
+      $("socialTplHashtags").value = tpl.hashtags || "";
+      $("socialTplFormBox")?.classList.remove("hidden");
+      $("socialTplTitle")?.focus();
+    });
+  });
+
+  grid.querySelectorAll(".social-tpl-del").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const id = btn.dataset.id;
+      if (!id || !confirm("Supprimer ce modèle de communication ?")) return;
+      try {
+        await api(`/api/social/templates/${id}`, { method: "DELETE" });
+        toast("Modèle supprimé.", "success");
+        loadSocialPostTemplates();
+      } catch (e) {
+        toast(e.message, "error");
+      }
+    });
+  });
+}
+
+function resetSocialTplForm() {
+  if ($("socialTplEditId")) $("socialTplEditId").value = "";
+  if ($("socialTplChannel")) $("socialTplChannel").value = "linkedin";
+  if ($("socialTplCategory")) $("socialTplCategory").value = "Rentrée 11 Janv. 2027";
+  if ($("socialTplTitle")) $("socialTplTitle").value = "";
+  if ($("socialTplCtaUrl")) $("socialTplCtaUrl").value = "https://web-production-c827d2f7.up.railway.app/f/rentree-11-janvier-2027";
+  if ($("socialTplBody")) $("socialTplBody").value = "";
+  if ($("socialTplHashtags")) $("socialTplHashtags").value = "";
+}
+
+$("socialTplChannelFilter")?.addEventListener("change", () => loadSocialPostTemplates());
+let _socialTplSearchTimer = null;
+$("socialTplSearch")?.addEventListener("input", () => {
+  clearTimeout(_socialTplSearchTimer);
+  _socialTplSearchTimer = setTimeout(loadSocialPostTemplates, 180);
+});
+$("newSocialTplToggleBtn")?.addEventListener("click", () => {
+  const box = $("socialTplFormBox");
+  if (!box) return;
+  resetSocialTplForm();
+  box.classList.toggle("hidden");
+});
+$("cancelSocialTplBtn")?.addEventListener("click", () => {
+  $("socialTplFormBox")?.classList.add("hidden");
+  resetSocialTplForm();
+});
+$("saveSocialTplBtn")?.addEventListener("click", async () => {
+  const editId = ($("socialTplEditId")?.value || "").trim();
+  const payload = {
+    channel: $("socialTplChannel")?.value || "linkedin",
+    category: ($("socialTplCategory")?.value || "").trim() || "Rentrée 11 Janv. 2027",
+    title: ($("socialTplTitle")?.value || "").trim(),
+    cta_url: ($("socialTplCtaUrl")?.value || "").trim(),
+    body: ($("socialTplBody")?.value || "").trim(),
+    hashtags: ($("socialTplHashtags")?.value || "").trim(),
+  };
+  if (!payload.title || !payload.body) {
+    toast("Titre et contenu requis.", "error");
+    return;
+  }
+  try {
+    if (editId) {
+      await api(`/api/social/templates/${editId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      toast("Modèle mis à jour !", "success");
+    } else {
+      await api("/api/social/templates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      toast("Modèle ajouté au kit multi-canal !", "success");
+    }
+    $("socialTplFormBox")?.classList.add("hidden");
+    resetSocialTplForm();
+    loadSocialPostTemplates();
+  } catch (e) {
+    toast(e.message, "error");
+  }
+});
 
 $("saveFbCfgBtn")?.addEventListener("click", async () => {
   try {
