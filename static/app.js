@@ -3397,7 +3397,7 @@ $("previewEmailBtn")?.addEventListener("click", () => {
   if ($("epFlyerStatus")) $("epFlyerStatus").textContent = flyerFn ? `${flyerFn}${inline ? " (pièce jointe + visuel)" : " (pièce jointe uniquement)"}` : "Aucune (email sobre)";
   const frame = $("emailPreviewFrame");
   if (frame) {
-    const localPreviewHtml = htmlContent.replace(/https:\/\/web-production-fd47a0da\.up\.railway\.app\/static\//gi, "/static/");
+    const localPreviewHtml = htmlContent.replace(/https:\/\/web-production-c827d2f7\.up\.railway\.app\/static\//gi, "/static/");
     frame.srcdoc = `<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/></head><body style="margin:0;padding:12px;font-family:Arial,sans-serif;background:#f8fafc;">${localPreviewHtml}</body></html>`;
   }
   $("emailPreviewModal")?.classList.remove("hidden");
@@ -4699,7 +4699,7 @@ const WA_FLYER_CATALOG = {
       "Développez vos compétences business et générez des revenus à Lomé !\n" +
       "✅ Formation commerciale offerte (2 jours) · 💰 Commissions : 1 000 à 5 000 FCFA / vente · 🆓 100 % gratuit.\n" +
       "📝 *Postulez en 1 min et recevez votre Code CBA :*\n" +
-      "https://web-production-fd47a0da.up.railway.app/cba/rejoindre\n" +
+      "https://web-production-c827d2f7.up.railway.app/cba/rejoindre\n" +
       "📞 +228 78 26 10 96 / +228 71 80 12 64",
   },
   formation: {
@@ -4709,7 +4709,7 @@ const WA_FLYER_CATALOG = {
     tplPattern: /formation anglais pratique/i,
     fallbackCaption:
       "🎓 Formation Anglais Pratique — Rentrée le 12 Décembre 2026 (MSF'S English Learning Academy)\n" +
-      "📝 Inscription : https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026",
+      "📝 Inscription : https://web-production-c827d2f7.up.railway.app/f/msf-rentree-dec-2026",
   },
   bootcamp: {
     label: "Bootcamp IA & Anglais (12 & 19 Déc. 2026)",
@@ -4719,7 +4719,7 @@ const WA_FLYER_CATALOG = {
     fallbackCaption:
       "🚀 Bootcamp IA & Anglais — Samedis 12 & 19 Décembre 2026 • 6h pratiques (MSF GROUP)\n" +
       "💰 Étudiants : 10 000 FCFA · Pros : 25 000 FCFA\n" +
-      "🎟️ Inscription : https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais",
+      "🎟️ Inscription : https://web-production-c827d2f7.up.railway.app/event/bootcamp-ia-anglais",
   },
   kid: {
     label: "MSF Kid Program (20 Juil. – 05 Sept.)",
@@ -8965,11 +8965,11 @@ $("remindJ1VipBtn")?.addEventListener("click", async () => {
 const DIRECT_EMAIL_TEMPLATES = {
   bootcamp2027: {
     subject: "🚀 Bootcamp Express : Démarrer 2027 avec une Longueur d'Avance (19 & 20 Déc.) — MSF GROUP",
-    body: "Bonjour {prenom},\n\nNe subissez pas 2027 : préparez-la maintenant ! MSF GROUP vous invite au Bootcamp Express (Samedi 19 & Dimanche 20 Décembre 2026 • 09h00 – 15h00, 100 % pratique) à Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé), Lomé.\n\n📋 Programme : Bilan 2026, Plan d'Action 2027 IA (ChatGPT/Gemini), CV international (FR/EN) & LinkedIn Remote Work, Anglais Pro & Installation de l'Application Exclusive MSF Group OFFERTE.\n💰 Participation : 10 000 FCFA · Offre Duo Spéciale Fêtes : 15 000 FCFA pour 2 personnes (-50%). Limité à 15 places.\n🎟️ Réservez ici : https://web-production-fd47a0da.up.railway.app/event/bootcamp-express-2027",
+    body: "Bonjour {prenom},\n\nNe subissez pas 2027 : préparez-la maintenant ! MSF GROUP vous invite au Bootcamp Express (Samedi 19 & Dimanche 20 Décembre 2026 • 09h00 – 15h00, 100 % pratique) à Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé), Lomé.\n\n📋 Programme : Bilan 2026, Plan d'Action 2027 IA (ChatGPT/Gemini), CV international (FR/EN) & LinkedIn Remote Work, Anglais Pro & Installation de l'Application Exclusive MSF Group OFFERTE.\n💰 Participation : 10 000 FCFA · Offre Duo Spéciale Fêtes : 15 000 FCFA pour 2 personnes (-50%). Limité à 15 places.\n🎟️ Réservez ici : https://web-production-c827d2f7.up.railway.app/event/bootcamp-express-2027",
   },
   masterclass: {
     subject: "🚀 Bootcamp IA & Anglais (Samedis 12 & 19 Déc.) — MSF GROUP",
-    body: "Bonjour {prenom},\n\nNous avons le plaisir de vous inviter au Bootcamp IA & Anglais (2 samedis intensifs : 12 & 19 Décembre, 6h pratiques) à Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé.\n\n📋 Programme : ChatGPT/Gemini, présentations pro & Excel avec l'IA, prompts en anglais et Coach Oral IA.\n🎁 Livrables : Assistant IA configuré, CV professionnel en anglais optimisé par l'IA & Attestation MSF GROUP.\n\n💰 Tarif Lancement : Étudiants 10 000 FCFA · Pros 25 000 FCFA\n🎟️ Réservez votre place : https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais",
+    body: "Bonjour {prenom},\n\nNous avons le plaisir de vous inviter au Bootcamp IA & Anglais (2 samedis intensifs : 12 & 19 Décembre, 6h pratiques) à Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé.\n\n📋 Programme : ChatGPT/Gemini, présentations pro & Excel avec l'IA, prompts en anglais et Coach Oral IA.\n🎁 Livrables : Assistant IA configuré, CV professionnel en anglais optimisé par l'IA & Attestation MSF GROUP.\n\n💰 Tarif Lancement : Étudiants 10 000 FCFA · Pros 25 000 FCFA\n🎟️ Réservez votre place : https://web-production-c827d2f7.up.railway.app/event/bootcamp-ia-anglais",
   },
   ebook: {
     subject: "Nos Livres Électroniques (E-Books PDF) & Manuels Officiels — MSF GROUP",

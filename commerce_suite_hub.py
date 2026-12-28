@@ -364,7 +364,7 @@ def _compute_priority_and_pack(
 
 
 def _build_census_wa_payload(entry: Dict[str, Any], public_base_url: str = "") -> Dict[str, str]:
-    base = _clean_base_url(public_base_url) or "https://web-production-fd47a0da.up.railway.app"
+    base = _clean_base_url(public_base_url) or "https://web-production-c827d2f7.up.railway.app"
     rep = (entry.get("rep_username") or "").strip()
     btype = entry.get("business_type") or "boutique"
     params = {"type": btype if btype in VERTICAL_BY_KEY else "boutique"}

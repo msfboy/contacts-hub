@@ -573,7 +573,7 @@ def issue_certificate(
         )
 
     ws = db.get_workspace(ws_id)
-    pub = (base_url or ws.get("public_base_url") or os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/") or "https://web-production-fd47a0da.up.railway.app"
+    pub = (base_url or ws.get("public_base_url") or os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/") or "https://web-production-c827d2f7.up.railway.app"
     cert_url = f"{pub}/certificat/{code}"
 
     wa_sent = False

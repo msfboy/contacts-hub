@@ -2015,9 +2015,9 @@ def init_db() -> None:
             "🎁 Inclus : Bilan Vérité, Plan 2027 chiffré & KPI, Live Build App « MSF Cap 2027 », Cahier Prompts IA & Pacte 2027.\n"
             "📍 Avédji Limousine (Face M. Thé), Lomé · 📞 +228 71 80 12 64\n\n"
             "📝 *Formulaire officiel d'inscription :*\n"
-            "https://web-production-fd47a0da.up.railway.app/f/avance-2027-session2\n"
+            "https://web-production-c827d2f7.up.railway.app/f/avance-2027-session2\n"
             "🎟️ *Page événement & 3 affiches :*\n"
-            "https://web-production-fd47a0da.up.railway.app/event/workshop-avance-2027-s2"
+            "https://web-production-c827d2f7.up.railway.app/event/workshop-avance-2027-s2"
         )
         if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (s2_tpl_name,)).fetchone():
             conn.execute(
@@ -2033,7 +2033,7 @@ def init_db() -> None:
             "• Samedi 26 Déc. (14h30–17h30) — Édition Professionnels + 30 min Networking : 5 000 FCFA\n"
             "• Dimanche 27 Déc. (16h30–19h00) — 100 % En Direct Visio : 5 000 FCFA\n\n"
             "Inscrivez-vous dès maintenant via le formulaire officiel :\n"
-            "https://web-production-fd47a0da.up.railway.app/f/avance-2027-session2\n\n"
+            "https://web-production-c827d2f7.up.railway.app/f/avance-2027-session2\n\n"
             "Infos : +228 71 80 12 64 / +228 78 26 10 96\n"
             "L'équipe MSF GROUP"
         )
@@ -2060,7 +2060,7 @@ def init_db() -> None:
             "📞 *Infos / WhatsApp :* +228 98 06 89 85\n"
             "🌐 msfenglishlearningacademy.com\n\n"
             "📝 *Réservez votre place dès maintenant via le formulaire officiel :*\n"
-            "https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026\n\n"
+            "https://web-production-c827d2f7.up.railway.app/f/msf-rentree-dec-2026\n\n"
             "Les places par session sont limitées. Répondez-moi si vous avez une question ou souhaitez qu'on bloque votre créneau ! 😊"
         )
         if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (promo_tpl_name,)).fetchone():
@@ -2082,7 +2082,7 @@ def init_db() -> None:
             "Téléphone / WhatsApp : +228 98 06 89 85\n"
             "Site web : msfenglishlearningacademy.com\n\n"
             "Inscrivez-vous en ligne dès maintenant via notre formulaire officiel :\n"
-            "https://web-production-fd47a0da.up.railway.app/f/msf-rentree-dec-2026\n\n"
+            "https://web-production-c827d2f7.up.railway.app/f/msf-rentree-dec-2026\n\n"
             "L'équipe MSF'S English Learning Academy"
         )
         if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (promo_tpl_name,)).fetchone():
@@ -2113,7 +2113,7 @@ def init_db() -> None:
             "📍 *Lieu :* Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n"
             "📞 *Inscriptions :* +228 78 26 10 96 / +228 71 80 12 64\n\n"
             "🎟️ *Réservez votre place en ligne ici :*\n"
-            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais"
+            "https://web-production-c827d2f7.up.railway.app/event/bootcamp-ia-anglais"
         )
         if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (bc_tpl_name,)).fetchone():
             conn.execute(
@@ -2138,7 +2138,7 @@ def init_db() -> None:
             "Lieu : Avédji Limousine • Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n"
             "Inscriptions : +228 78 26 10 96 / +228 71 80 12 64\n\n"
             "Réservez votre place ici :\n"
-            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-ia-anglais\n\n"
+            "https://web-production-c827d2f7.up.railway.app/event/bootcamp-ia-anglais\n\n"
             "L'équipe MSF GROUP"
         )
         if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (bc_tpl_name,)).fetchone():
@@ -2164,7 +2164,7 @@ def init_db() -> None:
             "• 🏆 Coaching, code ambassadeur unique (CBA), réseau & primes mensuelles\n"
             "• 🆓 Candidature *100 % gratuite*, sans frais d'entrée ni obligation d'achat (compatible avec vos études)\n\n"
             "📝 *Postulez en 1 minute et recevez automatiquement votre Code CBA + Espace Personnel :*\n"
-            "https://web-production-fd47a0da.up.railway.app/cba/rejoindre\n\n"
+            "https://web-production-c827d2f7.up.railway.app/cba/rejoindre\n\n"
             "📞 *Infos / WhatsApp :* +228 78 26 10 96 / +228 71 80 12 64\n"
             "📍 *Prérequis :* Smartphone & Motivation · Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé)"
         )
@@ -2185,7 +2185,7 @@ def init_db() -> None:
             "- Coaching, réseau & primes mensuelles\n"
             "- Candidature 100 % gratuite, sans frais d'entrée ni obligation d'achat (compatible avec vos études)\n\n"
             "Postulez en ligne dès maintenant et recevez automatiquement votre Code CBA officiel :\n"
-            "https://web-production-fd47a0da.up.railway.app/cba/rejoindre\n\n"
+            "https://web-production-c827d2f7.up.railway.app/cba/rejoindre\n\n"
             "Infos / WhatsApp : +228 78 26 10 96 / +228 71 80 12 64\n"
             "Lieu : Avédji Limousine, Carrefour Adroukpapé (Face Monsieur Thé), Lomé\n\n"
             "L'équipe MSF GROUP"
@@ -2269,7 +2269,7 @@ def init_db() -> None:
             "🎁 *OFFRE DUO SPÉCIALE FÊTES : Venez à deux pour 15 000 FCFA (-50 % sur la 2ème place) !*\n"
             "⚠️ *Places limitées à 15 participants.*\n\n"
             "🎟️ *Réservez votre place en 1 clic ici :*\n"
-            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-express-2027\n\n"
+            "https://web-production-c827d2f7.up.railway.app/event/bootcamp-express-2027\n\n"
             "📲 *WhatsApp / Appel :* +228 78 26 10 96 / +228 71 80 12 64"
         )
         if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (bc27_tpl_name,)).fetchone():
@@ -2298,7 +2298,7 @@ def init_db() -> None:
             "Lieu : MSF GROUP — Avédji Limousine, Carrefour Adroukpapé (En face de Monsieur Thé), Lomé\n"
             "Infos / WhatsApp : +228 78 26 10 96 / +228 71 80 12 64\n\n"
             "Réservez votre place en ligne ici :\n"
-            "https://web-production-fd47a0da.up.railway.app/event/bootcamp-express-2027\n\n"
+            "https://web-production-c827d2f7.up.railway.app/event/bootcamp-express-2027\n\n"
             "L'équipe MSF GROUP"
         )
         if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (bc27_tpl_name,)).fetchone():
@@ -2313,7 +2313,7 @@ def init_db() -> None:
             '<div style="background:#f8fafc;padding:24px 12px;font-family:Arial,Helvetica,sans-serif;color:#0f172a;">'
             '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #e2e8f0;border-top:4px solid #0095b6;border-radius:10px;overflow:hidden;">'
             '<div style="padding:28px 32px 18px;border-bottom:1px solid #f1f5f9;">'
-            '<img src="https://web-production-fd47a0da.up.railway.app/static/img/msf-group-logo.png" alt="MSF GROUP" style="height:44px;width:auto;display:block;border:0;margin:0 0 8px 0;" />'
+            '<img src="https://web-production-c827d2f7.up.railway.app/static/img/msf-group-logo.png" alt="MSF GROUP" style="height:44px;width:auto;display:block;border:0;margin:0 0 8px 0;" />'
             '<div style="font-size:12px;color:#64748b;margin-top:3px;letter-spacing:0.02em;">Formation d&#39;Excellence &bull; Intelligence Artificielle &bull; Solutions Digitales</div>'
             '</div>'
             '<div style="padding:28px 32px;font-size:14.5px;line-height:1.65;color:#1e293b;">'
@@ -2333,10 +2333,10 @@ def init_db() -> None:
             '<span style="font-size:13.5px;color:#475569;">Séminaires exécutifs, audits organisationnels et plans d&#39;action chiffrés pour structurer votre croissance.</span>'
             '</div>'
             '<div style="text-align:center;margin:26px 0 16px;">'
-            '<a href="https://web-production-fd47a0da.up.railway.app/catalogue" style="display:inline-block;background:#02283d;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:7px;">Découvrir nos solutions</a>'
+            '<a href="https://web-production-c827d2f7.up.railway.app/catalogue" style="display:inline-block;background:#02283d;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:7px;">Découvrir nos solutions</a>'
             '</div>'
             '<p style="text-align:center;margin:0 0 22px;font-size:13px;color:#475569;">'
-            'Souhaitez-vous échanger 15 minutes ? <a href="https://web-production-fd47a0da.up.railway.app/rdv" style="color:#006e89;font-weight:700;text-decoration:underline;">Planifier un rendez-vous</a>'
+            'Souhaitez-vous échanger 15 minutes ? <a href="https://web-production-c827d2f7.up.railway.app/rdv" style="color:#006e89;font-weight:700;text-decoration:underline;">Planifier un rendez-vous</a>'
             '</p>'
             '<p style="margin:0;color:#1e293b;">Bien cordialement,</p>'
             '<p style="margin:6px 0 0;"><strong style="color:#02283d;">La Direction — MSF GROUP</strong></p>'
@@ -2359,6 +2359,24 @@ def init_db() -> None:
                 "UPDATE email_templates SET body = ?, updated_at = ? WHERE name = ? AND body NOT LIKE '%msf-group-logo.png%'",
                 (msf_exec_body, now_seed, msf_exec_tpl_name),
             )
+        # Idempotent migration from previous Railway domain to current live URL
+        old_dom = "web-production-fd47a0da.up.railway.app"
+        new_dom = "web-production-c827d2f7.up.railway.app"
+        conn.execute(
+            "UPDATE email_templates SET body = REPLACE(body, ?, ?) WHERE body LIKE ?",
+            (old_dom, new_dom, f"%{old_dom}%"),
+        )
+        conn.execute(
+            "UPDATE workspaces SET public_base_url = REPLACE(public_base_url, ?, ?) WHERE public_base_url LIKE ?",
+            (old_dom, new_dom, f"%{old_dom}%"),
+        )
+        try:
+            conn.execute(
+                "UPDATE wa_templates SET body = REPLACE(body, ?, ?) WHERE body LIKE ?",
+                (old_dom, new_dom, f"%{old_dom}%"),
+            )
+        except sqlite3.OperationalError:
+            pass
         seg_cnt = conn.execute("SELECT COUNT(*) FROM smart_segments").fetchone()[0]
         if seg_cnt == 0:
             now_s = datetime.now().isoformat(timespec="seconds")

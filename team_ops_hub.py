@@ -200,7 +200,7 @@ def _public_base(workspace_id: int = 1) -> str:
     base = (ws.get("public_base_url") or "").strip().rstrip("/")
     if base.startswith(("http://", "https://")) and "127.0.0.1" not in base and "localhost" not in base:
         return base
-    return "https://web-production-fd47a0da.up.railway.app"
+    return "https://web-production-c827d2f7.up.railway.app"
 
 
 def _local_now(workspace_id: int = 1) -> datetime:

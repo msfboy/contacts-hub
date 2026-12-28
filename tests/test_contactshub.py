@@ -4536,7 +4536,7 @@ class ContactsHubTestSuite(unittest.TestCase):
                 "program_title": "Anglais Professionnel & IA B2B",
                 "grade": "Très Bien",
             },
-            public_base_url="https://web-production-fd47a0da.up.railway.app",
+            public_base_url="https://web-production-c827d2f7.up.railway.app",
         )
         self.assertTrue(cert_res["ok"])
         c_code = cert_res["certificate"]["cert_code"]

@@ -1162,7 +1162,7 @@ def build_sectoral_b2b_pitch(workspace_id: int, entry_id: int, public_base_url: 
         return {"ok": False, "error": "Entreprise introuvable dans l'annuaire GoAfricaOnline."}
     entry = dict(row)
     offer = match_sector_offer(entry.get("sector_slug") or entry.get("sector_label") or "")
-    base = _clean_base_url(public_base_url) or "https://web-production-fd47a0da.up.railway.app"
+    base = _clean_base_url(public_base_url) or "https://web-production-c827d2f7.up.railway.app"
     q_params = urllib.parse.urlencode({
         "company": entry["company_name"],
         "sector": entry.get("sector_slug") or "",

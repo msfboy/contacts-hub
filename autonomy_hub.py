@@ -341,7 +341,7 @@ def check_wa_watchdog(workspace_id: int = 1, force_alert: bool = False) -> Dict[
     recovery_sent = False
     ws = db.get_workspace(ws_id)
     ws_name = ws.get("name") or "MSF GROUP"
-    pub_url = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/") or "https://web-production-fd47a0da.up.railway.app"
+    pub_url = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/") or "https://web-production-c827d2f7.up.railway.app"
 
     if not connected:
         fail_streak += 1

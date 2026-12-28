@@ -588,7 +588,7 @@ def create_gateway_checkout(
         prov = cfg.get("provider") or "custom_link"
     order_ref = (ref or f"PAY-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}").strip()[:80]
     ws = db.get_workspace(ws_id)
-    pub = (base_url or ws.get("public_base_url") or "").strip().rstrip("/") or "https://web-production-fd47a0da.up.railway.app"
+    pub = (base_url or ws.get("public_base_url") or "").strip().rstrip("/") or "https://web-production-c827d2f7.up.railway.app"
     notify_url = f"{pub}/api/webhooks/gateway/{prov}?ws={ws_id}&secret={quote_plus(cfg.get('webhook_secret') or '')}"
     return_url = f"{pub}/catalogue?paid_ref={quote_plus(order_ref)}"
 
