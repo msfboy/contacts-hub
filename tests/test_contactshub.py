@@ -5481,6 +5481,120 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_65_full_client_tenant_isolation_all_modules(self):
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        buyer = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m, "CSRF meta tag missing")
+            return {"X-CSRF-Token": m.group(1)}
+
+        csrf_o = _csrf_for(owner)
+
+        # Ensure owner workspace 1 has seeded WhatsApp/Email/Social/Form/Catalog/Academy/QR data
+        self.assertGreater(len(owner.get("/api/whatsapp/templates").get_json()["items"]), 0)
+        self.assertGreater(len(owner.get("/api/templates").get_json()["items"]), 0)
+        self.assertGreater(len(owner.get("/api/social/templates").get_json()["items"]), 0)
+        self.assertGreater(len(owner.get("/api/forms").get_json()["items"]), 0)
+        self.assertTrue(owner.get("/api/workspace/payment-qr").get_json()["configured"])
+
+        # Add a WA conversation in WS #1
+        app_mod.wa_client.process_webhook_event(
+            {
+                "event": "messages",
+                "contacts": [{"jid": "22890001122@s.whatsapp.net", "phone": "+22890001122", "name": "Owner Contact"}],
+                "messages": [{"id": "MSG-OWNER-1", "jid": "22890001122@s.whatsapp.net", "phone": "+22890001122", "body": "Message privé MSF"}],
+            },
+            workspace_id=1,
+        )
+        self.assertGreaterEqual(len(owner.get("/api/wa/conversations").get_json()["items"]), 1)
+
+        # Owner can configure Google Drive OAuth2 live
+        r_go = owner.post(
+            "/api/gdrive/oauth/config",
+            headers=csrf_o,
+            json={"client_id": "test-cid.apps.googleusercontent.com", "client_secret": "GOCSPX-test-secret"},
+        )
+        self.assertEqual(r_go.status_code, 200)
+        self.assertTrue(r_go.get_json()["configured"])
+
+        # Generate key & sign up brand-new paying client workspace (WS #2+)
+        r_key = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client Isolé T65", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        )
+        self.assertEqual(r_key.status_code, 200)
+        lic_key = r_key.get_json()["license_key"]
+
+        r_up = buyer.post(
+            "/api/signup",
+            json={
+                "license_key": lic_key,
+                "company_name": "Client Isolé T65 SARL",
+                "full_name": "Koffi Acheteur",
+                "username": "buyer_t65",
+                "password": "BuyerPass123!",
+            },
+        )
+        self.assertEqual(r_up.status_code, 201)
+        buyer_ws_id = r_up.get_json()["workspace"]["id"]
+        self.assertGreater(buyer_ws_id, 1)
+        csrf_b = _csrf_for(buyer)
+
+        # 1. Zero owner data leaked in ANY module for buyer
+        self.assertEqual(buyer.get("/api/whatsapp/templates").get_json()["items"], [])
+        self.assertEqual(buyer.get("/api/templates").get_json()["items"], [])
+        self.assertEqual(buyer.get("/api/social/templates").get_json()["items"], [])
+        self.assertEqual(buyer.get("/api/forms").get_json()["items"], [])
+        self.assertEqual(buyer.get("/api/sequences").get_json()["items"], [])
+        self.assertEqual(buyer.get("/api/catalog/items").get_json()["items"], [])
+        self.assertEqual(buyer.get("/api/academy/dashboard").get_json()["cohorts"], [])
+        self.assertEqual(buyer.get("/api/wa/conversations").get_json()["items"], [])
+
+        # 2. Payment QR box is EMPTY for buyer (never shows YAO OSSENTINI MAWOUGNA or MSF QRs)
+        pq_b = buyer.get("/api/workspace/payment-qr").get_json()
+        self.assertFalse(pq_b["configured"])
+        self.assertEqual(pq_b["mixx_alias"], "")
+        self.assertEqual(pq_b["mixx_holder"], "")
+
+        # Buyer sets their own QR without affecting WS #1
+        buyer.post(
+            "/api/workspace/payment-qr",
+            headers=csrf_b,
+            json={"mixx_holder": "ENTREPRISE CLIENT", "mixx_alias": "+22899887766"},
+        )
+        self.assertEqual(buyer.get("/api/workspace/payment-qr").get_json()["mixx_alias"], "+22899887766")
+        self.assertEqual(app_mod.db.get_workspace_payment_qr(1)["mixx_alias"], "+22871636346")
+
+        # 3. CBA settings for buyer have no Avédji / owner WhatsApp / owner flyer
+        cba_b = buyer.get("/api/cba/admin/overview").get_json()
+        cba_cfg = cba_b.get("settings") or {}
+        self.assertNotIn("Avédji", cba_cfg.get("official_address") or "")
+        self.assertNotIn("78 26 10 96", cba_cfg.get("official_whatsapp") or "")
+        self.assertNotIn("cba-ambassadors.jpg", cba_cfg.get("flyer_url") or "")
+
+        # 4. Buyer cannot modify global Google Drive OAuth2 credentials
+        self.assertEqual(
+            buyer.post(
+                "/api/gdrive/oauth/config",
+                headers=csrf_b,
+                json={"client_id": "hijack", "client_secret": "hijack"},
+            ).status_code,
+            403,
+        )
+
+        # 5. WhatsApp bridge ports are strictly distinct per workspace
+        self.assertNotEqual(app_mod.wa_client._ws_port(1), app_mod.wa_client._ws_port(buyer_ws_id))
+        self.assertNotEqual(app_mod.wa_client._auth_dir(1), app_mod.wa_client._auth_dir(buyer_ws_id))
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

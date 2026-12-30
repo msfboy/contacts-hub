@@ -28,7 +28,25 @@ OAUTH_SCOPES = (
 def _oauth_client_config() -> Tuple[str, str]:
     cid = os.environ.get("GOOGLE_CLIENT_ID", "").strip()
     csec = os.environ.get("GOOGLE_CLIENT_SECRET", "").strip()
-    return cid, csec
+    if cid and csec:
+        return cid, csec
+    try:
+        db_cid = db.get_app_setting("gdrive_oauth_client_id", "").strip()
+        db_csec_enc = db.get_app_setting("gdrive_oauth_client_secret", "").strip()
+        db_csec = db.decrypt_secret(db_csec_enc) if db_csec_enc else ""
+        return (cid or db_cid), (csec or db_csec)
+    except Exception:
+        return cid, csec
+
+
+def save_oauth_client_config(client_id: str, client_secret: str) -> Dict[str, Any]:
+    cid = (client_id or "").strip()
+    csec = (client_secret or "").strip()
+    if not cid or not csec:
+        return {"ok": False, "error": "Client ID et Client Secret Google OAuth requis."}
+    db.set_app_setting("gdrive_oauth_client_id", cid)
+    db.set_app_setting("gdrive_oauth_client_secret", db.encrypt_secret(csec))
+    return {"ok": True, "configured": True}
 
 
 def is_oauth_configured() -> bool:

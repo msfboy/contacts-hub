@@ -15,24 +15,42 @@ import db
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 BRIDGE_DIR = os.path.join(BASE_DIR, "wa-bridge")
 BRIDGE_URL = os.environ.get("WA_BRIDGE_URL", "http://127.0.0.1:5055")
+BRIDGE_BASE_PORT = int(os.environ.get("WA_BRIDGE_BASE_PORT") or "5055")
 DEFAULT_COUNTRY_CODE = re.sub(r"\D+", "", os.environ.get("WA_DEFAULT_COUNTRY_CODE", "228")) or "228"
 _bridge_proc = None
+_BRIDGE_PROCS: Dict[int, subprocess.Popen] = {}
 _watchdog_started = False
 _BRIDGE_START_LOCK = threading.Lock()
 
 
-def _auth_dir() -> str:
-    env_dir = (os.environ.get("WA_BRIDGE_AUTH_DIR") or "").strip()
-    if env_dir:
-        return env_dir
-    if os.environ.get("CONTACTSHUB_DATA_DIR"):
-        return os.path.join(db.DATA_DIR, "wa_auth_info")
-    return os.path.join(BRIDGE_DIR, "auth_info")
+def _ws_port(workspace_id: int = 1) -> int:
+    ws_id = max(1, int(workspace_id or 1))
+    return BRIDGE_BASE_PORT + (ws_id - 1)
 
 
-def has_saved_session() -> bool:
-    """Return True if valid WhatsApp credentials exist on disk."""
-    ad = _auth_dir()
+def _bridge_url(workspace_id: int = 1) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    if ws_id == 1:
+        return BRIDGE_URL
+    return f"http://127.0.0.1:{_ws_port(ws_id)}"
+
+
+def _auth_dir(workspace_id: int = 1) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    if ws_id == 1:
+        env_dir = (os.environ.get("WA_BRIDGE_AUTH_DIR") or "").strip()
+        if env_dir:
+            return env_dir
+        if os.environ.get("CONTACTSHUB_DATA_DIR"):
+            return os.path.join(db.DATA_DIR, "wa_auth_info")
+        return os.path.join(BRIDGE_DIR, "auth_info")
+    base_root = db.DATA_DIR if os.environ.get("CONTACTSHUB_DATA_DIR") else BRIDGE_DIR
+    return os.path.join(base_root, f"wa_auth_info_ws_{ws_id}")
+
+
+def has_saved_session(workspace_id: int = 1) -> bool:
+    """Return True if valid WhatsApp credentials exist on disk for this workspace."""
+    ad = _auth_dir(workspace_id)
     for fname in ("creds.json", "creds.backup.json"):
         fp = os.path.join(ad, fname)
         try:
@@ -44,20 +62,22 @@ def has_saved_session() -> bool:
 
 
 def stop_bridge_gracefully() -> None:
-    """Terminate wa-bridge cleanly so creds are preserved without logging out."""
-    global _bridge_proc
-    proc = _bridge_proc
-    if proc is None:
-        return
-    try:
-        if proc.poll() is None:
-            proc.terminate()
-            proc.wait(timeout=4.0)
-    except Exception:
+    """Terminate all wa-bridge processes cleanly so creds are preserved without logging out."""
+    procs = list(_BRIDGE_PROCS.values())
+    if _bridge_proc is not None and _bridge_proc not in procs:
+        procs.append(_bridge_proc)
+    for proc in procs:
+        if proc is None:
+            continue
         try:
-            proc.kill()
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=4.0)
         except Exception:
-            pass
+            try:
+                proc.kill()
+            except Exception:
+                pass
 
 
 atexit.register(stop_bridge_gracefully)
@@ -74,16 +94,16 @@ def start_bridge_watchdog() -> None:
         time.sleep(2.0)
         while True:
             try:
-                if has_saved_session():
-                    ensure = ensure_bridge_running()
+                if has_saved_session(1):
+                    ensure = ensure_bridge_running(1)
                     if ensure.get("ok"):
-                        st = bridge_get("/status", timeout=3.0)
+                        st = bridge_get("/status", timeout=3.0, workspace_id=1)
                         if (
                             st.get("state") == "disconnected"
                             and st.get("hasSavedSession")
                             and not st.get("manualLogout")
                         ):
-                            bridge_post("/connect", {}, timeout=5.0)
+                            bridge_post("/connect", {}, timeout=5.0, workspace_id=1)
             except Exception:
                 pass
             time.sleep(45.0)
@@ -132,21 +152,22 @@ def _bridge_headers() -> Dict[str, str]:
     return {"Authorization": f"Bearer {secret}"} if secret else {}
 
 
-def is_bridge_alive() -> bool:
+def is_bridge_alive(workspace_id: int = 1) -> bool:
     try:
-        r = requests.get(f"{BRIDGE_URL}/status", headers=_bridge_headers(), timeout=1.2)
+        r = requests.get(f"{_bridge_url(workspace_id)}/status", headers=_bridge_headers(), timeout=1.2)
         return r.status_code == 200
     except Exception:
         return False
 
 
-def ensure_bridge_running() -> Dict[str, Any]:
+def ensure_bridge_running(workspace_id: int = 1) -> Dict[str, Any]:
     global _bridge_proc
-    if is_bridge_alive():
+    ws_id = max(1, int(workspace_id or 1))
+    if is_bridge_alive(ws_id):
         return {"ok": True}
 
     with _BRIDGE_START_LOCK:
-        if is_bridge_alive():
+        if is_bridge_alive(ws_id):
             return {"ok": True}
 
         node_exe = _find_node_exe()
@@ -163,15 +184,16 @@ def ensure_bridge_running() -> Dict[str, Any]:
 
         env = os.environ.copy()
         env["WA_BRIDGE_SECRET"] = db.get_wa_bridge_secret()
+        env["WA_BRIDGE_PORT"] = str(_ws_port(ws_id))
         default_port = "8080" if os.environ.get("CONTACTSHUB_SAAS_MODE") == "1" else "5050"
         flask_port = os.environ.get("PORT") or default_port
-        env.setdefault("CONTACTSHUB_WEBHOOK", f"http://127.0.0.1:{flask_port}/api/wa-bridge/webhook")
+        env["CONTACTSHUB_WEBHOOK"] = f"http://127.0.0.1:{flask_port}/api/wa-bridge/webhook?ws={ws_id}"
         env.setdefault("WA_DEFAULT_COUNTRY_CODE", DEFAULT_COUNTRY_CODE)
-        env.setdefault("WA_MEDIA_DIR", os.path.join(db.DATA_DIR, "uploads"))
-        if os.environ.get("CONTACTSHUB_DATA_DIR"):
-            env.setdefault("WA_BRIDGE_AUTH_DIR", os.path.join(db.DATA_DIR, "wa_auth_info"))
+        env["WA_MEDIA_DIR"] = os.path.join(db.DATA_DIR, "uploads")
+        env["WA_BRIDGE_AUTH_DIR"] = _auth_dir(ws_id)
 
-        log_path = os.path.join(db.DATA_DIR if os.environ.get("CONTACTSHUB_DATA_DIR") else BRIDGE_DIR, "bridge.log")
+        log_name = "bridge.log" if ws_id == 1 else f"bridge_ws_{ws_id}.log"
+        log_path = os.path.join(db.DATA_DIR if os.environ.get("CONTACTSHUB_DATA_DIR") else BRIDGE_DIR, log_name)
         try:
             if os.path.isfile(log_path) and os.path.getsize(log_path) > 5 * 1024 * 1024:
                 with open(log_path, "rb") as lf:
@@ -182,7 +204,7 @@ def ensure_bridge_running() -> Dict[str, Any]:
         except OSError:
             pass
         with open(log_path, "a", encoding="utf-8") as log_f:
-            _bridge_proc = subprocess.Popen(
+            proc = subprocess.Popen(
                 [node_exe, server_js],
                 cwd=BRIDGE_DIR,
                 env=env,
@@ -190,31 +212,36 @@ def ensure_bridge_running() -> Dict[str, Any]:
                 stderr=log_f,
                 creationflags=creationflags,
             )
+            _BRIDGE_PROCS[ws_id] = proc
+            if ws_id == 1:
+                _bridge_proc = proc
 
         for _ in range(25):
             time.sleep(0.25)
-            if is_bridge_alive():
+            if is_bridge_alive(ws_id):
                 return {"ok": True}
         return {"ok": False, "error": "Le pont WhatsApp met trop de temps à démarrer."}
 
 
-def bridge_get(path: str, params: Optional[Dict[str, Any]] = None, timeout: float = 5.0) -> Dict[str, Any]:
-    ensure = ensure_bridge_running()
+def bridge_get(path: str, params: Optional[Dict[str, Any]] = None, timeout: float = 5.0, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    ensure = ensure_bridge_running(ws_id)
     if not ensure.get("ok"):
         return {"state": "offline", "error": ensure.get("error")}
     try:
-        r = requests.get(f"{BRIDGE_URL}{path}", params=params, headers=_bridge_headers(), timeout=timeout)
+        r = requests.get(f"{_bridge_url(ws_id)}{path}", params=params, headers=_bridge_headers(), timeout=timeout)
         return r.json()
     except Exception as exc:
         return {"state": "offline", "error": str(exc)}
 
 
-def bridge_post(path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 15.0) -> Dict[str, Any]:
-    ensure = ensure_bridge_running()
+def bridge_post(path: str, payload: Optional[Dict[str, Any]] = None, timeout: float = 15.0, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    ensure = ensure_bridge_running(ws_id)
     if not ensure.get("ok"):
         return {"ok": False, "error": ensure.get("error")}
     try:
-        r = requests.post(f"{BRIDGE_URL}{path}", json=payload or {}, headers=_bridge_headers(), timeout=timeout)
+        r = requests.post(f"{_bridge_url(ws_id)}{path}", json=payload or {}, headers=_bridge_headers(), timeout=timeout)
         data = r.json()
         if r.status_code >= 400 and "error" not in data:
             data["error"] = f"Erreur bridge HTTP {r.status_code}"
@@ -223,8 +250,8 @@ def bridge_post(path: str, payload: Optional[Dict[str, Any]] = None, timeout: fl
         return {"ok": False, "error": str(exc)}
 
 
-def send_message(phone: str = "", text: str = "", jid: str = "", timeout: float = 15.0, **_kwargs) -> Dict[str, Any]:
-    """Normalize phone/JID and send a text message via the local WhatsApp bridge."""
+def send_message(phone: str = "", text: str = "", jid: str = "", timeout: float = 15.0, workspace_id: int = 1, **_kwargs) -> Dict[str, Any]:
+    """Normalize phone/JID and send a text message via the workspace-isolated WhatsApp bridge."""
     body = (text or "").strip()
     norm_phone = format_plus_phone(phone) if phone else ""
     target_jid = (jid or "").strip()
@@ -234,7 +261,7 @@ def send_message(phone: str = "", text: str = "", jid: str = "", timeout: float 
         target_jid = phone_to_jid(target_jid.split("@")[0])
     if not body or (not norm_phone and not target_jid):
         return {"ok": False, "error": "Numéro de téléphone et message requis."}
-    return bridge_post("/send", {"phone": norm_phone or phone, "jid": target_jid, "text": body}, timeout=timeout)
+    return bridge_post("/send", {"phone": norm_phone or phone, "jid": target_jid, "text": body}, timeout=timeout, workspace_id=workspace_id)
 
 
 def find_contact_id_by_phone(conn, phone: str, workspace_id: Optional[int] = None) -> Optional[int]:
@@ -269,25 +296,31 @@ _AUTOPILOT_COOLDOWN: Dict[str, float] = {}
 DEFAULT_ESCALATION_KEYWORDS = "payer,paiement,remise,réduction,directeur,plainte,problème,urgence,appeler,remboursement"
 
 
-def get_autopilot_config() -> Dict[str, Any]:
+def get_autopilot_config(workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    k_en = "wa_autopilot_enabled" if ws_id == 1 else f"wa_autopilot_enabled_ws_{ws_id}"
+    k_kw = "wa_autopilot_escalation" if ws_id == 1 else f"wa_autopilot_escalation_ws_{ws_id}"
     with db.get_conn() as conn:
-        en = conn.execute("SELECT value FROM app_settings WHERE key = 'wa_autopilot_enabled'").fetchone()
-        kw = conn.execute("SELECT value FROM app_settings WHERE key = 'wa_autopilot_escalation'").fetchone()
+        en = conn.execute("SELECT value FROM app_settings WHERE key = ?", (k_en,)).fetchone()
+        kw = conn.execute("SELECT value FROM app_settings WHERE key = ?", (k_kw,)).fetchone()
     return {
         "enabled": bool(en and en["value"] == "1"),
         "escalation_keywords": kw["value"] if kw and kw["value"] else DEFAULT_ESCALATION_KEYWORDS,
     }
 
 
-def save_autopilot_config(enabled: bool, escalation_keywords: str = "") -> Dict[str, Any]:
+def save_autopilot_config(enabled: bool, escalation_keywords: str = "", workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    k_en = "wa_autopilot_enabled" if ws_id == 1 else f"wa_autopilot_enabled_ws_{ws_id}"
+    k_kw = "wa_autopilot_escalation" if ws_id == 1 else f"wa_autopilot_escalation_ws_{ws_id}"
     kw_clean = (escalation_keywords or DEFAULT_ESCALATION_KEYWORDS).strip()[:400]
     with db.get_conn() as conn:
-        for k, v in [("wa_autopilot_enabled", "1" if enabled else "0"), ("wa_autopilot_escalation", kw_clean)]:
+        for k, v in [(k_en, "1" if enabled else "0"), (k_kw, kw_clean)]:
             conn.execute(
                 "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (k, v),
             )
-    return get_autopilot_config()
+    return get_autopilot_config(ws_id)
 
 
 def _maybe_trigger_autopilot(phone: str, jid: str, cid: Optional[int], push_name: str, body: str) -> None:
@@ -364,7 +397,8 @@ def _maybe_trigger_autopilot(phone: str, jid: str, cid: Optional[int], push_name
     threading.Thread(target=_bg_reply, daemon=True).start()
 
 
-def process_webhook_event(payload: Dict[str, Any]) -> Dict[str, Any]:
+def process_webhook_event(payload: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     event = payload.get("event") or ""
     now = datetime.now().isoformat(timespec="seconds")
     contacts_saved = 0
@@ -376,21 +410,21 @@ def process_webhook_event(payload: Dict[str, Any]) -> Dict[str, Any]:
             phone = format_plus_phone(c.get("phone") or "")
             if not _is_real_wa_phone(jid, phone):
                 continue
-            cid = find_contact_id_by_phone(conn, phone)
+            cid = find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
             name = (c.get("name") or "").strip()
             notify = (c.get("notify") or "").strip()
             conn.execute(
                 """
-                INSERT INTO whatsapp_contacts (jid, phone, name, notify, contact_id, last_synced_at)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(jid) DO UPDATE SET
+                INSERT INTO whatsapp_contacts (workspace_id, jid, phone, name, notify, contact_id, last_synced_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(workspace_id, jid) DO UPDATE SET
                     phone = excluded.phone,
                     name = CASE WHEN excluded.name != '' THEN excluded.name ELSE whatsapp_contacts.name END,
                     notify = CASE WHEN excluded.notify != '' THEN excluded.notify ELSE whatsapp_contacts.notify END,
                     contact_id = COALESCE(excluded.contact_id, whatsapp_contacts.contact_id),
                     last_synced_at = excluded.last_synced_at
                 """,
-                (jid, phone, name, notify, cid, now),
+                (ws_id, jid, phone, name, notify, cid, now),
             )
             contacts_saved += 1
 
@@ -408,29 +442,30 @@ def process_webhook_event(payload: Dict[str, Any]) -> Dict[str, Any]:
             push_name = (m.get("pushName") or "").strip()
             media_url = (m.get("media_url") or "").strip()[:300]
             media_type = (m.get("media_type") or "").strip()[:32]
-            cid = find_contact_id_by_phone(conn, phone)
+            cid = find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
+            scoped_wa_id = wa_id if ws_id == 1 else f"ws{ws_id}:{wa_id}"
 
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO whatsapp_messages
-                (wa_msg_id, jid, phone, contact_id, from_me, body, push_name, sent_at, created_at, media_url, media_type)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                (workspace_id, wa_msg_id, jid, phone, contact_id, from_me, body, push_name, sent_at, created_at, media_url, media_type)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                (wa_id, jid, phone, cid, from_me, body, push_name, sent_at, now, media_url, media_type),
+                (ws_id, scoped_wa_id, jid, phone, cid, from_me, body, push_name, sent_at, now, media_url, media_type),
             )
             if cur.rowcount > 0:
                 messages_saved += 1
-                # Ensure whatsapp_contacts entry exists
+                # Ensure whatsapp_contacts entry exists scoped to workspace
                 conn.execute(
                     """
-                    INSERT INTO whatsapp_contacts (jid, phone, name, notify, contact_id, last_synced_at)
-                    VALUES (?, ?, '', ?, ?, ?)
-                    ON CONFLICT(jid) DO UPDATE SET
+                    INSERT INTO whatsapp_contacts (workspace_id, jid, phone, name, notify, contact_id, last_synced_at)
+                    VALUES (?, ?, ?, '', ?, ?, ?)
+                    ON CONFLICT(workspace_id, jid) DO UPDATE SET
                         notify = CASE WHEN excluded.notify != '' AND whatsapp_contacts.notify = '' THEN excluded.notify ELSE whatsapp_contacts.notify END,
                         contact_id = COALESCE(excluded.contact_id, whatsapp_contacts.contact_id),
                         last_synced_at = excluded.last_synced_at
                     """,
-                    (jid, phone, "" if from_me else push_name, cid, now),
+                    (ws_id, jid, phone, "" if from_me else push_name, cid, now),
                 )
                 # Log real-time messages into CRM timeline for matched contacts
                 if is_realtime and cid:
@@ -465,7 +500,8 @@ def process_webhook_event(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "contacts_saved": contacts_saved, "messages_saved": messages_saved}
 
 
-def list_conversations(search: str = "", limit: int = 100) -> List[Dict[str, Any]]:
+def list_conversations(search: str = "", limit: int = 100, workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = max(1, int(workspace_id or 1))
     q = (search or "").strip().lower()
     with db.get_conn() as conn:
         sql = """
@@ -474,8 +510,8 @@ def list_conversations(search: str = "", limit: int = 100) -> List[Dict[str, Any
                 m.phone,
                 MAX(m.sent_at) AS last_sent_at,
                 COUNT(*) AS message_count,
-                (SELECT body FROM whatsapp_messages m2 WHERE m2.jid = m.jid ORDER BY m2.sent_at DESC, m2.id DESC LIMIT 1) AS last_body,
-                (SELECT from_me FROM whatsapp_messages m2 WHERE m2.jid = m.jid ORDER BY m2.sent_at DESC, m2.id DESC LIMIT 1) AS last_from_me,
+                (SELECT body FROM whatsapp_messages m2 WHERE m2.jid = m.jid AND COALESCE(m2.workspace_id, 1) = ? ORDER BY m2.sent_at DESC, m2.id DESC LIMIT 1) AS last_body,
+                (SELECT from_me FROM whatsapp_messages m2 WHERE m2.jid = m.jid AND COALESCE(m2.workspace_id, 1) = ? ORDER BY m2.sent_at DESC, m2.id DESC LIMIT 1) AS last_from_me,
                 wc.name AS wa_name,
                 wc.notify AS wa_notify,
                 COALESCE(wc.contact_id, m.contact_id) AS contact_id,
@@ -485,14 +521,15 @@ def list_conversations(search: str = "", limit: int = 100) -> List[Dict[str, Any
                 c.lead_score AS crm_score,
                 c.status AS crm_status
             FROM whatsapp_messages m
-            LEFT JOIN whatsapp_contacts wc ON wc.jid = m.jid
-            LEFT JOIN contacts c ON c.id = COALESCE(wc.contact_id, m.contact_id)
+            LEFT JOIN whatsapp_contacts wc ON wc.jid = m.jid AND COALESCE(wc.workspace_id, 1) = ?
+            LEFT JOIN contacts c ON c.id = COALESCE(wc.contact_id, m.contact_id) AND COALESCE(c.workspace_id, 1) = ?
+            WHERE COALESCE(m.workspace_id, 1) = ?
         """
-        params: List[Any] = []
+        params: List[Any] = [ws_id, ws_id, ws_id, ws_id, ws_id]
         if q:
             like = f"%{q}%"
             sql += """
-            WHERE (
+            AND (
                 LOWER(COALESCE(c.full_name, '')) LIKE ?
                 OR LOWER(COALESCE(wc.name, '')) LIKE ?
                 OR LOWER(COALESCE(wc.notify, '')) LIKE ?
@@ -518,17 +555,18 @@ def list_conversations(search: str = "", limit: int = 100) -> List[Dict[str, Any
         return items
 
 
-def list_messages(phone: str = "", jid: str = "", contact_id: Optional[int] = None) -> List[Dict[str, Any]]:
+def list_messages(phone: str = "", jid: str = "", contact_id: Optional[int] = None, workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
         if contact_id and not phone and not jid:
-            row = conn.execute("SELECT phone FROM contacts WHERE id = ?", (contact_id,)).fetchone()
+            row = conn.execute("SELECT phone FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (contact_id, ws_id)).fetchone()
             if row and row["phone"]:
                 phone = row["phone"]
         norm_phone = format_plus_phone(phone)
         target_jid = jid or phone_to_jid(norm_phone)
 
         clauses = []
-        params: List[Any] = []
+        params: List[Any] = [ws_id]
         if target_jid:
             clauses.append("jid = ?")
             params.append(target_jid)
@@ -546,7 +584,7 @@ def list_messages(phone: str = "", jid: str = "", contact_id: Optional[int] = No
                 SELECT id, wa_msg_id, jid, phone, contact_id, from_me, body, push_name, sent_at,
                        COALESCE(media_url, '') AS media_url, COALESCE(media_type, '') AS media_type
                 FROM whatsapp_messages
-                WHERE {' OR '.join(clauses)}
+                WHERE COALESCE(workspace_id, 1) = ? AND ({' OR '.join(clauses)})
                 ORDER BY sent_at DESC, id DESC
                 LIMIT 300
             ) sub
@@ -556,6 +594,7 @@ def list_messages(phone: str = "", jid: str = "", contact_id: Optional[int] = No
 
 
 def import_wa_contacts_to_crm(workspace_id: int = 1, only_with_messages: bool = False) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     now = datetime.now().isoformat(timespec="seconds")
     inserted = 0
     linked = 0
@@ -564,21 +603,23 @@ def import_wa_contacts_to_crm(workspace_id: int = 1, only_with_messages: bool = 
             wa_rows = conn.execute(
                 """
                 SELECT wc.* FROM whatsapp_contacts wc
-                WHERE EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.jid = wc.jid)
-                """
+                WHERE COALESCE(wc.workspace_id, 1) = ?
+                  AND EXISTS (SELECT 1 FROM whatsapp_messages m WHERE m.jid = wc.jid AND COALESCE(m.workspace_id, 1) = ?)
+                """,
+                (ws_id, ws_id),
             ).fetchall()
         else:
-            wa_rows = conn.execute("SELECT * FROM whatsapp_contacts").fetchall()
+            wa_rows = conn.execute("SELECT * FROM whatsapp_contacts WHERE COALESCE(workspace_id, 1) = ?", (ws_id,)).fetchall()
 
         for wc in wa_rows:
             phone = wc["phone"]
             digits = normalize_digits(phone)
             if not _is_real_wa_phone(wc["jid"], phone):
                 continue
-            existing_id = find_contact_id_by_phone(conn, phone)
+            existing_id = find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
             if existing_id:
-                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (existing_id, wc["jid"]))
-                conn.execute("UPDATE whatsapp_messages SET contact_id = ? WHERE jid = ? AND contact_id IS NULL", (existing_id, wc["jid"]))
+                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ?", (existing_id, wc["jid"], ws_id))
+                conn.execute("UPDATE whatsapp_messages SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ? AND contact_id IS NULL", (existing_id, wc["jid"], ws_id))
                 linked += 1
                 continue
 
@@ -588,11 +629,11 @@ def import_wa_contacts_to_crm(workspace_id: int = 1, only_with_messages: bool = 
             last_name = parts[1] if len(parts) > 1 else ""
             synth_email = f"wa.{digits}@whatsapp.local"
 
-            row_email = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+            row_email = conn.execute("SELECT id FROM contacts WHERE email = ? AND COALESCE(workspace_id, 1) = ?", (synth_email, ws_id)).fetchone()
             if row_email:
                 cid = int(row_email["id"])
-                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (cid, wc["jid"]))
-                conn.execute("UPDATE whatsapp_messages SET contact_id = ? WHERE jid = ? AND contact_id IS NULL", (cid, wc["jid"]))
+                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ?", (cid, wc["jid"], ws_id))
+                conn.execute("UPDATE whatsapp_messages SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ? AND contact_id IS NULL", (cid, wc["jid"], ws_id))
                 linked += 1
                 continue
 
@@ -604,18 +645,18 @@ def import_wa_contacts_to_crm(workspace_id: int = 1, only_with_messages: bool = 
                     lead_score, workspace_id, created_at, updated_at
                 ) VALUES (?, ?, ?, ?, ?, 'WhatsApp', 'whatsapp', 'Sync WhatsApp interne', 'new', 'unknown', 'unchecked', 35, ?, ?, ?)
                 """,
-                (synth_email, first_name, last_name, full_name, phone, workspace_id, now, now),
+                (synth_email, first_name, last_name, full_name, phone, ws_id, now, now),
             )
             cid = cur.lastrowid
-            conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (cid, wc["jid"]))
-            conn.execute("UPDATE whatsapp_messages SET contact_id = ? WHERE jid = ? AND contact_id IS NULL", (cid, wc["jid"]))
+            conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ?", (cid, wc["jid"], ws_id))
+            conn.execute("UPDATE whatsapp_messages SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ? AND contact_id IS NULL", (cid, wc["jid"], ws_id))
             inserted += 1
 
     return {"ok": True, "inserted": inserted, "linked": linked}
 
 
-def list_groups() -> Dict[str, Any]:
-    res = bridge_get("/groups", timeout=25.0)
+def list_groups(workspace_id: int = 1) -> Dict[str, Any]:
+    res = bridge_get("/groups", timeout=25.0, workspace_id=workspace_id)
     if res.get("error") and not res.get("ok"):
         return {"ok": False, "error": res.get("error"), "items": []}
     return {"ok": True, "items": res.get("items") or []}
@@ -628,7 +669,7 @@ def import_group_members_to_crm(
     workspace_id: int = 1,
 ) -> Dict[str, Any]:
     now = datetime.now().isoformat(timespec="seconds")
-    ws_id = int(workspace_id or 1)
+    ws_id = max(1, int(workspace_id or 1))
     subj = (group_subject or "Groupe WhatsApp").strip()[:100]
     raw_tag = (tag or f"Groupe: {subj}").strip()
     group_tag = re.sub(r"\s*,\s*", " - ", raw_tag).strip()[:80]
@@ -647,17 +688,17 @@ def import_group_members_to_crm(
             digits = normalize_digits(phone)
             name = (p.get("name") or "").strip()
 
-            # Upsert into whatsapp_contacts so it's ready in WA inbox
+            # Upsert into whatsapp_contacts scoped to workspace
             conn.execute(
                 """
-                INSERT INTO whatsapp_contacts (jid, phone, name, notify, last_synced_at)
-                VALUES (?, ?, ?, '', ?)
-                ON CONFLICT(jid) DO UPDATE SET
+                INSERT INTO whatsapp_contacts (workspace_id, jid, phone, name, notify, last_synced_at)
+                VALUES (?, ?, ?, ?, '', ?)
+                ON CONFLICT(workspace_id, jid) DO UPDATE SET
                     phone = excluded.phone,
                     name = CASE WHEN excluded.name != '' AND whatsapp_contacts.name = '' THEN excluded.name ELSE whatsapp_contacts.name END,
                     last_synced_at = excluded.last_synced_at
                 """,
-                (jid, phone, name, now),
+                (ws_id, jid, phone, name, now),
             )
 
             existing_id = find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
@@ -667,7 +708,7 @@ def import_group_members_to_crm(
                 if group_tag and group_tag.lower() not in {t.lower() for t in cur_tags}:
                     cur_tags.append(group_tag)
                     conn.execute("UPDATE contacts SET tags = ?, updated_at = ? WHERE id = ?", (", ".join(cur_tags), now, existing_id))
-                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (existing_id, jid))
+                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ?", (existing_id, jid, ws_id))
                 linked += 1
                 continue
 
@@ -687,7 +728,7 @@ def import_group_members_to_crm(
                 if group_tag and group_tag.lower() not in {t.lower() for t in cur_tags}:
                     cur_tags.append(group_tag)
                     conn.execute("UPDATE contacts SET tags = ?, updated_at = ? WHERE id = ?", (", ".join(cur_tags), now, cid))
-                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (cid, jid))
+                conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ?", (cid, jid, ws_id))
                 linked += 1
                 continue
 
@@ -702,7 +743,7 @@ def import_group_members_to_crm(
                 (synth_email, first_name, last_name, full_name, phone, group_tag, f"Groupe WA: {subj}", ws_id, now, now),
             )
             cid = cur.lastrowid
-            conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ?", (cid, jid))
+            conn.execute("UPDATE whatsapp_contacts SET contact_id = ? WHERE jid = ? AND COALESCE(workspace_id, 1) = ?", (cid, jid, ws_id))
             inserted += 1
 
     return {"ok": True, "inserted": inserted, "linked": linked, "skipped": skipped, "total_received": total_received, "tag": group_tag}

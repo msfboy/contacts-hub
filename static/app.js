@@ -233,22 +233,132 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// SaaS Mode UI adaptations: hide host-PC-only tabs & default to Drag-and-Drop Upload
+// SaaS Mode UI adaptations: enable browser-native folder scanning on Cloud Railway
 (function applySaasUiAdaptations() {
   const isSaas = document.querySelector('meta[name="saas-mode"]')?.getAttribute("content") === "1";
   if (!isSaas) return;
-  const localNavBtn = document.querySelector('.nav-item[data-tab="local"]');
-  if (localNavBtn) {
-    const lbl = localNavBtn.querySelector("span:nth-child(2)");
-    if (lbl) lbl.textContent = "Importer fichiers";
+
+  // Keep PC Browser tab visible with a browser-native recursive folder scanner (webkitdirectory)
+  const scanBtn = $("localScanAllBtn");
+  if (scanBtn) {
+    scanBtn.textContent = "📂 Scanner un dossier de mon ordinateur (Bureau, Documents, Téléchargements…)";
   }
-  document.querySelectorAll('[data-subtab="pc-browser"], [data-subtab="pc-watchers"]').forEach((b) => b.classList.add("hidden"));
-  $("subtab-pc-browser")?.classList.remove("active");
-  $("subtab-pc-watchers")?.classList.remove("active");
-  const upTab = document.querySelector('[data-subtab="pc-upload"]');
-  if (upTab) {
-    upTab.classList.add("active");
-    $("subtab-pc-upload")?.classList.add("active");
+  document.querySelectorAll('[data-subtab="pc-watchers"]').forEach((b) => b.classList.add("hidden"));
+  $("localUpBtn")?.classList.add("hidden");
+  $("localPathInput")?.classList.add("hidden");
+  $("localGoBtn")?.classList.add("hidden");
+  $("localScanBtn")?.classList.add("hidden");
+
+  const folderInput = document.createElement("input");
+  folderInput.type = "file";
+  folderInput.id = "browserFolderScanInput";
+  folderInput.setAttribute("webkitdirectory", "");
+  folderInput.setAttribute("directory", "");
+  folderInput.multiple = true;
+  folderInput.style.display = "none";
+  document.body.appendChild(folderInput);
+
+  let scannedFiles = [];
+  const selectedIdx = new Set();
+  const STRUCT_EXTS = new Set([".csv", ".xlsx", ".xls", ".vcf", ".vcard", ".json", ".tsv"]);
+  const ALL_EXTS = new Set([...STRUCT_EXTS, ".pdf", ".docx", ".doc", ".txt", ".eml"]);
+
+  const renderScannedFiles = () => {
+    const tbody = $("localTbody");
+    const impBtn = $("localImportBtn");
+    if (!tbody) return;
+    if (!scannedFiles.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Aucun fichier de contacts trouvé dans ce dossier.</td></tr>';
+      if (impBtn) { impBtn.disabled = true; impBtn.textContent = "Importer la sélection (0)"; }
+      return;
+    }
+    tbody.innerHTML = scannedFiles.map((f, idx) => {
+      const ext = (f.name.includes(".") ? "." + f.name.split(".").pop() : "").toLowerCase();
+      const rel = f.webkitRelativePath || f.name;
+      const kb = f.size >= 1024 * 1024 ? `${(f.size / (1024 * 1024)).toFixed(2)} Mo` : `${Math.max(1, Math.round(f.size / 1024))} Ko`;
+      return `<tr>
+        <td class="col-check"><input type="checkbox" class="br-scan-chk" data-idx="${idx}" ${selectedIdx.has(idx) ? "checked" : ""} /></td>
+        <td><strong>${esc(f.name)}</strong><div class="subtitle" style="font-size:11px;">${esc(rel)}</div></td>
+        <td><span class="badge badge-manual">${esc(ext || "fichier")}</span></td>
+        <td>${esc(kb)}</td>
+        <td class="col-actions">—</td>
+      </tr>`;
+    }).join("");
+    tbody.querySelectorAll(".br-scan-chk").forEach((chk) => {
+      chk.addEventListener("change", () => {
+        const i = Number(chk.dataset.idx);
+        if (chk.checked) selectedIdx.add(i); else selectedIdx.delete(i);
+        if (impBtn) {
+          impBtn.disabled = selectedIdx.size === 0;
+          impBtn.textContent = `Importer la sélection (${selectedIdx.size})`;
+        }
+      });
+    });
+    if (impBtn) {
+      impBtn.disabled = selectedIdx.size === 0;
+      impBtn.textContent = `Importer la sélection (${selectedIdx.size})`;
+    }
+  };
+
+  folderInput.addEventListener("change", () => {
+    const mode = $("localScanMode")?.value || "structured";
+    const allowed = mode === "all" ? ALL_EXTS : STRUCT_EXTS;
+    scannedFiles = [...(folderInput.files || [])].filter((f) => {
+      const ext = (f.name.includes(".") ? "." + f.name.split(".").pop() : "").toLowerCase();
+      return allowed.has(ext);
+    });
+    selectedIdx.clear();
+    scannedFiles.forEach((_, idx) => selectedIdx.add(idx));
+    renderScannedFiles();
+    toast(`${scannedFiles.length} fichier(s) exploitable(s) détecté(s) dans le dossier !`, "success");
+  });
+
+  $("localSelectAll")?.addEventListener("change", (e) => {
+    if (!scannedFiles.length) return;
+    selectedIdx.clear();
+    if (e.target.checked) scannedFiles.forEach((_, idx) => selectedIdx.add(idx));
+    renderScannedFiles();
+  });
+
+  if (scanBtn) {
+    scanBtn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      folderInput.value = "";
+      folderInput.click();
+    }, true);
+  }
+
+  const impBtn = $("localImportBtn");
+  if (impBtn) {
+    impBtn.addEventListener("click", async (e) => {
+      if (!scannedFiles.length || !selectedIdx.size) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      impBtn.disabled = true;
+      impBtn.textContent = "Importation en cours…";
+      try {
+        const fd = new FormData();
+        [...selectedIdx].forEach((idx) => fd.append("files", scannedFiles[idx], scannedFiles[idx].name));
+        fd.append("tag", ($("localTagInput")?.value || "").trim());
+        const res = await fetch("/api/upload", {
+          method: "POST",
+          headers: { "X-CSRF-Token": getCsrfToken() || "" },
+          body: fd,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || "Erreur d'importation.");
+        toast(`Import dossier terminé (${selectedIdx.size} fichier(s)) !`, "success");
+        selectedIdx.clear();
+        renderScannedFiles();
+        refreshAll();
+      } catch (err) {
+        toast(err.message || "Erreur d'importation.", "error");
+      } finally {
+        impBtn.disabled = selectedIdx.size === 0;
+        impBtn.textContent = `Importer la sélection (${selectedIdx.size})`;
+      }
+    }, true);
   }
 })();
 
@@ -2274,9 +2384,43 @@ async function checkDriveStatus() {
       } else {
         if (titleEl) titleEl.textContent = "⚙️ Connexion OAuth2 Google Drive non configurée";
         if (subEl) {
-          subEl.innerHTML = `Ajoutez <code>GOOGLE_CLIENT_ID</code> et <code>GOOGLE_CLIENT_SECRET</code> dans Railway (URI de redirection : <code>${esc(s.redirect_uri || "")}</code>), ou utilisez l'<strong>import par lien</strong> juste dessous.`;
+          subEl.innerHTML = s.is_super_admin
+            ? `Collez vos identifiants Google OAuth2 ci-dessous pour activer la connexion directe (URI de redirection : <code>${esc(s.redirect_uri || "")}</code>), ou utilisez l'<strong>import par lien</strong> juste dessous.`
+            : `La connexion Google Drive directe n'est pas encore activée par l'administrateur serveur. Utilisez l'<strong>import par lien Google Sheets / Drive</strong> juste dessous.`;
         }
         connBtn?.classList.add("hidden");
+        const bar = $("driveOauthBar");
+        if (bar && s.is_super_admin && !$("driveOauthInlineCfg")) {
+          const wrap = document.createElement("div");
+          wrap.id = "driveOauthInlineCfg";
+          wrap.style.cssText = "width:100%;display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1;";
+          wrap.innerHTML = `
+            <input type="text" id="gOauthCidInput" class="input input-sm" style="flex:1;min-width:220px;" placeholder="GOOGLE_CLIENT_ID (xxx.apps.googleusercontent.com)" />
+            <input type="password" id="gOauthCsecInput" class="input input-sm" style="flex:1;min-width:200px;" placeholder="GOOGLE_CLIENT_SECRET (GOCSPX-...)" />
+            <button type="button" class="btn btn-primary btn-sm" id="saveGoauthCfgBtn">💾 Activer Google Drive</button>
+          `;
+          bar.appendChild(wrap);
+          $("saveGoauthCfgBtn")?.addEventListener("click", async () => {
+            const client_id = ($("gOauthCidInput")?.value || "").trim();
+            const client_secret = ($("gOauthCsecInput")?.value || "").trim();
+            if (!client_id || !client_secret) {
+              toast("Client ID et Client Secret requis.", "error");
+              return;
+            }
+            try {
+              await api("/api/gdrive/oauth/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ client_id, client_secret }),
+              });
+              toast("✅ Google Drive OAuth2 activé ! Cliquez maintenant sur Connecter.", "success");
+              $("driveOauthInlineCfg")?.remove();
+              checkDriveStatus();
+            } catch (err) {
+              toast(err.message, "error");
+            }
+          });
+        }
       }
     }
   } catch {
@@ -5832,6 +5976,84 @@ async function loadIntegrationsHealth() {
 }
 $("refreshHealthGridBtn")?.addEventListener("click", loadIntegrationsHealth);
 
+async function ensureWorkspacePaymentQrCard() {
+  const adminTab = $("tab-admin");
+  if (!adminTab) return;
+  let card = $("wsPaymentQrCard");
+  if (!card) {
+    card = document.createElement("div");
+    card.id = "wsPaymentQrCard";
+    card.className = "card";
+    card.style.cssText = "padding:18px;margin-bottom:16px;border-top:4px solid #006e89;";
+    card.innerHTML = `
+      <h3 style="margin:0 0 4px;">💳 Mes Moyens de Paiement Mobile Money (Mixx by Yas &amp; Flooz)</h3>
+      <p class="subtitle" style="margin:0 0 12px;">Chaque entreprise configure ses propres numéros et QR Codes : ils apparaissent uniquement sur <strong>vos</strong> formulaires, devis et catalogue.</p>
+      <div class="form-grid">
+        <label class="field"><span>Titulaire Mixx by Yas / TMoney</span><input type="text" id="pqMixxHolder" class="input" placeholder="Nom affiché" /></label>
+        <label class="field"><span>Numéro / Alias Mixx by Yas</span><input type="text" id="pqMixxAlias" class="input" placeholder="+228 90 00 00 00" /></label>
+        <label class="field"><span>Image QR Mixx by Yas</span><div style="display:flex;gap:6px;"><input type="text" id="pqMixxUrl" class="input" readonly placeholder="Aucun QR importé" /><button type="button" class="btn btn-secondary btn-sm" id="pqMixxUploadBtn">📤 QR</button><input type="file" id="pqMixxFile" accept=".png,.jpg,.jpeg,.webp" style="display:none;" /></div></label>
+        <label class="field"><span>Libellé / Titulaire Flooz</span><input type="text" id="pqFloozHolder" class="input" placeholder="Nom affiché Flooz" /></label>
+        <label class="field"><span>Numéro / Alias Flooz</span><input type="text" id="pqFloozAlias" class="input" placeholder="+228 96 00 00 00 ou UUID PI-SPI" /></label>
+        <label class="field"><span>Image QR Flooz</span><div style="display:flex;gap:6px;"><input type="text" id="pqFloozUrl" class="input" readonly placeholder="Aucun QR importé" /><button type="button" class="btn btn-secondary btn-sm" id="pqFloozUploadBtn">📤 QR</button><input type="file" id="pqFloozFile" accept=".png,.jpg,.jpeg,.webp" style="display:none;" /></div></label>
+      </div>
+      <div style="margin-top:10px;"><button type="button" class="btn btn-primary btn-sm" id="pqSaveBtn">💾 Enregistrer mes moyens de paiement</button></div>
+    `;
+    const anchor = $("resellerConsoleBlock")?.closest(".card");
+    if (anchor && anchor.parentNode) anchor.parentNode.insertBefore(card, anchor.nextSibling);
+    else adminTab.appendChild(card);
+
+    const bindQrUpload = (btnId, fileId, provider, outId) => {
+      $(btnId)?.addEventListener("click", () => $(fileId)?.click());
+      $(fileId)?.addEventListener("change", async () => {
+        const f = $(fileId)?.files?.[0];
+        if (!f) return;
+        const fd = new FormData();
+        fd.append("provider", provider);
+        fd.append("file", f);
+        try {
+          const r = await fetch("/api/workspace/payment-qr/upload", {
+            method: "POST",
+            headers: { "X-CSRF-Token": getCsrfToken() || "" },
+            body: fd,
+          });
+          const d = await r.json();
+          if (!r.ok || !d.ok) throw new Error(d.error || "Erreur upload QR");
+          if ($(outId)) $(outId).value = d.url;
+          toast(`QR ${provider.toUpperCase()} importé !`, "success");
+        } catch (err) { toast(err.message, "error"); }
+      });
+    };
+    bindQrUpload("pqMixxUploadBtn", "pqMixxFile", "mixx", "pqMixxUrl");
+    bindQrUpload("pqFloozUploadBtn", "pqFloozFile", "flooz", "pqFloozUrl");
+    $("pqSaveBtn")?.addEventListener("click", async () => {
+      try {
+        await api("/api/workspace/payment-qr", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mixx_holder: $("pqMixxHolder")?.value?.trim() || "",
+            mixx_alias: $("pqMixxAlias")?.value?.trim() || "",
+            mixx_qr_url: $("pqMixxUrl")?.value?.trim() || "",
+            flooz_holder: $("pqFloozHolder")?.value?.trim() || "",
+            flooz_alias: $("pqFloozAlias")?.value?.trim() || "",
+            flooz_qr_url: $("pqFloozUrl")?.value?.trim() || "",
+          }),
+        });
+        toast("✅ Vos moyens de paiement Mobile Money sont enregistrés !", "success");
+      } catch (err) { toast(err.message, "error"); }
+    });
+  }
+  try {
+    const pq = await api("/api/workspace/payment-qr");
+    if ($("pqMixxHolder")) $("pqMixxHolder").value = pq.mixx_holder || "";
+    if ($("pqMixxAlias")) $("pqMixxAlias").value = pq.mixx_alias || "";
+    if ($("pqMixxUrl")) $("pqMixxUrl").value = pq.mixx_qr_url || "";
+    if ($("pqFloozHolder")) $("pqFloozHolder").value = pq.flooz_holder || "";
+    if ($("pqFloozAlias")) $("pqFloozAlias").value = pq.flooz_alias || "";
+    if ($("pqFloozUrl")) $("pqFloozUrl").value = pq.flooz_qr_url || "";
+  } catch { }
+}
+
 async function loadAdmin() {
   loadIntegrationsHealth();
   try {
@@ -5844,6 +6066,17 @@ async function loadAdmin() {
     $("multiTenantAdminBlock")?.classList.toggle("hidden", !state.isSuperAdmin);
     $("authEnabledToggleWrap")?.classList.toggle("hidden", !state.isSuperAdmin);
     $("workspaceSwitcher")?.classList.toggle("hidden", !state.isSuperAdmin);
+    // Hide SaaS reseller links & owner-specific MSF hardcoded media for paying client workspaces
+    document.querySelectorAll('#tab-admin a[href="/landing"], #tab-admin a[href="/signup"], #showLandingQrBtn, #showRdvQrBtn').forEach((el) => {
+      el.classList.toggle("hidden", !state.isSuperAdmin);
+    });
+    if (!state.isSuperAdmin) {
+      document.querySelectorAll('#bcMediaUrl option[value*="/static/flyers/"]').forEach((opt) => opt.remove());
+      document.querySelectorAll('img[src*="cba-ambassadors.jpg"], a[href*="cba-ambassadors.jpg"]').forEach((el) => {
+        el.style.display = "none";
+      });
+    }
+    ensureWorkspacePaymentQrCard();
     loadAdminLicense();
 
     const uTbody = $("usersTbody");

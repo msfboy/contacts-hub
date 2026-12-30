@@ -293,6 +293,8 @@ def _enrich_member_dict(row: Any) -> Dict[str, Any]:
 
 def ensure_default_team_seeded(workspace_id: int = 1, reset: bool = False) -> Dict[str, Any]:
     ws_id = int(workspace_id or 1)
+    if ws_id != 1:
+        return {"seeded": 0, "updated": 0, "total": 0}
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         existing_cnt = conn.execute(

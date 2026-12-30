@@ -353,12 +353,12 @@ def create_and_start_broadcast(
     media_url: str = "",
     workspace_id: int = 1,
 ) -> Dict[str, Any]:
-    st = wa_client.bridge_get("/status", timeout=3.0)
+    ws_id = int(workspace_id or filters.get("workspace_id") or 1)
+    st = wa_client.bridge_get("/status", timeout=3.0, workspace_id=ws_id)
     if st.get("state") != "connected":
         return {"ok": False, "error": "WhatsApp n'est pas connecté. Scannez d'abord le QR Code dans l'onglet WhatsApp Interne."}
 
     filters = dict(filters or {})
-    ws_id = int(workspace_id or filters.get("workspace_id") or 1)
     filters["workspace_id"] = ws_id
     media_url = (media_url or filters.get("media_url") or "").strip()
     if media_url:
@@ -395,7 +395,7 @@ def create_and_start_broadcast(
     _stop_flags[bid] = stop_ev
     threading.Thread(
         target=_run_broadcast_worker,
-        args=(bid, message_tpl, audience, d_min, d_max, stop_ev, media_url, 0, 0),
+        args=(bid, message_tpl, audience, d_min, d_max, stop_ev, media_url, 0, 0, ws_id),
         daemon=True,
     ).start()
     return {"ok": True, "broadcast_id": bid, "total_count": len(audience)}
@@ -411,6 +411,7 @@ def _run_broadcast_worker(
     media_url: str = "",
     initial_sent: int = 0,
     initial_failed: int = 0,
+    workspace_id: int = 1,
 ) -> None:
     sent = int(initial_sent or 0)
     failed = int(initial_failed or 0)
@@ -434,9 +435,10 @@ def _run_broadcast_worker(
                     "base64": media_payload["base64"],
                 },
                 timeout=30.0,
+                workspace_id=workspace_id,
             )
         else:
-            res = wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=15.0)
+            res = wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=15.0, workspace_id=workspace_id)
         now = _now()
         rec_id = c.get("_rec_id")
         with db.get_conn() as conn:

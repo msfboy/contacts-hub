@@ -106,6 +106,8 @@ def _today() -> str:
 
 def ensure_default_cohorts_seeded(workspace_id: int = 1) -> None:
     ws_id = int(workspace_id or 1)
+    if ws_id != 1:
+        return
     ckey = (db.DB_PATH, ws_id)
     if ckey in _COHORTS_SEEDED_WS:
         return

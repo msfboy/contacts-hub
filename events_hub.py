@@ -419,13 +419,21 @@ def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
             )
 
 
-def ensure_default_event(workspace_id: int = 1) -> Dict[str, Any]:
-    """Seed or migrate the default MSF GROUP Bootcamp events."""
+def ensure_default_event(workspace_id: int = 1) -> Optional[Dict[str, Any]]:
+    """Seed or migrate the default MSF GROUP Bootcamp events (owner WS #1 only)."""
+    ws_id = int(workspace_id or 1)
+    if ws_id != 1:
+        with db.get_conn() as conn:
+            row = conn.execute(
+                "SELECT * FROM vip_events WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC LIMIT 1",
+                (ws_id,),
+            ).fetchone()
+            return _hydrate_event(dict(row)) if row else None
     bc = _bootcamp_defaults()
     with db.get_conn() as conn:
         row = conn.execute(
             "SELECT * FROM vip_events WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC LIMIT 1",
-            (workspace_id,),
+            (ws_id,),
         ).fetchone()
         if row:
             cur_ev = dict(row)

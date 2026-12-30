@@ -106,7 +106,25 @@ def _norm_phone(phone: str) -> str:
 def get_cba_settings(workspace_id: int = 1) -> Dict[str, Any]:
     ws_id = int(workspace_id or 1)
     raw = db.get_app_setting(f"cba_settings_ws_{ws_id}", "")
-    cfg = dict(DEFAULT_CBA_SETTINGS)
+    if ws_id == 1:
+        cfg = dict(DEFAULT_CBA_SETTINGS)
+        cfg["flyer_url"] = "/static/flyers/cba-ambassadors.jpg"
+        cfg["is_owner_ws"] = True
+    else:
+        ws = db.get_workspace(ws_id)
+        cfg = {
+            "commission_courte": 1000.0,
+            "commission_standard": 2000.0,
+            "commission_ia": 3000.0,
+            "commission_entreprise": 5000.0,
+            "eval_pass_threshold": 70,
+            "target_ambassadors": 100,
+            "official_whatsapp": "",
+            "official_email": "",
+            "official_address": ws.get("name") or "",
+            "flyer_url": ws.get("logo_url") or "",
+            "is_owner_ws": False,
+        }
     if raw:
         try:
             loaded = json.loads(raw)

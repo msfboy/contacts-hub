@@ -342,7 +342,7 @@
       <div style="max-width:740px;margin:34px auto 0;background:#fff;border:1.5px solid var(--border);border-radius:16px;padding:20px;">
         <h3 style="text-align:center;margin-bottom:6px;font-size:17px;">⚡ Paiement Mobile Money Instantané (Activation en 5 minutes)</h3>
         <p style="text-align:center;font-size:13px;color:var(--muted);margin-bottom:14px;">Réglez par <strong>Mixx by Yas</strong> ou <strong>Flooz</strong> puis envoyez la référence sur WhatsApp au <strong>+228 78 26 10 96</strong> pour recevoir votre clé d'activation <code>CHUB-...</code>.</p>
-        {% set qr_compact = true %}{% set qr_label = 'Abonnement ContactsHub SaaS' %}
+        {% set force_owner_qr = true %}{% set qr_compact = true %}{% set qr_label = 'Abonnement ContactsHub SaaS' %}
         {% include '_payment_qr_box.html' %}
       </div>
     </div>

@@ -306,7 +306,10 @@ def _get_csrf_token() -> str:
 
 @app.context_processor
 def _inject_csrf_token():
-    return {"csrf_token": _get_csrf_token}
+    return {
+        "csrf_token": _get_csrf_token,
+        "get_payment_qr": db.get_workspace_payment_qr,
+    }
 
 
 def _current_workspace_id() -> int:
@@ -722,6 +725,7 @@ def view_executive_report():
 
 @app.route("/api/wa/autopilot", methods=["GET", "POST"])
 def api_wa_autopilot():
+    ws_id = _active_ws_id()
     if request.method == "POST":
         if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
             return jsonify({"error": "Seul un administrateur peut modifier l'Autopilote WhatsApp IA."}), 403
@@ -729,10 +733,11 @@ def api_wa_autopilot():
         cfg = wa_client.save_autopilot_config(
             enabled=bool(data.get("enabled")),
             escalation_keywords=data.get("escalation_keywords") or "",
+            workspace_id=ws_id,
         )
-        _log_audit("wa_autopilot", f"Autopilote WA IA : {'activé' if cfg['enabled'] else 'désactivé'}")
+        _log_audit("wa_autopilot", f"Autopilote WA IA WS#{ws_id} : {'activé' if cfg['enabled'] else 'désactivé'}")
         return jsonify(cfg)
-    return jsonify(wa_client.get_autopilot_config())
+    return jsonify(wa_client.get_autopilot_config(workspace_id=ws_id))
 
 
 @app.route("/api/workflows", methods=["GET", "POST"])
@@ -1605,7 +1610,58 @@ def api_gdrive_status():
     account = request.args.get("account") or None
     st = gdrive_client.check_status(account=account, workspace_id=_active_ws_id())
     st["redirect_uri"] = _gdrive_redirect_uri()
+    st["is_super_admin"] = _is_super_admin()
     return jsonify(st)
+
+
+@app.route("/api/gdrive/oauth/config", methods=["POST"])
+def api_gdrive_oauth_config_save():
+    guard = _require_super_admin()
+    if guard:
+        return guard
+    data = request.get_json(silent=True) or {}
+    res = gdrive_client.save_oauth_client_config(
+        client_id=data.get("client_id") or "",
+        client_secret=data.get("client_secret") or "",
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
+    _log_audit("gdrive_oauth_config", "Identifiants Google Drive OAuth2 enregistrés")
+    return jsonify(res)
+
+
+@app.route("/api/workspace/payment-qr", methods=["GET", "POST"])
+def api_workspace_payment_qr():
+    ws_id = _active_ws_id()
+    if request.method == "POST":
+        data = request.get_json(silent=True) or {}
+        cfg = db.save_workspace_payment_qr(ws_id, data)
+        _log_audit("payment_qr_update", f"QR Codes Mobile Money mis à jour WS#{ws_id}")
+        return jsonify({"ok": True, "config": cfg})
+    return jsonify(db.get_workspace_payment_qr(ws_id))
+
+
+@app.route("/api/workspace/payment-qr/upload", methods=["POST"])
+def api_workspace_payment_qr_upload():
+    ws_id = _active_ws_id()
+    provider = (request.form.get("provider") or "mixx").strip().lower()
+    if provider not in ("mixx", "flooz"):
+        return jsonify({"error": "Opérateur invalide (mixx ou flooz)."}), 400
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"error": "Image QR Code requise (PNG, JPG ou WEBP)."}), 400
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+        return jsonify({"error": "Format image non supporté (PNG, JPG ou WEBP uniquement)."}), 400
+    uploads_dir = os.path.join(db.DATA_DIR, "uploads")
+    os.makedirs(uploads_dir, exist_ok=True)
+    fname = f"qr_{provider}_ws{ws_id}_{int(time.time())}{ext}"
+    save_path = os.path.join(uploads_dir, fname)
+    f.save(save_path)
+    url = f"/uploads/{fname}"
+    field = "mixx_qr_url" if provider == "mixx" else "flooz_qr_url"
+    cfg = db.save_workspace_payment_qr(ws_id, {field: url})
+    return jsonify({"ok": True, "url": url, "config": cfg})
 
 
 @app.route("/api/gdrive/oauth/start", methods=["GET"])
@@ -2052,8 +2108,15 @@ def api_run_watchers():
 
 @app.route("/api/templates", methods=["GET"])
 def api_list_templates():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM email_templates ORDER BY id DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM email_templates WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
     return jsonify({"items": rows})
 
 
@@ -2065,11 +2128,12 @@ def api_create_template():
     body = (data.get("body") or "").strip()
     if not name or not subject:
         return jsonify({"error": "Nom et objet requis."}), 400
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         cur = conn.execute(
-            "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-            (name, subject, body, now, now),
+            "INSERT INTO email_templates (workspace_id, name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (ws_id, name, subject, body, now, now),
         )
         tid = cur.lastrowid
     return jsonify({"id": tid, "ok": True}), 201
@@ -2078,16 +2142,18 @@ def api_create_template():
 @app.route("/api/templates/<int:tid>", methods=["PUT"])
 def api_update_template(tid: int):
     data = request.get_json(force=True, silent=True) or {}
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "UPDATE email_templates SET name = ?, subject = ?, body = ?, updated_at = ? WHERE id = ?",
+            "UPDATE email_templates SET name = ?, subject = ?, body = ?, updated_at = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
             (
                 (data.get("name") or "").strip(),
                 (data.get("subject") or "").strip(),
                 (data.get("body") or "").strip(),
                 now,
                 tid,
+                ws_id,
             ),
         )
     return jsonify({"ok": True})
@@ -2095,8 +2161,9 @@ def api_update_template(tid: int):
 
 @app.route("/api/templates/<int:tid>", methods=["DELETE"])
 def api_delete_template(tid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM email_templates WHERE id = ?", (tid,))
+        conn.execute("DELETE FROM email_templates WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (tid, ws_id))
     return jsonify({"ok": True})
 
 
@@ -2719,8 +2786,15 @@ def api_delete_smtp_account(aid: int):
 
 @app.route("/api/sequences", methods=["GET"])
 def api_list_sequences():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        seqs = [dict(r) for r in conn.execute("SELECT * FROM sequences ORDER BY id DESC").fetchall()]
+        seqs = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM sequences WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
         for s in seqs:
             s["steps"] = [
                 dict(r)
@@ -2758,13 +2832,14 @@ def api_create_sequence():
         return jsonify({"error": "Nom de séquence et au moins 1 étape requis."}), 400
 
     now = datetime.now().isoformat(timespec="seconds")
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO sequences (name, status, delay_min_sec, delay_max_sec, include_unsubscribe, created_at)
-            VALUES (?, 'active', ?, ?, ?, ?)
+            INSERT INTO sequences (workspace_id, name, status, delay_min_sec, delay_max_sec, include_unsubscribe, created_at)
+            VALUES (?, ?, 'active', ?, ?, ?, ?)
             """,
-            (name, delay_min, delay_max, include_unsub, now),
+            (ws_id, name, delay_min, delay_max, include_unsub, now),
         )
         sid = cur.lastrowid
         for idx, st in enumerate(steps, start=1):
@@ -2786,18 +2861,23 @@ def api_create_sequence():
 
 @app.route("/api/sequences/<int:sid>/toggle", methods=["POST"])
 def api_toggle_sequence(sid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        row = conn.execute("SELECT status FROM sequences WHERE id = ?", (sid,)).fetchone()
+        row = conn.execute("SELECT status FROM sequences WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (sid, ws_id)).fetchone()
         if not row:
             return jsonify({"error": "Séquence introuvable."}), 404
         new_st = "paused" if row["status"] == "active" else "active"
-        conn.execute("UPDATE sequences SET status = ? WHERE id = ?", (new_st, sid))
+        conn.execute("UPDATE sequences SET status = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (new_st, sid, ws_id))
     return jsonify({"status": new_st})
 
 
 @app.route("/api/sequences/<int:sid>", methods=["DELETE"])
 def api_delete_sequence(sid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM sequences WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (sid, ws_id)).fetchone()
+        if not row:
+            return jsonify({"error": "Séquence introuvable."}), 404
         conn.execute("DELETE FROM sequence_enrollments WHERE sequence_id = ?", (sid,))
         conn.execute("DELETE FROM sequence_steps WHERE sequence_id = ?", (sid,))
         conn.execute("DELETE FROM sequences WHERE id = ?", (sid,))
@@ -3369,8 +3449,15 @@ def api_gdpr_forget():
 
 @app.route("/api/whatsapp/templates", methods=["GET"])
 def api_wa_templates():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM whatsapp_templates ORDER BY id DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM whatsapp_templates WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
     return jsonify({"items": rows})
 
 
@@ -3381,19 +3468,21 @@ def api_wa_create_template():
     body = (data.get("body") or "").strip()
     if not name or not body:
         return jsonify({"error": "Nom et message requis."}), 400
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
-            (name, body, now),
+            "INSERT INTO whatsapp_templates (workspace_id, name, body, created_at) VALUES (?, ?, ?, ?)",
+            (ws_id, name, body, now),
         )
     return jsonify({"ok": True}), 201
 
 
 @app.route("/api/whatsapp/templates/<int:tid>", methods=["DELETE"])
 def api_wa_delete_template(tid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM whatsapp_templates WHERE id = ?", (tid,))
+        conn.execute("DELETE FROM whatsapp_templates WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (tid, ws_id))
     return jsonify({"ok": True})
 
 
@@ -3429,23 +3518,29 @@ def api_wa_bridge_webhook():
     if expected and (not provided or not hmac.compare_digest(provided, expected)):
         return jsonify({"error": "Signature bridge invalide."}), 401
     payload = request.get_json(silent=True) or {}
-    res = wa_client.process_webhook_event(payload)
+    try:
+        ws_id = max(1, int(request.args.get("ws") or payload.get("workspace_id") or 1))
+    except (TypeError, ValueError):
+        ws_id = 1
+    res = wa_client.process_webhook_event(payload, workspace_id=ws_id)
     return jsonify(res)
 
 
 @app.route("/api/wa/status", methods=["GET"])
 def api_wa_status():
-    st = wa_client.bridge_get("/status")
+    ws_id = _active_ws_id()
+    st = wa_client.bridge_get("/status", workspace_id=ws_id)
     with db.get_conn() as conn:
-        db_contacts = conn.execute("SELECT COUNT(*) FROM whatsapp_contacts").fetchone()[0]
-        db_messages = conn.execute("SELECT COUNT(*) FROM whatsapp_messages").fetchone()[0]
+        db_contacts = conn.execute("SELECT COUNT(*) FROM whatsapp_contacts WHERE COALESCE(workspace_id, 1) = ?", (ws_id,)).fetchone()[0]
+        db_messages = conn.execute("SELECT COUNT(*) FROM whatsapp_messages WHERE COALESCE(workspace_id, 1) = ?", (ws_id,)).fetchone()[0]
     st["db_counts"] = {"contacts": db_contacts, "messages": db_messages}
+    st["workspace_id"] = ws_id
     return jsonify(st)
 
 
 @app.route("/api/wa/groups", methods=["GET"])
 def api_wa_groups():
-    res = wa_client.list_groups()
+    res = wa_client.list_groups(workspace_id=_active_ws_id())
     if not res.get("ok"):
         return jsonify({"error": res.get("error") or "Impossible de charger les groupes WhatsApp.", "items": []}), 400
     return jsonify(res)
@@ -3503,6 +3598,7 @@ def api_wa_send_media():
             "base64": b64,
         },
         timeout=30.0,
+        workspace_id=_active_ws_id(),
     )
     if not res.get("ok"):
         return jsonify({"error": res.get("error") or "Échec d'envoi du fichier WhatsApp."}), 400
@@ -3514,7 +3610,7 @@ def api_wa_connect():
     data = request.get_json(force=True, silent=True) or {}
     if data.get("reset") is True and _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
         return jsonify({"error": "Seul un administrateur peut réinitialiser la session WhatsApp officielle."}), 403
-    res = wa_client.bridge_post("/connect", data)
+    res = wa_client.bridge_post("/connect", data, workspace_id=_active_ws_id())
     return jsonify(res)
 
 
@@ -3522,19 +3618,21 @@ def api_wa_connect():
 def api_wa_logout():
     if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
         return jsonify({"error": "Seul un administrateur peut déconnecter le numéro WhatsApp officiel."}), 403
-    res = wa_client.bridge_post("/logout")
+    res = wa_client.bridge_post("/logout", workspace_id=_active_ws_id())
     return jsonify(res)
 
 
 @app.route("/api/wa/sync", methods=["POST"])
 def api_wa_sync():
-    res = wa_client.bridge_post("/sync", timeout=30.0)
+    ws_id = _active_ws_id()
+    res = wa_client.bridge_post("/sync", timeout=30.0, workspace_id=ws_id)
     if res.get("ok") and not res.get("webhookOk"):
         p_contacts = res.pop("payload_contacts", None) or []
         p_messages = res.pop("payload_messages", None) or []
         if p_contacts or p_messages:
             direct = wa_client.process_webhook_event(
-                {"event": "history_sync", "contacts": p_contacts, "messages": p_messages}
+                {"event": "history_sync", "contacts": p_contacts, "messages": p_messages},
+                workspace_id=ws_id,
             )
             res["direct_ingested"] = direct
     res.pop("payload_contacts", None)
@@ -3554,7 +3652,7 @@ def api_wa_import_contacts():
 @app.route("/api/wa/conversations", methods=["GET"])
 def api_wa_conversations():
     q = (request.args.get("q") or "").strip()
-    items = wa_client.list_conversations(search=q)
+    items = wa_client.list_conversations(search=q, workspace_id=_active_ws_id())
     return jsonify({"items": items})
 
 
@@ -3564,7 +3662,7 @@ def api_wa_messages():
     jid = (request.args.get("jid") or "").strip()
     cid_raw = request.args.get("contact_id")
     cid = int(cid_raw) if cid_raw and cid_raw.isdigit() else None
-    items = wa_client.list_messages(phone=phone, jid=jid, contact_id=cid)
+    items = wa_client.list_messages(phone=phone, jid=jid, contact_id=cid, workspace_id=_active_ws_id())
     return jsonify({"items": items})
 
 
@@ -3592,7 +3690,7 @@ def api_wa_send():
         jid = wa_client.phone_to_jid(norm_phone)
     phone = norm_phone or phone
 
-    res = wa_client.bridge_post("/send", {"phone": phone, "jid": jid, "text": text})
+    res = wa_client.bridge_post("/send", {"phone": phone, "jid": jid, "text": text}, workspace_id=_active_ws_id())
     if not res.get("ok"):
         return jsonify({"error": res.get("error") or "Échec de l'envoi WhatsApp."}), 400
     return jsonify(res)
@@ -3801,10 +3899,11 @@ _SOCIAL_TPL_CHANNELS = {
 
 @app.route("/api/social/templates", methods=["GET"])
 def api_social_templates_list():
+    ws_id = _active_ws_id()
     channel = (request.args.get("channel") or "").strip().lower()
     q = (request.args.get("q") or "").strip()
-    sql = "SELECT * FROM social_post_templates WHERE 1=1"
-    params: List[Any] = []
+    sql = "SELECT * FROM social_post_templates WHERE COALESCE(workspace_id, 1) = ?"
+    params: List[Any] = [ws_id]
     if channel and channel != "all":
         sql += " AND channel = ?"
         params.append(channel)
@@ -3822,7 +3921,7 @@ def api_social_templates_list():
 def api_social_templates_create():
     data = request.get_json(force=True, silent=True) or {}
     channel = (data.get("channel") or "").strip().lower()
-    category = (data.get("category") or "Rentrée 11 Janv. 2027").strip()[:120]
+    category = (data.get("category") or "Campagne").strip()[:120]
     title = (data.get("title") or "").strip()[:200]
     body = (data.get("body") or "").strip()
     cta_url = (data.get("cta_url") or "").strip()[:500]
@@ -3831,14 +3930,15 @@ def api_social_templates_create():
         return jsonify({"error": "Canal invalide."}), 400
     if not title or not body:
         return jsonify({"error": "Titre et contenu requis."}), 400
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO social_post_templates (channel, category, title, body, cta_url, hashtags, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO social_post_templates (workspace_id, channel, category, title, body, cta_url, hashtags, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (channel, category, title, body, cta_url, hashtags, now, now),
+            (ws_id, channel, category, title, body, cta_url, hashtags, now, now),
         )
         item = dict(conn.execute("SELECT * FROM social_post_templates WHERE id = ?", (cur.lastrowid,)).fetchone())
     return jsonify({"ok": True, "item": item}), 201
@@ -3848,7 +3948,7 @@ def api_social_templates_create():
 def api_social_templates_update(tid: int):
     data = request.get_json(force=True, silent=True) or {}
     channel = (data.get("channel") or "").strip().lower()
-    category = (data.get("category") or "Rentrée 11 Janv. 2027").strip()[:120]
+    category = (data.get("category") or "Campagne").strip()[:120]
     title = (data.get("title") or "").strip()[:200]
     body = (data.get("body") or "").strip()
     cta_url = (data.get("cta_url") or "").strip()[:500]
@@ -3857,15 +3957,16 @@ def api_social_templates_update(tid: int):
         return jsonify({"error": "Canal invalide."}), 400
     if not title or not body:
         return jsonify({"error": "Titre et contenu requis."}), 400
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         cur = conn.execute(
             """
             UPDATE social_post_templates
             SET channel = ?, category = ?, title = ?, body = ?, cta_url = ?, hashtags = ?, updated_at = ?
-            WHERE id = ?
+            WHERE id = ? AND COALESCE(workspace_id, 1) = ?
             """,
-            (channel, category, title, body, cta_url, hashtags, now, tid),
+            (channel, category, title, body, cta_url, hashtags, now, tid, ws_id),
         )
         if cur.rowcount == 0:
             return jsonify({"error": "Modèle introuvable."}), 404
@@ -3875,8 +3976,9 @@ def api_social_templates_update(tid: int):
 
 @app.route("/api/social/templates/<int:tid>", methods=["DELETE"])
 def api_social_templates_delete(tid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM social_post_templates WHERE id = ?", (tid,))
+        conn.execute("DELETE FROM social_post_templates WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (tid, ws_id))
     return jsonify({"ok": True})
 
 
@@ -4328,8 +4430,15 @@ def api_call_log():
 
 @app.route("/api/links", methods=["GET"])
 def api_list_links():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM tracked_links ORDER BY id DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM tracked_links WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
     base = request.host_url.rstrip("/")
     for r in rows:
         r["short_url"] = f"{base}/l/{r['code']}"
@@ -4344,18 +4453,23 @@ def api_create_link():
     if not title or not target_url.startswith(("http://", "https://")):
         return jsonify({"error": "Titre et URL valide (http:// ou https://) requis."}), 400
     code = secrets.token_urlsafe(5).replace("-", "").replace("_", "")[:7]
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO tracked_links (code, title, target_url, clicks_count, created_at) VALUES (?, ?, ?, 0, ?)",
-            (code, title, target_url, now),
+            "INSERT INTO tracked_links (workspace_id, code, title, target_url, clicks_count, created_at) VALUES (?, ?, ?, ?, 0, ?)",
+            (ws_id, code, title, target_url, now),
         )
     return jsonify({"ok": True, "code": code, "short_url": f"{request.host_url.rstrip('/')}/l/{code}"}), 201
 
 
 @app.route("/api/links/<int:lid>", methods=["DELETE"])
 def api_delete_link(lid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM tracked_links WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (lid, ws_id)).fetchone()
+        if not row:
+            return jsonify({"error": "Lien introuvable."}), 404
         conn.execute("DELETE FROM click_events WHERE link_id = ?", (lid,))
         conn.execute("DELETE FROM tracked_links WHERE id = ?", (lid,))
     return jsonify({"ok": True})
@@ -4428,8 +4542,15 @@ def api_hot_signals():
 
 @app.route("/api/forms", methods=["GET"])
 def api_list_forms():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM lead_forms ORDER BY id DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM lead_forms WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
     base = request.host_url.rstrip("/")
     for r in rows:
         r["public_url"] = f"{base}/f/{r['slug']}"
@@ -4455,15 +4576,17 @@ def api_create_form():
         safe_redirect = net_guard.validate_http_url_syntax(data.get("redirect_url") or "")
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     try:
         with db.get_conn() as conn:
             conn.execute(
                 """
-                INSERT INTO lead_forms (slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+                INSERT INTO lead_forms (workspace_id, slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
                 """,
                 (
+                    ws_id,
                     slug,
                     title,
                     (data.get("subtitle") or "").strip(),
@@ -4490,6 +4613,7 @@ def api_update_form(fid: int):
         safe_redirect = net_guard.validate_http_url_syntax(data.get("redirect_url") or "")
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+    ws_id = _active_ws_id()
     config = data.get("config") or {}
     with db.get_conn() as conn:
         conn.execute(
@@ -4497,7 +4621,7 @@ def api_update_form(fid: int):
             UPDATE lead_forms SET
                 title = ?, subtitle = ?, cta_text = ?, tag = ?,
                 redirect_url = ?, form_kind = ?, config_json = ?
-            WHERE id = ?
+            WHERE id = ? AND COALESCE(workspace_id, 1) = ?
             """,
             (
                 title,
@@ -4508,6 +4632,7 @@ def api_update_form(fid: int):
                 data.get("form_kind") if data.get("form_kind") in ("simple", "training") else "training",
                 json.dumps(config, ensure_ascii=False),
                 fid,
+                ws_id,
             ),
         )
     return jsonify({"ok": True})
@@ -4515,8 +4640,9 @@ def api_update_form(fid: int):
 
 @app.route("/api/forms/<int:fid>/duplicate", methods=["POST"])
 def api_duplicate_form(fid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        row = conn.execute("SELECT * FROM lead_forms WHERE id = ?", (fid,)).fetchone()
+        row = conn.execute("SELECT * FROM lead_forms WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (fid, ws_id)).fetchone()
         if not row:
             return jsonify({"error": "Formulaire introuvable."}), 404
         r = dict(row)
@@ -4524,10 +4650,11 @@ def api_duplicate_form(fid: int):
         now = datetime.now().isoformat(timespec="seconds")
         conn.execute(
             """
-            INSERT INTO lead_forms (slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+            INSERT INTO lead_forms (workspace_id, slug, title, subtitle, cta_text, tag, redirect_url, form_kind, config_json, submissions_count, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
             """,
             (
+                ws_id,
                 new_slug,
                 f"{r['title']} (Copie)",
                 r["subtitle"],
@@ -4544,7 +4671,11 @@ def api_duplicate_form(fid: int):
 
 @app.route("/api/forms/<int:fid>/submissions", methods=["GET"])
 def api_form_submissions(fid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
+        own = conn.execute("SELECT id FROM lead_forms WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (fid, ws_id)).fetchone()
+        if not own:
+            return jsonify({"items": []})
         rows = [
             dict(r)
             for r in conn.execute(
@@ -4557,8 +4688,11 @@ def api_form_submissions(fid: int):
 
 @app.route("/api/forms/<int:fid>/submissions/export", methods=["GET"])
 def api_export_form_submissions(fid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        form = conn.execute("SELECT slug, title FROM lead_forms WHERE id = ?", (fid,)).fetchone()
+        form = conn.execute("SELECT slug, title FROM lead_forms WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (fid, ws_id)).fetchone()
+        if not form:
+            return jsonify({"error": "Formulaire introuvable."}), 404
         rows = [
             dict(r)
             for r in conn.execute(
@@ -4588,7 +4722,11 @@ def api_export_form_submissions(fid: int):
 
 @app.route("/api/forms/<int:fid>", methods=["DELETE"])
 def api_delete_form(fid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
+        row = conn.execute("SELECT id FROM lead_forms WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (fid, ws_id)).fetchone()
+        if not row:
+            return jsonify({"error": "Formulaire introuvable."}), 404
         conn.execute("DELETE FROM form_submissions WHERE form_id = ?", (fid,))
         conn.execute("DELETE FROM lead_forms WHERE id = ?", (fid,))
     return jsonify({"ok": True})
@@ -5536,6 +5674,14 @@ def api_event_current():
         ev = next((x for x in events_list if (x.get("slug") or "") == req_slug), None) or events_hub.get_event_by_slug(req_slug)
     if not ev:
         ev = events_list[0] if events_list else events_hub.ensure_default_event(ws_id)
+    if not ev:
+        return jsonify({
+            "event": None,
+            "events": [],
+            "registrations": [],
+            "public_url": "",
+            "checkin_url": "",
+        })
     regs = events_hub.list_registrations(ev["id"])
     base = _public_base_url(ws_id)
     return jsonify({

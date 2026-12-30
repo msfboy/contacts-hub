@@ -1176,12 +1176,15 @@ def init_db() -> None:
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS whatsapp_contacts (
-                jid TEXT PRIMARY KEY,
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                jid TEXT NOT NULL,
                 phone TEXT NOT NULL,
                 name TEXT DEFAULT '',
                 notify TEXT DEFAULT '',
                 contact_id INTEGER,
-                last_synced_at TEXT NOT NULL
+                last_synced_at TEXT NOT NULL,
+                UNIQUE(workspace_id, jid)
             )
             """
         )
@@ -3084,6 +3087,122 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_seq_enroll_due ON sequence_enrollments(sequence_id, state, next_send_at)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_form_subs_form ON form_submissions(form_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_payments_ws ON student_payments(workspace_id)")
+
+        # Multi-tenant isolation migrations: add workspace_id DEFAULT 1 to all previously global tables
+        for _mt_tbl in (
+            "whatsapp_templates",
+            "email_templates",
+            "social_post_templates",
+            "tracked_links",
+            "automation_rules",
+            "smtp_accounts",
+            "social_channels",
+            "social_messages",
+            "whatsapp_contacts",
+            "whatsapp_messages",
+        ):
+            try:
+                _cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({_mt_tbl})").fetchall()}
+                if _cols and "workspace_id" not in _cols:
+                    conn.execute(f"ALTER TABLE {_mt_tbl} ADD COLUMN workspace_id INTEGER NOT NULL DEFAULT 1")
+            except Exception:
+                pass
+
+        # Rebuild whatsapp_contacts if legacy schema had global jid PRIMARY KEY (needs UNIQUE(workspace_id, jid))
+        try:
+            _wc_sql_row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='whatsapp_contacts'"
+            ).fetchone()
+            _wc_sql_norm = " ".join((_wc_sql_row["sql"] or "").upper().split()) if _wc_sql_row else ""
+            if "JID TEXT PRIMARY KEY" in _wc_sql_norm or "PRIMARY KEY (JID)" in _wc_sql_norm or "PRIMARY KEY(JID)" in _wc_sql_norm:
+                conn.execute("ALTER TABLE whatsapp_contacts RENAME TO whatsapp_contacts_legacy_mt")
+                conn.execute(
+                    """
+                    CREATE TABLE whatsapp_contacts (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        workspace_id INTEGER NOT NULL DEFAULT 1,
+                        jid TEXT NOT NULL,
+                        phone TEXT NOT NULL,
+                        name TEXT DEFAULT '',
+                        notify TEXT DEFAULT '',
+                        contact_id INTEGER,
+                        last_synced_at TEXT NOT NULL,
+                        UNIQUE(workspace_id, jid)
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO whatsapp_contacts (workspace_id, jid, phone, name, notify, contact_id, last_synced_at)
+                    SELECT COALESCE(workspace_id, 1), jid, phone, name, notify, contact_id, last_synced_at
+                    FROM whatsapp_contacts_legacy_mt
+                    """
+                )
+                conn.execute("DROP TABLE whatsapp_contacts_legacy_mt")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_wa_contacts_ws_jid ON whatsapp_contacts(workspace_id, jid)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_wa_msg_ws_sent ON whatsapp_messages(workspace_id, sent_at)")
+        except Exception:
+            pass
+
+        # One-time safe cleanup of MSF default seeds previously leaked into client workspaces (ws_id > 1)
+        try:
+            _msf_cohorts = (
+                "BC27-AVEDJI", "ANGPRO-ONLINE", "IARS-2027", "CUPPE-2027",
+                "AUTOSANTE-2027", "HOMEKIDS-2027", "CAP2027-S2",
+            )
+            _ph = ",".join("?" * len(_msf_cohorts))
+            conn.execute(
+                f"""
+                DELETE FROM academy_cohorts
+                WHERE COALESCE(workspace_id, 1) > 1
+                  AND code IN ({_ph})
+                  AND id NOT IN (SELECT DISTINCT cohort_id FROM academy_enrollments WHERE cohort_id IS NOT NULL)
+                """,
+                _msf_cohorts,
+            )
+        except Exception:
+            pass
+        try:
+            conn.execute(
+                """
+                DELETE FROM catalog_items
+                WHERE COALESCE(workspace_id, 1) > 1
+                  AND slug LIKE '%-ws' || CAST(workspace_id AS TEXT)
+                  AND id NOT IN (SELECT DISTINCT item_id FROM catalog_orders WHERE item_id IS NOT NULL)
+                """
+            )
+        except Exception:
+            pass
+        try:
+            _msf_roles = (
+                "dg", "dir_adj", "resp_pedago", "resp_com", "com_terrain",
+                "community_mgr", "secretaire", "comptable", "it_auto",
+            )
+            _ph_r = ",".join("?" * len(_msf_roles))
+            conn.execute(
+                f"""
+                DELETE FROM team_ops_members
+                WHERE COALESCE(workspace_id, 1) > 1
+                  AND role_key IN ({_ph_r})
+                  AND id NOT IN (SELECT DISTINCT member_id FROM team_ops_dispatch_log WHERE member_id IS NOT NULL)
+                """,
+                _msf_roles,
+            )
+        except Exception:
+            pass
+        # Fix legacy Railway domain and broken logo paths inside sequence_steps
+        try:
+            conn.execute(
+                "UPDATE sequence_steps SET body = REPLACE(body, 'web-production-fd47a0da.up.railway.app', 'web-production-c827d2f7.up.railway.app') "
+                "WHERE body LIKE '%web-production-fd47a0da.up.railway.app%'"
+            )
+            conn.execute(
+                "UPDATE sequence_steps SET body = REPLACE(body, '/static/logo.png', '/static/img/msf-group-logo.png') "
+                "WHERE body LIKE '%/static/logo.png%'"
+            )
+        except Exception:
+            pass
+
         # Auto-migrate reminder flags on appointments + issued_licenses table for SaaS Reseller Console
         appt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(appointments)").fetchall()}
         if "reminded_j1" not in appt_cols:
@@ -4037,6 +4156,69 @@ def update_workspace(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
         with get_conn() as conn:
             conn.execute(f"UPDATE workspaces SET {', '.join(fields)} WHERE id = ?", params)
     return get_workspace(workspace_id)
+
+
+def get_workspace_payment_qr(workspace_id: int = 1) -> Dict[str, Any]:
+    """Return Mobile Money QR payment configuration scoped strictly to workspace_id.
+    WS #1 defaults to MSF GROUP official Mixx by Yas & Flooz QR codes.
+    Client workspaces (WS #2+) start EMPTY (never show owner QR codes or name)."""
+    ws_id = int(workspace_id or 1)
+    raw = get_app_setting(f"payment_qr_ws_{ws_id}", "")
+    if raw:
+        try:
+            loaded = json.loads(raw)
+            if isinstance(loaded, dict):
+                mixx_img = str(loaded.get("mixx_qr_url") or "").strip()
+                mixx_alias = str(loaded.get("mixx_alias") or "").strip()
+                mixx_holder = str(loaded.get("mixx_holder") or "").strip()
+                flooz_img = str(loaded.get("flooz_qr_url") or "").strip()
+                flooz_alias = str(loaded.get("flooz_alias") or "").strip()
+                flooz_holder = str(loaded.get("flooz_holder") or "").strip()
+                configured = bool(mixx_img or mixx_alias or flooz_img or flooz_alias)
+                return {
+                    "workspace_id": ws_id,
+                    "configured": configured,
+                    "mixx_qr_url": mixx_img,
+                    "mixx_alias": mixx_alias,
+                    "mixx_holder": mixx_holder,
+                    "flooz_qr_url": flooz_img,
+                    "flooz_alias": flooz_alias,
+                    "flooz_holder": flooz_holder,
+                }
+        except Exception:
+            pass
+    if ws_id == 1:
+        return {
+            "workspace_id": 1,
+            "configured": True,
+            "mixx_qr_url": "/static/payments/qr-mixx-by-yas.jpg",
+            "mixx_alias": "+22871636346",
+            "mixx_holder": "YAO OSSENTINI MAWOUGNA",
+            "flooz_qr_url": "/static/payments/qr-flooz.jpg",
+            "flooz_alias": "66b2ea38-5d83-4e84-b3d7-e7470b5407dc",
+            "flooz_holder": "QR PI-SPI · Flooz Officiel",
+        }
+    return {
+        "workspace_id": ws_id,
+        "configured": False,
+        "mixx_qr_url": "",
+        "mixx_alias": "",
+        "mixx_holder": "",
+        "flooz_qr_url": "",
+        "flooz_alias": "",
+        "flooz_holder": "",
+    }
+
+
+def save_workspace_payment_qr(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
+    ws_id = int(workspace_id or 1)
+    cur = get_workspace_payment_qr(ws_id)
+    for k in ("mixx_qr_url", "mixx_alias", "mixx_holder", "flooz_qr_url", "flooz_alias", "flooz_holder"):
+        if k in data and data[k] is not None:
+            cur[k] = str(data[k]).strip()[:300]
+    payload = {k: cur[k] for k in ("mixx_qr_url", "mixx_alias", "mixx_holder", "flooz_qr_url", "flooz_alias", "flooz_holder")}
+    set_app_setting(f"payment_qr_ws_{ws_id}", json.dumps(payload, ensure_ascii=False))
+    return get_workspace_payment_qr(ws_id)
 
 
 def normalize_tags(tags_str: str) -> str:

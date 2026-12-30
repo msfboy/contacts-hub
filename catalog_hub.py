@@ -568,6 +568,8 @@ _CATALOG_SEEDED_WS: set = set()
 
 def ensure_default_catalog(workspace_id: int = 1) -> None:
     ws_id = int(workspace_id or 1)
+    if ws_id != 1:
+        return
     cache_key = (db.DB_PATH, ws_id)
     if cache_key in _CATALOG_SEEDED_WS:
         return

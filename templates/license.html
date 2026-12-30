@@ -114,7 +114,7 @@
     </form>
 
     <div class="pay-section">
-      {% set qr_compact = true %}{% set qr_label = 'Renouvellement Abonnement ContactsHub SaaS' %}
+      {% set force_owner_qr = true %}{% set qr_compact = true %}{% set qr_label = 'Renouvellement Abonnement ContactsHub SaaS' %}
       {% include '_payment_qr_box.html' %}
       <a href="https://wa.me/22878261096?text={{ ('Bonjour MSF GROUP, je souhaite renouveler ma licence ContactsHub SaaS (' ~ (workspace.name if workspace else 'Mon espace') ~ ').') | urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-wa">
         💬 Envoyer mon reçu sur WhatsApp &amp; recevoir ma clé
