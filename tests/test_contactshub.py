@@ -5412,6 +5412,75 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_64_license_internal_whatsapp_delivery(self):
+        from unittest.mock import patch
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        buyer = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m, "CSRF meta tag missing")
+            return {"X-CSRF-Token": m.group(1)}
+
+        csrf_o = _csrf_for(owner)
+        r_gen = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={
+                "client_name": "Client WA Interne",
+                "client_phone": "+22890112244",
+                "plan": "pro",
+                "days": 30,
+                "price_fcfa": 30000,
+            },
+        )
+        self.assertEqual(r_gen.status_code, 200)
+        lic_id = r_gen.get_json()["id"]
+        lic_key = r_gen.get_json()["license_key"]
+
+        # 1. Deliver succeeds through internal WhatsApp bridge
+        with patch("wa_client.send_message", return_value={"ok": True, "id": "WA-123"}) as mock_send:
+            r_ok = owner.post(f"/api/admin/license/{lic_id}/deliver-whatsapp", headers=csrf_o, json={})
+        self.assertEqual(r_ok.status_code, 200)
+        self.assertTrue(r_ok.get_json()["ok"])
+        mock_send.assert_called_once()
+        kw = mock_send.call_args.kwargs
+        self.assertEqual(kw["phone"], "+22890112244")
+        self.assertIn(lic_key, kw["text"])
+        self.assertIn("/signup?key=", kw["text"])
+
+        # 2. When internal WhatsApp bridge is offline, returns 400 with wa.me fallback URL
+        with patch("wa_client.send_message", return_value={"ok": False, "error": "WhatsApp non connecté"}):
+            r_fail = owner.post(f"/api/admin/license/{lic_id}/deliver-whatsapp", headers=csrf_o, json={})
+        self.assertEqual(r_fail.status_code, 400)
+        fdata = r_fail.get_json()
+        self.assertFalse(fdata["ok"])
+        self.assertTrue(fdata.get("wa_fallback_url", "").startswith("https://wa.me/22890112244?text="))
+
+        # 3. Client buyer workspace cannot call deliver-whatsapp (403)
+        r_up = buyer.post(
+            "/api/signup",
+            json={
+                "license_key": lic_key,
+                "company_name": "Client WA Corp",
+                "full_name": "Client WA",
+                "username": "buyer_t64",
+                "password": "BuyerPass123!",
+            },
+        )
+        self.assertEqual(r_up.status_code, 201)
+        csrf_b = _csrf_for(buyer)
+        self.assertEqual(
+            buyer.post(f"/api/admin/license/{lic_id}/deliver-whatsapp", headers=csrf_b, json={}).status_code,
+            403,
+        )
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

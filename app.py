@@ -575,6 +575,56 @@ def api_admin_license_renew(lic_id: int):
     return jsonify(res)
 
 
+@app.route("/api/admin/license/<int:lic_id>/deliver-whatsapp", methods=["POST"])
+def api_admin_license_deliver_whatsapp(lic_id: int):
+    guard = _require_super_admin()
+    if guard:
+        return guard
+    data = request.get_json(silent=True) or {}
+    with db.get_conn() as conn:
+        row = conn.execute("SELECT * FROM issued_licenses WHERE id = ?", (int(lic_id),)).fetchone()
+    if not row:
+        return jsonify({"ok": False, "error": "Licence introuvable."}), 404
+    rec = dict(row)
+    phone = (data.get("phone") or rec.get("client_phone") or "").strip()
+    digits = wa_client.normalize_digits(phone)
+    if not digits:
+        return jsonify({"ok": False, "error": "Numéro WhatsApp du client requis."}), 400
+    if phone != (rec.get("client_phone") or ""):
+        with db.get_conn() as conn:
+            conn.execute("UPDATE issued_licenses SET client_phone = ? WHERE id = ?", (phone[:60], int(lic_id)))
+
+    base = _public_base_url(_active_ws_id())
+    license_key = (rec.get("license_key") or "").strip()
+    is_bound = bool(rec.get("bound_workspace_id"))
+    action_url = f"{base}/license" if is_bound else f"{base}/signup?key={license_key}"
+    action_label = "Renouveler / gérer votre espace" if is_bound else "Activer votre espace privé en 1 clic"
+    exp_str = rec.get("exp_date") or ""
+    plan_lbl = str(rec.get("plan") or "pro").upper()
+    client_name = rec.get("client_name") or "Client"
+    wa_text = (
+        f"Bonjour {client_name} 👋\n\n"
+        f"Voici votre *clé d'activation ContactsHub SaaS* (MSF GROUP) :\n"
+        f"• Plan : *{plan_lbl}*\n"
+        f"• Expiration : *{exp_str}*\n\n"
+        f"🔑 Clé : `{license_key}`\n\n"
+        f"🚀 *{action_label} :*\n{action_url}\n\n"
+        f"Conservez bien ce message (1 clé = 1 espace entreprise isolé)."
+    )
+    wa_res = wa_client.send_message(phone=phone, text=wa_text, timeout=15.0)
+    if not wa_res.get("ok"):
+        from urllib.parse import quote as _url_quote
+        fallback_url = f"https://wa.me/{digits}?text={_url_quote(wa_text)}"
+        return jsonify({
+            "ok": False,
+            "error": wa_res.get("error") or "WhatsApp interne non connecté. Scannez le QR dans Conversion → WhatsApp Interne.",
+            "wa_fallback_url": fallback_url,
+            "signup_url": action_url,
+        }), 400
+    _log_audit("license_deliver_wa", f"Licence #{lic_id} livrée via WhatsApp interne à {phone} ({client_name})")
+    return jsonify({"ok": True, "phone": phone, "signup_url": action_url, "wa": wa_res})
+
+
 @app.route("/api/admin/license/activate", methods=["POST"])
 def api_admin_license_activate():
     data = request.get_json(silent=True) or {}

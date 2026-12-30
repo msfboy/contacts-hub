@@ -5524,6 +5524,46 @@ const _LIC_PLAN_PRESETS = {
   lifetime: { days: 3650, price: 350000, maxContacts: 250000 },
 };
 let _lastGeneratedSignupUrl = "";
+let _lastGeneratedLicenseId = null;
+let _lastGeneratedClientPhone = "";
+
+async function deliverLicenseViaInternalWa(licId, defaultPhone, btnEl) {
+  if (!licId) {
+    toast("Générez d'abord une licence.", "error");
+    return;
+  }
+  let phone = String(defaultPhone || "").trim();
+  if (!phone) {
+    phone = (prompt("Numéro WhatsApp du client (ex: +228 90 00 00 00) :") || "").trim();
+    if (!phone) return;
+  }
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const resp = await fetch(`/api/admin/license/${licId}/deliver-whatsapp`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": getCsrfToken() || "",
+      },
+      body: JSON.stringify({ phone }),
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data.ok) {
+      const msg = data.error || "Échec de l'envoi via WhatsApp interne.";
+      toast(msg, "error");
+      if (data.wa_fallback_url && confirm(`${msg}\n\nVoulez-vous ouvrir WhatsApp Web / Application (wa.me) en secours ?`)) {
+        window.open(data.wa_fallback_url, "_blank", "noopener,noreferrer");
+      }
+      return;
+    }
+    toast(`✅ Clé et lien d'abonnement envoyés via WhatsApp interne à ${data.phone || phone} !`, "success");
+    loadIssuedLicenses();
+  } catch (e) {
+    toast(e.message || "Erreur réseau.", "error");
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
 
 function _buildLicenseWaUrl(phone, clientName, plan, expDate, licenseKey, signupUrl) {
   const digits = String(phone || "").replace(/\D+/g, "");
@@ -5587,7 +5627,7 @@ async function loadIssuedLicenses() {
           <td class="col-actions" style="white-space:nowrap;">
             <button class="btn btn-secondary btn-sm lic-copy-row" data-idx="${idx}" title="Copier la clé">📋</button>
             <button class="btn btn-secondary btn-sm lic-signup-row" data-idx="${idx}" title="Copier le lien d'activation /signup">🔗</button>
-            <a class="btn btn-secondary btn-sm" href="${_buildLicenseWaUrl(l.client_phone, l.client_name, l.plan, l.exp_date, l.license_key, `${baseOrigin}/signup?key=${encodeURIComponent(l.license_key)}`)}" target="_blank" rel="noopener noreferrer" title="Livrer sur WhatsApp">💬</a>
+            <button class="btn btn-secondary btn-sm lic-wa-row" data-idx="${idx}" title="Livrer via WhatsApp interne">💬</button>
             <button class="btn btn-primary btn-sm lic-renew-row" data-idx="${idx}" title="Renouveler +30j">🔄 +30j</button>
             ${l.revoked
               ? `<button class="btn btn-secondary btn-sm lic-reactivate-row" data-idx="${idx}" title="Réactiver">✅</button>`
@@ -5609,6 +5649,13 @@ async function loadIssuedLicenses() {
         try { await navigator.clipboard.writeText(url); toast("Lien d'activation /signup copié !", "success"); } catch { }
       });
     });
+    tbody.querySelectorAll(".lic-wa-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const l = items[Number(btn.dataset.idx)];
+        if (!l) return;
+        deliverLicenseViaInternalWa(l.id, l.client_phone || "", btn);
+      });
+    });
     tbody.querySelectorAll(".lic-renew-row").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const l = items[Number(btn.dataset.idx)];
@@ -5620,16 +5667,15 @@ async function loadIssuedLicenses() {
             body: JSON.stringify({ days: 30 }),
           });
           _lastGeneratedSignupUrl = res.signup_url || `${baseOrigin}/signup?key=${encodeURIComponent(res.license_key)}`;
+          _lastGeneratedLicenseId = res.id || l.id;
+          _lastGeneratedClientPhone = l.client_phone || "";
           if ($("generatedLicenseOut")) {
             $("generatedLicenseOut").value = res.license_key;
             $("generatedLicenseOut").classList.remove("hidden");
           }
           $("copyLicenseBtn")?.classList.remove("hidden");
           $("copyLicenseSignupBtn")?.classList.remove("hidden");
-          if ($("sendLicenseWaBtn")) {
-            $("sendLicenseWaBtn").href = _buildLicenseWaUrl(l.client_phone, l.client_name, res.payload?.plan, res.payload?.exp, res.license_key, _lastGeneratedSignupUrl);
-            $("sendLicenseWaBtn").classList.remove("hidden");
-          }
+          $("sendLicenseWaBtn")?.classList.remove("hidden");
           toast(res.auto_applied_workspace_id
             ? `Clé renouvelée +30j & appliquée automatiquement à WS #${res.auto_applied_workspace_id} !`
             : `Clé renouvelée +30j pour ${l.client_name} !`, "success");
@@ -5719,21 +5765,24 @@ $("genLicenseBtn")?.addEventListener("click", async () => {
     const signupBtn = $("copyLicenseSignupBtn");
     const waBtn = $("sendLicenseWaBtn");
     _lastGeneratedSignupUrl = res.signup_url || `${window.location.origin}/signup?key=${encodeURIComponent(res.license_key || "")}`;
+    _lastGeneratedLicenseId = res.id || null;
+    _lastGeneratedClientPhone = clientPhone;
     if (out) {
       out.value = res.license_key || "";
       out.classList.remove("hidden");
     }
     copyBtn?.classList.remove("hidden");
     signupBtn?.classList.remove("hidden");
-    if (waBtn) {
-      waBtn.href = _buildLicenseWaUrl(clientPhone, clientName, res.payload?.plan, res.payload?.exp, res.license_key, _lastGeneratedSignupUrl);
-      waBtn.classList.remove("hidden");
-    }
+    waBtn?.classList.remove("hidden");
     toast(`Clé générée pour ${res.payload?.client} (expire : ${res.payload?.exp}) !`, "success");
     loadIssuedLicenses();
   } catch (e) {
     toast(e.message, "error");
   }
+});
+
+$("sendLicenseWaBtn")?.addEventListener("click", (e) => {
+  deliverLicenseViaInternalWa(_lastGeneratedLicenseId, _lastGeneratedClientPhone || $("licClientPhone")?.value?.trim() || "", e.currentTarget);
 });
 
 $("copyLicenseSignupBtn")?.addEventListener("click", async () => {
