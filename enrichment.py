@@ -192,7 +192,7 @@ def compute_lead_score(contact: Dict[str, Any]) -> int:
     return max(0, min(100, score))
 
 
-def run_auto_enrichment() -> Dict[str, Any]:
+def run_auto_enrichment(workspace_id: Optional[int] = None) -> Dict[str, Any]:
     now = datetime.now().isoformat(timespec="seconds")
     enriched_names = 0
     enriched_companies = 0
@@ -200,7 +200,16 @@ def run_auto_enrichment() -> Dict[str, Any]:
     scored = 0
 
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM contacts").fetchall()]
+        if workspace_id is not None:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM contacts WHERE COALESCE(workspace_id, 1) = ?",
+                    (max(1, int(workspace_id)),),
+                ).fetchall()
+            ]
+        else:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM contacts").fetchall()]
         updates = []
 
         for c in rows:

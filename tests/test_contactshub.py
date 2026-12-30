@@ -6156,6 +6156,230 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_69_pack_etancheite_absolue_sequences_apps_script_idor_logs_ai_flyers(self):
+        from unittest.mock import patch, MagicMock
+        import io
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        alpha = app_mod.app.test_client()
+        beta = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m)
+            return {"X-CSRF-Token": m.group(1)}
+
+        app_mod._RATE_BUCKETS.clear()
+        app_mod._set_setting("auth_enabled", "0")
+        csrf_o = _csrf_for(owner)
+
+        # Configure Owner (WS#1) Google Apps Script, AI key, and Google Maps key
+        app_mod.campaigns.save_http_mail_config(
+            {
+                "enabled": True,
+                "provider": "gas_webhook",
+                "from_email": "owner.gas@gmail.com",
+                "from_name": "MSF GROUP OWNER",
+                "webhook_url": "https://script.google.com/macros/s/OWNER_ONLY/exec",
+                "api_key": "OWNER_SECRET_GAS",
+            },
+            workspace_id=1,
+        )
+        app_mod.ai_assistant.save_ai_config("gemini", "AIzaOWNER_SECRET_KEY", "Contexte MSF secret", workspace_id=1)
+        app_mod.local_radar.save_gmaps_key("GMAPS_OWNER_SECRET_KEY", workspace_id=1)
+
+        k_alpha = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Alpha T69", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+        k_beta = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Beta T69", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+
+        # Create owner contact, task, segment, flyer
+        app_mod.db.upsert_contacts(
+            [{"email": "owner.secret@msf.tg", "full_name": "Secret Owner Prospect"}],
+            source_type="manual", source_name="t69", extra_tag="MSF-SECRET", workspace_id=1,
+        )
+        with app_mod.db.get_conn() as conn:
+            owner_cid = conn.execute(
+                "SELECT id FROM contacts WHERE email = 'owner.secret@msf.tg' AND workspace_id = 1"
+            ).fetchone()["id"]
+        owner.post(
+            "/api/crm/tasks",
+            headers=csrf_o,
+            json={"contact_id": owner_cid, "title": "OWNER-ONLY-TASK", "due_date": "2026-12-31"},
+        )
+        owner.post(
+            "/api/crm/segments",
+            headers=csrf_o,
+            json={"name": "OWNER-ONLY-SEGMENT", "filters": {"tag": "MSF-SECRET"}},
+        )
+        owner_task_id = owner.get("/api/crm/tasks").get_json()["items"][0]["id"]
+        owner_seg_id = owner.get("/api/crm/segments").get_json()["items"][0]["id"]
+
+        # Sign up Alpha (NO email config) and Beta (OWN Google Apps Script config)
+        r_a = alpha.post(
+            "/api/signup",
+            json={"license_key": k_alpha, "company_name": "Alpha Conseil T69", "full_name": "Alpha Boss", "username": "admin", "password": "AlphaPass123!"},
+        )
+        r_b = beta.post(
+            "/api/signup",
+            json={"license_key": k_beta, "company_name": "Beta Santé T69", "full_name": "Beta Boss", "username": "admin", "password": "BetaPass123!"},
+        )
+        self.assertEqual(r_a.status_code, 201)
+        self.assertEqual(r_b.status_code, 201)
+        a_ws_id = r_a.get_json()["workspace"]["id"]
+        b_ws_id = r_b.get_json()["workspace"]["id"]
+        csrf_a = _csrf_for(alpha)
+        csrf_b = _csrf_for(beta)
+
+        # Configure Beta's OWN Google Apps Script webhook
+        app_mod.campaigns.save_http_mail_config(
+            {
+                "enabled": True,
+                "provider": "gas_webhook",
+                "from_email": "beta.sante@gmail.com",
+                "from_name": "Beta Santé",
+                "webhook_url": "https://script.google.com/macros/s/BETA_OWN/exec",
+                "api_key": "BETA_SECRET_GAS",
+                "daily_limit": 2,
+            },
+            workspace_id=b_ws_id,
+        )
+
+        # Seed contacts & active sequences for BOTH Alpha and Beta
+        app_mod.db.upsert_contacts(
+            [{"email": "lead.alpha@example.com", "full_name": "Lead Alpha"}],
+            source_type="manual", source_name="t69", extra_tag="ALPHA-SEQ", workspace_id=a_ws_id,
+        )
+        app_mod.db.upsert_contacts(
+            [{"email": "lead.beta@example.com", "full_name": "Lead Beta"}],
+            source_type="manual", source_name="t69", extra_tag="BETA-SEQ", workspace_id=b_ws_id,
+        )
+        alpha.post(
+            "/api/sequences",
+            headers=csrf_a,
+            json={"name": "Seq Alpha", "status": "active", "steps": [{"step_order": 1, "delay_days": 0, "subject": "Hello Alpha", "body": "Corps Alpha"}]},
+        )
+        a_seq_id = alpha.get("/api/sequences").get_json()["items"][0]["id"]
+        alpha.post(f"/api/sequences/{a_seq_id}/enroll", headers=csrf_a, json={"tag": "ALPHA-SEQ"})
+
+        beta.post(
+            "/api/sequences",
+            headers=csrf_b,
+            json={"name": "Seq Beta", "status": "active", "steps": [{"step_order": 1, "delay_days": 0, "subject": "Hello Beta", "body": "Corps Beta"}]},
+        )
+        b_seq_id = beta.get("/api/sequences").get_json()["items"][0]["id"]
+        beta.post(f"/api/sequences/{b_seq_id}/enroll", headers=csrf_b, json={"tag": "BETA-SEQ"})
+
+        # 1. Run sequence scheduler with mocked requests.post & RAILWAY_PUBLIC_DOMAIN
+        calls = []
+
+        def _fake_post(url, json=None, timeout=25):
+            calls.append((url, json or {}))
+            m = MagicMock()
+            m.ok = True
+            m.status_code = 200
+            m.json.return_value = {"ok": True}
+            return m
+
+        with patch.dict(os.environ, {"RAILWAY_PUBLIC_DOMAIN": "crm-live.up.railway.app"}), \
+             patch("campaigns.requests.post", side_effect=_fake_post):
+            res = app_mod.campaigns.process_due_sequences(max_batch=10, apply_delay=False, base_url="")
+
+        # ONLY Beta must have sent — Alpha MUST NOT use Owner's Google Apps Script!
+        self.assertEqual(res["sent"], 1)
+        self.assertEqual(res["deferred"], 1)
+        self.assertEqual(len(calls), 1)
+        sent_url, sent_payload = calls[0]
+        self.assertEqual(sent_url, "https://script.google.com/macros/s/BETA_OWN/exec")
+        self.assertEqual(sent_payload.get("from_name"), "Beta Santé")
+        self.assertNotIn("OWNER_ONLY", sent_url)
+        self.assertIn("https://crm-live.up.railway.app/unsubscribe/", sent_payload.get("text", ""))
+        self.assertNotIn("127.0.0.1:5050", sent_payload.get("text", ""))
+
+        # 2. Email logs isolation: Beta sees ONLY its 1 log; Alpha sees 0 logs
+        b_logs = beta.get("/api/emailing/logs").get_json()
+        a_logs = alpha.get("/api/emailing/logs").get_json()
+        self.assertEqual(b_logs["summary"]["sent"], 1)
+        self.assertEqual(a_logs["summary"]["sent"], 0)
+        self.assertEqual(len(a_logs["items"]), 0)
+
+        # 3. Quota error defers sequence +24h instead of permanently stopping it
+        app_mod.db.upsert_contacts(
+            [{"email": "lead.beta2@example.com", "full_name": "Lead Beta 2"}],
+            source_type="manual", source_name="t69", extra_tag="BETA-SEQ2", workspace_id=b_ws_id,
+        )
+        beta.post(f"/api/sequences/{b_seq_id}/enroll", headers=csrf_b, json={"tag": "BETA-SEQ2"})
+
+        def _quota_post(url, json=None, timeout=25):
+            m = MagicMock()
+            m.ok = True
+            m.status_code = 200
+            m.json.return_value = {"ok": False, "error": "Service invoked too many times for one day: email."}
+            return m
+
+        with patch("campaigns.requests.post", side_effect=_quota_post):
+            q_res = app_mod.campaigns.process_due_sequences(max_batch=10, apply_delay=False, workspace_id=b_ws_id)
+        self.assertEqual(q_res["deferred"], 1)
+        self.assertEqual(q_res["errors"], 0)
+        with app_mod.db.get_conn() as conn:
+            st_row = conn.execute(
+                "SELECT state, last_error FROM sequence_enrollments WHERE sequence_id = ? ORDER BY id DESC LIMIT 1",
+                (b_seq_id,),
+            ).fetchone()
+            self.assertEqual(st_row["state"], "active")
+            self.assertIn("reporté 24h", st_row["last_error"])
+
+        # 4. Tasks, segments & flyers isolation
+        self.assertEqual(alpha.get("/api/crm/tasks").get_json()["items"], [])
+        self.assertEqual(alpha.get("/api/crm/segments").get_json()["items"], [])
+        self.assertEqual(alpha.get("/api/emailing/flyers").get_json()["items"], [])
+        r_fl = beta.post(
+            "/api/emailing/flyers/upload",
+            headers=csrf_b,
+            data={"file": (io.BytesIO(b"\x89PNG\r\n\x1a\nfake"), "beta_flyer.png")},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_fl.status_code, 201)
+        self.assertIn(f"/uploads/flyers/{b_ws_id}/", r_fl.get_json()["url"])
+        self.assertEqual(alpha.get("/api/emailing/flyers").get_json()["items"], [])
+
+        # 5. AI & Google Maps keys isolation (zero MSF text in Alpha builtin reply)
+        a_ai = alpha.get("/api/ai/config").get_json()
+        self.assertFalse(a_ai["has_key"])
+        self.assertNotIn("MSF", a_ai["business_context"])
+        self.assertFalse(alpha.get("/api/radar/config").get_json()["has_gmaps_key"])
+        a_reply = alpha.post(
+            "/api/ai/suggest-wa",
+            headers=csrf_a,
+            json={"contact_name": "Kofi", "goal": "repondre"},
+        ).get_json()["reply"]
+        self.assertIn("Alpha Conseil T69", a_reply)
+        self.assertNotIn("MSF", a_reply)
+
+        # 6. Anti-IDOR checks: Alpha CANNOT read/modify/delete Owner's contact, task, segment, bulk
+        self.assertEqual(alpha.get(f"/api/contacts/{owner_cid}/profile").status_code, 404)
+        self.assertEqual(alpha.put(f"/api/contacts/{owner_cid}/deal", headers=csrf_a, json={"deal_value": 99999}).status_code, 404)
+        self.assertEqual(alpha.delete(f"/api/contacts/{owner_cid}", headers=csrf_a).status_code, 404)
+        self.assertEqual(alpha.post(f"/api/contacts/{owner_cid}/assign", headers=csrf_a, json={"assigned_to": "hack"}).status_code, 404)
+        bulk_r = alpha.post("/api/contacts/bulk", headers=csrf_a, json={"action": "delete", "ids": [owner_cid]}).get_json()
+        self.assertEqual(bulk_r["affected"], 0)
+        self.assertEqual(alpha.post(f"/api/crm/tasks/{owner_task_id}/toggle", headers=csrf_a).status_code, 404)
+        self.assertEqual(alpha.delete(f"/api/crm/tasks/{owner_task_id}", headers=csrf_a).status_code, 404)
+        self.assertEqual(alpha.delete(f"/api/crm/segments/{owner_seg_id}", headers=csrf_a).status_code, 404)
+        self.assertEqual(alpha.post(f"/api/sequences/{b_seq_id}/enroll", headers=csrf_a, json={"tag": "ALPHA-SEQ"}).status_code, 404)
+
+        # Restore auth_enabled=0 & clean WS#1 http mail config
+        app_mod.campaigns.save_http_mail_config({"enabled": False}, workspace_id=1)
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

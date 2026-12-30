@@ -48,18 +48,23 @@ OSM_CATEGORY_TAGS: Dict[str, List[Tuple[str, str]]] = {
 }
 
 
-def get_gmaps_key() -> str:
+def _rkey(workspace_id: int, key: str) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return key if ws_id == 1 else f"ws_{ws_id}:{key}"
+
+
+def get_gmaps_key(workspace_id: int = 1) -> str:
     with db.get_conn() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = 'google_maps_api_key'").fetchone()
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_rkey(workspace_id, "google_maps_api_key"),)).fetchone()
         return db.decrypt_secret(row["value"]) if row and row["value"] else ""
 
 
-def save_gmaps_key(key: str) -> None:
+def save_gmaps_key(key: str, workspace_id: int = 1) -> None:
     enc = db.encrypt_secret(key.strip()) if key.strip() else ""
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('google_maps_api_key', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (enc,),
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (_rkey(workspace_id, "google_maps_api_key"), enc),
         )
 
 
@@ -216,8 +221,8 @@ def search_openstreetmap(keyword: str, city: str = "Lomé, Togo", limit: int = 4
     return {"ok": True, "engine": "openstreetmap", "count": len(items), "items": items}
 
 
-def search_google_maps(keyword: str, city: str = "Lomé, Togo", limit: int = 20) -> Dict[str, Any]:
-    api_key = get_gmaps_key()
+def search_google_maps(keyword: str, city: str = "Lomé, Togo", limit: int = 20, workspace_id: int = 1) -> Dict[str, Any]:
+    api_key = get_gmaps_key(workspace_id=workspace_id)
     if not api_key:
         return {"ok": False, "error": "Aucune clé API Google Maps configurée. Utilisez le mode gratuit OpenStreetMap ou ajoutez votre clé.", "items": []}
     try:
@@ -262,9 +267,9 @@ def search_google_maps(keyword: str, city: str = "Lomé, Togo", limit: int = 20)
         return {"ok": False, "error": str(exc), "items": []}
 
 
-def search_local_businesses(keyword: str, city: str = "Lomé, Togo", engine: str = "osm", enrich_emails: bool = False, limit: int = 35) -> Dict[str, Any]:
+def search_local_businesses(keyword: str, city: str = "Lomé, Togo", engine: str = "osm", enrich_emails: bool = False, limit: int = 35, workspace_id: int = 1) -> Dict[str, Any]:
     if engine == "google":
-        res = search_google_maps(keyword, city, limit=min(limit, 20))
+        res = search_google_maps(keyword, city, limit=min(limit, 20), workspace_id=workspace_id)
     else:
         res = search_openstreetmap(keyword, city, limit=limit)
 
@@ -326,11 +331,12 @@ def import_radar_businesses(items: List[Dict[str, Any]], tag: str = "Radar B2B",
         source_name=f"Radar Local ({tag})",
         source_ref="local_radar",
         extra_tag=tag or "Radar B2B",
+        workspace_id=workspace_id,
     )
     with db.get_conn() as conn:
         for r in records:
             conn.execute(
-                "UPDATE contacts SET lead_score = MAX(lead_score, 65), workspace_id = ?, updated_at = ? WHERE email = ?",
-                (workspace_id, now, r["email"]),
+                "UPDATE contacts SET lead_score = MAX(lead_score, 65), workspace_id = ?, updated_at = ? WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (workspace_id, now, workspace_id, r["email"]),
             )
     return {"ok": True, "inserted": summary.get("inserted", 0), "updated": summary.get("updated", 0)}

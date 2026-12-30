@@ -126,7 +126,56 @@ def check_deliverability(domain: str) -> Dict[str, Any]:
 
 _smtp_rr_index = 0
 HTTP_MAIL_PROVIDERS = {"brevo", "gas_webhook", "resend", "sendgrid"}
+HTTP_MAIL_DEFAULT_DAILY_LIMITS = {
+    "gas_webhook": 90,   # Safe under Gmail free 100/day quota
+    "brevo": 290,        # Safe under Brevo free 300/day quota
+    "resend": 95,        # Safe under Resend free 100/day quota
+    "sendgrid": 95,      # Safe under SendGrid free 100/day quota
+}
 DEFAULT_FROM_EMAIL = "micro.optima.workshops@gmail.com"
+
+
+def _default_public_base_url(workspace_id: int = 1, fallback: str = "") -> str:
+    import os as _os
+    ws_id = max(1, int(workspace_id or 1))
+    ws = db.get_workspace(ws_id)
+    custom = (ws.get("public_base_url") or "").strip().rstrip("/")
+    if custom.startswith(("http://", "https://")):
+        return custom
+    env_pub = (_os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    if env_pub.startswith(("http://", "https://")):
+        return env_pub
+    rail_dom = (_os.environ.get("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
+    if rail_dom:
+        return rail_dom if rail_dom.startswith(("http://", "https://")) else f"https://{rail_dom}"
+    fb = (fallback or "").strip().rstrip("/")
+    return fb or "http://127.0.0.1:5050"
+
+
+def _http_daily_limit(cfg: Dict[str, Any]) -> int:
+    prov = (cfg.get("provider") or "brevo").strip().lower()
+    try:
+        dl = int(cfg.get("daily_limit") or 0)
+    except (TypeError, ValueError):
+        dl = 0
+    return dl if dl > 0 else HTTP_MAIL_DEFAULT_DAILY_LIMITS.get(prov, 90)
+
+
+def _get_http_daily_sent(workspace_id: int = 1) -> int:
+    ws_id = max(1, int(workspace_id or 1))
+    today = datetime.now().strftime("%Y-%m-%d")
+    raw = db.get_app_setting(f"http_mail_sent_ws_{ws_id}_{today}", "0")
+    try:
+        return max(0, int(raw or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _increment_http_daily_sent(workspace_id: int = 1) -> None:
+    ws_id = max(1, int(workspace_id or 1))
+    today = datetime.now().strftime("%Y-%m-%d")
+    cur = _get_http_daily_sent(ws_id)
+    db.set_app_setting(f"http_mail_sent_ws_{ws_id}_{today}", str(cur + 1))
 
 
 def get_http_mail_config(include_secret: bool = False, workspace_id: int = 1) -> Dict[str, Any]:
@@ -143,16 +192,25 @@ def get_http_mail_config(include_secret: bool = False, workspace_id: int = 1) ->
     api_key = db.decrypt_secret(cfg.get("api_key_enc") or "") if cfg.get("api_key_enc") else ""
     default_email = DEFAULT_FROM_EMAIL if ws_id == 1 else ""
     default_name = "MSF GROUP" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "")
+    provider = (cfg.get("provider") or "brevo").strip().lower()
+    if provider not in HTTP_MAIL_PROVIDERS:
+        provider = "brevo"
+    try:
+        daily_limit = int(cfg.get("daily_limit") or 0)
+    except (TypeError, ValueError):
+        daily_limit = 0
+    if daily_limit <= 0:
+        daily_limit = HTTP_MAIL_DEFAULT_DAILY_LIMITS.get(provider, 90)
     out: Dict[str, Any] = {
         "enabled": bool(cfg.get("enabled", False)),
-        "provider": (cfg.get("provider") or "brevo").strip().lower(),
+        "provider": provider,
         "from_email": (cfg.get("from_email") or default_email).strip(),
         "from_name": (cfg.get("from_name") or default_name).strip(),
         "webhook_url": (cfg.get("webhook_url") or "").strip(),
+        "daily_limit": daily_limit,
+        "sent_today": _get_http_daily_sent(ws_id),
         "secret_configured": bool(api_key),
     }
-    if out["provider"] not in HTTP_MAIL_PROVIDERS:
-        out["provider"] = "brevo"
     if include_secret:
         out["api_key"] = api_key
     return out
@@ -172,12 +230,18 @@ def save_http_mail_config(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
     from_name = str(data.get("from_name") if data.get("from_name") is not None else prev.get("from_name", default_name)).strip()
     webhook_url = str(data.get("webhook_url") if data.get("webhook_url") is not None else prev.get("webhook_url", "")).strip()
     api_key = str(data.get("api_key") or "").strip() or prev.get("api_key", "")
+    try:
+        daily_limit = int(data.get("daily_limit") or prev.get("daily_limit") or HTTP_MAIL_DEFAULT_DAILY_LIMITS.get(provider, 90))
+    except (TypeError, ValueError):
+        daily_limit = HTTP_MAIL_DEFAULT_DAILY_LIMITS.get(provider, 90)
+    daily_limit = max(1, min(5000, daily_limit))
     payload = {
         "enabled": enabled,
         "provider": provider,
         "from_email": from_email or default_email,
         "from_name": from_name or default_name,
         "webhook_url": webhook_url,
+        "daily_limit": daily_limit,
         "api_key_enc": db.encrypt_secret(api_key) if api_key else "",
     }
     db.set_app_setting(key_name, json.dumps(payload, ensure_ascii=False))
@@ -202,18 +266,24 @@ def _pick_smtp_account(smtp_account_id: Optional[int] = None, workspace_id: int 
     if smtp_account_id is None or int(smtp_account_id or 0) <= 0:
         http_cfg = get_http_mail_config(include_secret=True, workspace_id=ws_id)
         if _http_mail_is_ready(http_cfg):
-            return {
-                "id": -1,
-                "transport": "http",
-                "provider": http_cfg["provider"],
-                "host": f"https://{http_cfg['provider']}",
-                "port": 443,
-                "username": http_cfg["from_email"],
-                "from_name": http_cfg["from_name"],
-                "api_key": http_cfg.get("api_key", ""),
-                "webhook_url": http_cfg.get("webhook_url", ""),
-                "password": "",
-            }
+            limit_day = _http_daily_limit(http_cfg)
+            if smtp_account_id is None and _get_http_daily_sent(ws_id) >= limit_day:
+                logger.info("HTTP mail daily quota reached for WS#%s (%s/%s)", ws_id, _get_http_daily_sent(ws_id), limit_day)
+            else:
+                return {
+                    "id": -1,
+                    "workspace_id": ws_id,
+                    "transport": "http",
+                    "provider": http_cfg["provider"],
+                    "host": f"https://{http_cfg['provider']}",
+                    "port": 443,
+                    "username": http_cfg["from_email"],
+                    "from_name": http_cfg["from_name"],
+                    "daily_limit": limit_day,
+                    "api_key": http_cfg.get("api_key", ""),
+                    "webhook_url": http_cfg.get("webhook_url", ""),
+                    "password": "",
+                }
 
     with db.get_conn() as conn:
         # Reset daily counters if date changed
@@ -283,9 +353,9 @@ def send_single_tracked_email(
     tracking_id = uuid.uuid4().hex
     subj = services.render_merge_text(subject_tpl, contact)
     body_rendered = services.render_merge_text(body_tpl, contact)
-    ws = db.get_workspace(int(contact.get("workspace_id") or 1))
-    if ws.get("public_base_url"):
-        base_url = ws["public_base_url"].rstrip("/")
+    ws_id = max(1, int(contact.get("workspace_id") or 1))
+    ws = db.get_workspace(ws_id)
+    base_url = _default_public_base_url(ws_id, fallback=base_url)
     sig = (ws.get("email_signature") or "").strip()
 
     unsub_url = f"{base_url.rstrip('/')}/unsubscribe/{tracking_id}"
@@ -344,16 +414,19 @@ def send_single_tracked_email(
     try:
         _smtp_transmit(smtp_acc, msg, to_email)
 
-        _increment_smtp_usage(smtp_acc.get("id") or 0)
+        if smtp_acc.get("transport") == "http":
+            _increment_http_daily_sent(ws_id)
+        else:
+            _increment_smtp_usage(smtp_acc.get("id") or 0)
         with db.get_conn() as conn:
             conn.execute(
                 """
                 INSERT INTO email_logs (
                     tracking_id, contact_id, email, sequence_id, step_order,
-                    smtp_account_id, subject, status, sent_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?)
+                    smtp_account_id, subject, status, sent_at, workspace_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'sent', ?, ?)
                 """,
-                (tracking_id, contact["id"], contact["email"], sequence_id, step_order, smtp_acc.get("id") or 0, subj, now),
+                (tracking_id, contact["id"], contact["email"], sequence_id, step_order, smtp_acc.get("id") or 0, subj, now, ws_id),
             )
             conn.execute(
                 """
@@ -372,10 +445,10 @@ def send_single_tracked_email(
                 """
                 INSERT INTO email_logs (
                     tracking_id, contact_id, email, sequence_id, step_order,
-                    smtp_account_id, subject, status, sent_at, error
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'failed', ?, ?)
+                    smtp_account_id, subject, status, sent_at, error, workspace_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, 'failed', ?, ?, ?)
                 """,
-                (tracking_id, contact["id"], contact["email"], sequence_id, step_order, smtp_acc.get("id") or 0, subj, now, err),
+                (tracking_id, contact["id"], contact["email"], sequence_id, step_order, smtp_acc.get("id") or 0, subj, now, err, ws_id),
             )
         return False, tracking_id, err
 
@@ -554,8 +627,11 @@ def _send_via_http_api(
     extra_headers: Optional[Dict[str, str]] = None,
 ) -> None:
     provider = (http_acc.get("provider") or "brevo").strip().lower()
-    from_email = _clean_header(http_acc.get("username") or http_acc.get("from_email") or DEFAULT_FROM_EMAIL)
-    from_name = _clean_header(http_acc.get("from_name") or "MSF GROUP")
+    http_ws_id = max(1, int(http_acc.get("workspace_id") or 1))
+    default_em = DEFAULT_FROM_EMAIL if http_ws_id == 1 else ""
+    default_nm = "MSF GROUP" if http_ws_id == 1 else (db.get_workspace(http_ws_id).get("name") or "")
+    from_email = _clean_header(http_acc.get("username") or http_acc.get("from_email") or default_em)
+    from_name = _clean_header(http_acc.get("from_name") or default_nm)
     api_key = (http_acc.get("api_key") or "").strip()
     webhook_url = (http_acc.get("webhook_url") or "").strip()
     atts = attachments or []
@@ -805,18 +881,22 @@ def send_direct_email(
 
     tracking_id = uuid.uuid4().hex
     now = datetime.now().isoformat(timespec="seconds")
+    ws_id_dir = max(1, int(workspace_id or 1))
     try:
         _smtp_transmit(smtp_acc, msg, recipient)
-        _increment_smtp_usage(smtp_acc.get("id") or 0)
+        if smtp_acc.get("transport") == "http":
+            _increment_http_daily_sent(ws_id_dir)
+        else:
+            _increment_smtp_usage(smtp_acc.get("id") or 0)
         with db.get_conn() as conn:
             conn.execute(
                 """
                 INSERT INTO email_logs (
                     tracking_id, contact_id, email, sequence_id, step_order,
-                    smtp_account_id, subject, status, sent_at
-                ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'sent', ?)
+                    smtp_account_id, subject, status, sent_at, workspace_id
+                ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'sent', ?, ?)
                 """,
-                (tracking_id, contact_id, recipient, smtp_acc.get("id") or 0, subj, now),
+                (tracking_id, contact_id, recipient, smtp_acc.get("id") or 0, subj, now, ws_id_dir),
             )
             if contact_id:
                 conn.execute(
@@ -835,10 +915,10 @@ def send_direct_email(
                 """
                 INSERT INTO email_logs (
                     tracking_id, contact_id, email, sequence_id, step_order,
-                    smtp_account_id, subject, status, sent_at, error
-                ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'failed', ?, ?)
+                    smtp_account_id, subject, status, sent_at, error, workspace_id
+                ) VALUES (?, ?, ?, NULL, 0, ?, ?, 'failed', ?, ?, ?)
                 """,
-                (tracking_id, contact_id, recipient, smtp_acc.get("id") or 0, subj, now, err),
+                (tracking_id, contact_id, recipient, smtp_acc.get("id") or 0, subj, now, err, ws_id_dir),
             )
         return {"ok": False, "error": err}
 
@@ -846,34 +926,65 @@ def send_direct_email(
 # ---------------- SEQUENCE SCHEDULER ----------------
 
 
-def process_due_sequences(max_batch: int = 10, apply_delay: bool = False, base_url: str = "http://127.0.0.1:5050") -> Dict[str, Any]:
+def process_due_sequences(
+    max_batch: int = 10,
+    apply_delay: bool = False,
+    base_url: str = "",
+    workspace_id: Optional[int] = None,
+) -> Dict[str, Any]:
     if not _seq_process_lock.acquire(blocking=False):
         return {"processed": 0, "sent": 0, "errors": 0, "completed": 0, "skipped_busy": True}
     try:
-        return _process_due_sequences_locked(max_batch=max_batch, apply_delay=apply_delay, base_url=base_url)
+        return _process_due_sequences_locked(
+            max_batch=max_batch,
+            apply_delay=apply_delay,
+            base_url=base_url,
+            workspace_id=workspace_id,
+        )
     finally:
         _seq_process_lock.release()
 
 
-def _process_due_sequences_locked(max_batch: int = 10, apply_delay: bool = False, base_url: str = "http://127.0.0.1:5050") -> Dict[str, Any]:
+def _is_quota_error(err: str) -> bool:
+    low = (err or "").lower()
+    return any(
+        tok in low
+        for tok in ("quota", "too many times", "daily limit", "limit exceeded", "service invoked too many", "http 429", "rate limit")
+    )
+
+
+def _process_due_sequences_locked(
+    max_batch: int = 10,
+    apply_delay: bool = False,
+    base_url: str = "",
+    workspace_id: Optional[int] = None,
+) -> Dict[str, Any]:
     now_iso = datetime.now().isoformat(timespec="seconds")
     sent = 0
     errors = 0
+    deferred = 0
     completed = 0
+
+    ws_filter_sql = "AND COALESCE(s.workspace_id, 1) = ?" if workspace_id is not None else ""
+    params: List[Any] = [now_iso]
+    if workspace_id is not None:
+        params.append(max(1, int(workspace_id)))
+    params.append(max_batch)
 
     with db.get_conn() as conn:
         due = [
             dict(r)
             for r in conn.execute(
-                """
-                SELECT e.*, s.status AS seq_status, s.delay_min_sec, s.delay_max_sec, s.include_unsubscribe
+                f"""
+                SELECT e.*, s.status AS seq_status, s.delay_min_sec, s.delay_max_sec,
+                       s.include_unsubscribe, COALESCE(s.workspace_id, 1) AS seq_workspace_id
                 FROM sequence_enrollments e
                 JOIN sequences s ON s.id = e.sequence_id
-                WHERE e.state = 'active' AND s.status = 'active' AND e.next_send_at <= ?
+                WHERE e.state = 'active' AND s.status = 'active' AND e.next_send_at <= ? {ws_filter_sql}
                 ORDER BY e.next_send_at ASC
                 LIMIT ?
                 """,
-                (now_iso, max_batch),
+                tuple(params),
             ).fetchall()
         ]
 
@@ -897,6 +1008,8 @@ def _process_due_sequences_locked(max_batch: int = 10, apply_delay: bool = False
             continue
 
         contact = dict(contact_row)
+        enr_ws_id = max(1, int(enr.get("seq_workspace_id") or contact.get("workspace_id") or 1))
+        contact["workspace_id"] = enr_ws_id
         next_step_idx = enr["current_step"]
         if next_step_idx >= len(steps):
             with db.get_conn() as conn:
@@ -905,16 +1018,18 @@ def _process_due_sequences_locked(max_batch: int = 10, apply_delay: bool = False
             continue
 
         step = steps[next_step_idx]
-        smtp_acc = _pick_smtp_account(workspace_id=int(ws_id if 'ws_id' in locals() else 1))
+        smtp_acc = _pick_smtp_account(workspace_id=enr_ws_id)
         if not smtp_acc:
-            break  # No available SMTP account under daily limit
+            deferred += 1
+            continue  # Skip this workspace (no account or daily quota reached) without blocking other workspaces
 
+        eff_base = _default_public_base_url(enr_ws_id, fallback=base_url)
         ok, _, err = send_single_tracked_email(
             contact=contact,
             subject_tpl=step["subject"],
             body_tpl=step["body"],
             smtp_acc=smtp_acc,
-            base_url=base_url,
+            base_url=eff_base,
             include_unsubscribe=bool(enr["include_unsubscribe"]),
             sequence_id=enr["sequence_id"],
             step_order=step["step_order"],
@@ -938,6 +1053,14 @@ def _process_due_sequences_locked(max_batch: int = 10, apply_delay: bool = False
                         "UPDATE sequence_enrollments SET current_step = ?, next_send_at = ?, last_error = '' WHERE id = ?",
                         (new_step, next_dt, enr["id"]),
                     )
+        elif _is_quota_error(err):
+            deferred += 1
+            retry_dt = (datetime.now() + timedelta(hours=24)).isoformat(timespec="seconds")
+            with db.get_conn() as conn:
+                conn.execute(
+                    "UPDATE sequence_enrollments SET next_send_at = ?, last_error = ? WHERE id = ?",
+                    (retry_dt, f"Quota atteint — reporté 24h ({err[:220]})", enr["id"]),
+                )
         else:
             errors += 1
             with db.get_conn() as conn:
@@ -951,7 +1074,7 @@ def _process_due_sequences_locked(max_batch: int = 10, apply_delay: bool = False
             dmax = max(dmin, int(enr.get("delay_max_sec") or 40))
             time.sleep(random.uniform(dmin, dmax))
 
-    return {"due_checked": len(due), "sent": sent, "errors": errors, "completed": completed}
+    return {"due_checked": len(due), "sent": sent, "errors": errors, "deferred": deferred, "completed": completed}
 
 
 # ---------------- IMAP REPLY & BOUNCE AUTO-STOP ----------------
@@ -1115,38 +1238,80 @@ def start_sequence_scheduler(interval_seconds: int = 45) -> None:
         return
     _seq_scheduler_started = True
 
+    def _active_ws_ids() -> List[int]:
+        try:
+            with db.get_conn() as conn:
+                ids = [int(r["id"]) for r in conn.execute("SELECT id FROM workspaces ORDER BY id ASC").fetchall()]
+        except Exception:
+            ids = [1]
+        active: List[int] = []
+        try:
+            import licensing
+        except Exception:
+            licensing = None
+        for wid in ids or [1]:
+            if wid > 1 and licensing is not None:
+                try:
+                    if not licensing.get_workspace_license_status(wid).get("valid"):
+                        continue
+                except Exception:
+                    continue
+            active.append(wid)
+        return active or [1]
+
     def _loop() -> None:
         tick = 0
         while True:
             time.sleep(interval_seconds)
             tick += 1
             try:
-                # Every ~5 minutes, auto-check IMAP replies & bounces if configured
+                ws_ids = _active_ws_ids()
+                # Every ~5 minutes, auto-check IMAP replies & bounces per active workspace
                 if tick % 7 == 1:
-                    ws_imap = db.get_workspace_imap(1)
-                    if ws_imap.get("host") and ws_imap.get("username") and ws_imap.get("password"):
-                        check_replies_and_bounces(workspace_id=1)
-                process_due_sequences(max_batch=5, apply_delay=True)
+                    for wid in ws_ids:
+                        try:
+                            ws_imap = db.get_workspace_imap(wid)
+                            if ws_imap.get("host") and ws_imap.get("username") and ws_imap.get("password"):
+                                check_replies_and_bounces(workspace_id=wid)
+                        except Exception:
+                            logger.exception("Erreur IMAP check WS#%s", wid)
+                process_due_sequences(max_batch=8, apply_delay=True, base_url="")
                 # Every ~2 minutes, check automated Morning/Evening Team Ops briefings
                 if tick % 2 == 0:
                     import team_ops_hub
-                    team_ops_hub.run_scheduled_team_ops_tick(1)
+                    for wid in ws_ids:
+                        try:
+                            team_ops_hub.run_scheduled_team_ops_tick(wid)
+                        except Exception:
+                            logger.exception("Erreur Team Ops tick WS#%s", wid)
                 # Every ~10 minutes, send automated J-1 / H-2 WhatsApp appointment reminders
                 if tick % 14 == 3:
                     import booking_hub
                     booking_hub.process_due_appointment_reminders()
-                # Every ~15 minutes, run Scorpion Autopilot checks (1-3-7, Sat Masterclass, Monday Brief)
+                # Every ~15 minutes, run Autopilot checks per active workspace
                 if tick % 20 == 5:
                     import growth_pack
-                    growth_pack.run_scheduled_autopilot_tick(1)
-                # Every ~5 minutes, run Autonomy Pack #1 checks (WA Watchdog, Daily Backup, Auto Unpaid Reminders)
+                    for wid in ws_ids:
+                        try:
+                            growth_pack.run_scheduled_autopilot_tick(wid)
+                        except Exception:
+                            logger.exception("Erreur Autopilot tick WS#%s", wid)
+                # Every ~5 minutes, run Autonomy Pack #1 checks per active workspace
                 if tick % 7 == 4:
                     import autonomy_hub
-                    autonomy_hub.run_scheduled_autonomy_tick(1)
-                # Every ~11 minutes, check Weekly CODIR Digest (Monday morning)
+                    for wid in ws_ids:
+                        try:
+                            autonomy_hub.run_scheduled_autonomy_tick(wid)
+                        except Exception:
+                            logger.exception("Erreur Autonomy tick WS#%s", wid)
+                # Every ~11 minutes, check Weekly CODIR Digest per active workspace
                 if tick % 15 == 6:
                     import governance_hub
-                    governance_hub.run_scheduled_governance_tick(1)
+                    for wid in ws_ids:
+                        try:
+                            governance_hub.run_scheduled_governance_tick(wid)
+                        except Exception:
+                            logger.exception("Erreur Governance tick WS#%s", wid)
             except Exception:
                 logger.exception("Erreur dans la boucle du scheduler de séquences")
 

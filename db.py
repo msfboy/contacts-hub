@@ -1179,7 +1179,8 @@ def init_db() -> None:
                 opened_count INTEGER DEFAULT 0,
                 opened_at TEXT DEFAULT '',
                 sent_at TEXT NOT NULL,
-                error TEXT DEFAULT ''
+                error TEXT DEFAULT '',
+                workspace_id INTEGER DEFAULT 1
             )
             """
         )
@@ -1202,6 +1203,7 @@ def init_db() -> None:
                 title TEXT NOT NULL,
                 due_date TEXT NOT NULL,
                 done INTEGER DEFAULT 0,
+                workspace_id INTEGER DEFAULT 1,
                 created_at TEXT NOT NULL
             )
             """
@@ -3609,6 +3611,24 @@ def init_db() -> None:
             conn.execute("ALTER TABLE audit_logs ADD COLUMN workspace_id INTEGER DEFAULT 1")
             conn.execute("UPDATE audit_logs SET workspace_id = 1 WHERE workspace_id IS NULL")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_ws ON audit_logs(workspace_id, id)")
+
+        # Safe migration: email_logs.workspace_id & contact_tasks.workspace_id
+        el_cols = {r["name"] for r in conn.execute("PRAGMA table_info(email_logs)").fetchall()}
+        if "workspace_id" not in el_cols:
+            conn.execute("ALTER TABLE email_logs ADD COLUMN workspace_id INTEGER DEFAULT 1")
+            conn.execute(
+                "UPDATE email_logs SET workspace_id = COALESCE((SELECT c.workspace_id FROM contacts c WHERE c.id = email_logs.contact_id), 1) WHERE workspace_id IS NULL"
+            )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_email_logs_ws ON email_logs(workspace_id, id)")
+
+        ct_cols = {r["name"] for r in conn.execute("PRAGMA table_info(contact_tasks)").fetchall()}
+        if "workspace_id" not in ct_cols:
+            conn.execute("ALTER TABLE contact_tasks ADD COLUMN workspace_id INTEGER DEFAULT 1")
+            conn.execute(
+                "UPDATE contact_tasks SET workspace_id = COALESCE((SELECT c.workspace_id FROM contacts c WHERE c.id = contact_tasks.contact_id), 1) WHERE workspace_id IS NULL"
+            )
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_contact_tasks_ws ON contact_tasks(workspace_id, done, due_date)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_smart_segments_ws ON smart_segments(workspace_id, id)")
 
         # Safe migration: unguessable access_token on quotes & student_payments (anti-IDOR)
         for _sec_tbl in ("quotes", "student_payments"):

@@ -9,21 +9,31 @@ import db
 logger = logging.getLogger(__name__)
 
 
-def get_ai_config(include_secret: bool = False) -> Dict[str, Any]:
+def _ai_skey(workspace_id: int, key: str) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return key if ws_id == 1 else f"ws_{ws_id}:{key}"
+
+
+def get_ai_config(include_secret: bool = False, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
-        prov = conn.execute("SELECT value FROM app_settings WHERE key = 'ai_provider'").fetchone()
-        key_row = conn.execute("SELECT value FROM app_settings WHERE key = 'ai_api_key'").fetchone()
-        ctx_row = conn.execute("SELECT value FROM app_settings WHERE key = 'ai_business_context'").fetchone()
+        prov = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_ai_skey(ws_id, "ai_provider"),)).fetchone()
+        key_row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_ai_skey(ws_id, "ai_api_key"),)).fetchone()
+        ctx_row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_ai_skey(ws_id, "ai_business_context"),)).fetchone()
 
     provider = prov["value"] if prov and prov["value"] else "builtin"
     raw_key = db.decrypt_secret(key_row["value"]) if key_row and key_row["value"] else ""
-    default_ctx = (
-        "MSF'S English Learning Academy (Lomé — Carrefour Adroukpapé, Avedji Limosine). "
-        "Formations intensives d'anglais (Débutant, Intermédiaire, Avancé, Anglais Pro Entreprises B2B, préparation IELTS/TOEFL). "
-        "Sessions Matin (08h-11h), Midi (12h30-14h), Soir (18h-20h) et Samedi. "
-        "Tarif indicatif : 30 000 FCFA + 5 000 FCFA inscription (paiement intégral ou en tranches via TMoney, Flooz ou Espèces). "
-        "Test de niveau gratuit sur rendez-vous."
-    )
+    if ws_id == 1:
+        default_ctx = (
+            "MSF'S English Learning Academy (Lomé — Carrefour Adroukpapé, Avedji Limosine). "
+            "Formations intensives d'anglais (Débutant, Intermédiaire, Avancé, Anglais Pro Entreprises B2B, préparation IELTS/TOEFL). "
+            "Sessions Matin (08h-11h), Midi (12h30-14h), Soir (18h-20h) et Samedi. "
+            "Tarif indicatif : 30 000 FCFA + 5 000 FCFA inscription (paiement intégral ou en tranches via TMoney, Flooz ou Espèces). "
+            "Test de niveau gratuit sur rendez-vous."
+        )
+    else:
+        biz = (db.get_workspace(ws_id).get("name") or "Notre entreprise").strip()
+        default_ctx = f"{biz}. Réponds poliment, de manière claire et concise aux prospects, et propose une prise de rendez-vous."
     return {
         "provider": provider,
         "has_key": bool(raw_key),
@@ -32,8 +42,9 @@ def get_ai_config(include_secret: bool = False) -> Dict[str, Any]:
     }
 
 
-def save_ai_config(provider: str, api_key: str, business_context: str, clear_api_key: bool = False) -> Dict[str, Any]:
-    existing = get_ai_config(include_secret=True)
+def save_ai_config(provider: str, api_key: str, business_context: str, clear_api_key: bool = False, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    existing = get_ai_config(include_secret=True, workspace_id=ws_id)
     key_in = (api_key or "").strip()
     if clear_api_key:
         enc_key = ""
@@ -44,18 +55,19 @@ def save_ai_config(provider: str, api_key: str, business_context: str, clear_api
 
     with db.get_conn() as conn:
         for k, v in [
-            ("ai_provider", (provider or "builtin").strip()),
-            ("ai_api_key", enc_key),
-            ("ai_business_context", (business_context or "").strip()),
+            (_ai_skey(ws_id, "ai_provider"), (provider or "builtin").strip()),
+            (_ai_skey(ws_id, "ai_api_key"), enc_key),
+            (_ai_skey(ws_id, "ai_business_context"), (business_context or "").strip()),
         ]:
             conn.execute(
                 "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (k, v),
             )
-    return get_ai_config(include_secret=False)
+    return get_ai_config(include_secret=False, workspace_id=ws_id)
 
 
-def _builtin_smart_reply(contact_name: str, messages: List[Dict[str, Any]], goal: str, booking_url: str) -> str:
+def _builtin_smart_reply(contact_name: str, messages: List[Dict[str, Any]], goal: str, booking_url: str, workspace_id: int = 1) -> str:
+    ws_id = max(1, int(workspace_id or 1))
     first = (contact_name or "").strip().split(" ")[0] or ""
     greet = f"Bonjour {first} 👋" if first else "Bonjour 👋"
 
@@ -64,6 +76,16 @@ def _builtin_smart_reply(contact_name: str, messages: List[Dict[str, Any]], goal
         if not m.get("from_me"):
             last_in = (m.get("body") or "").lower()
             break
+
+    if ws_id > 1:
+        biz = (db.get_workspace(ws_id).get("name") or "notre équipe").strip()
+        if goal == "relance":
+            return f"{greet}\nJe reviens vers vous suite à notre dernier échange avec {biz}. Souhaitez-vous réserver un créneau rapide cette semaine ? 👉 {booking_url}"
+        if any(w in last_in for w in ["prix", "tarif", "combien", "coût", "cout", "frais", "payer", "fcfa", "devis"]):
+            return f"{greet}\nMerci pour votre intérêt pour {biz} ! Pour vous communiquer la meilleure offre adaptée à votre besoin, pouvons-nous échanger ou fixer un court rendez-vous ? 👉 {booking_url}"
+        if any(w in last_in for w in ["heure", "horaire", "où", "ou ", "adresse", "lieu", "dispo"]):
+            return f"{greet}\nAvec plaisir ! Vous pouvez consulter nos créneaux disponibles et choisir l'heure qui vous convient ici : {booking_url}"
+        return f"{greet}\nMerci pour votre message à {biz} ! Comment puis-je vous aider concrètement ? Vous pouvez aussi prendre rendez-vous directement ici : {booking_url}"
 
     if goal == "relance":
         return (
@@ -131,8 +153,10 @@ def suggest_reply(
     messages: List[Dict[str, Any]],
     goal: str = "repondre",
     booking_url: str = "http://127.0.0.1:5050/rdv",
+    workspace_id: int = 1,
 ) -> Dict[str, Any]:
-    cfg = get_ai_config(include_secret=True)
+    ws_id = max(1, int(workspace_id or 1))
+    cfg = get_ai_config(include_secret=True, workspace_id=ws_id)
     provider = cfg.get("provider") or "builtin"
     api_key = cfg.get("api_key") or ""
     biz_ctx = cfg.get("business_context") or ""
@@ -207,7 +231,7 @@ def suggest_reply(
             fallback_warning = "Erreur réseau OpenAI — bascule sur le moteur local."
             logger.warning("OpenAI API exception: %s", exc)
 
-    reply = _builtin_smart_reply(contact_name, messages, goal, booking_url)
+    reply = _builtin_smart_reply(contact_name, messages, goal, booking_url, workspace_id=ws_id)
     res: Dict[str, Any] = {"ok": True, "engine": "builtin", "reply": reply}
     if fallback_warning:
         res["warning"] = fallback_warning

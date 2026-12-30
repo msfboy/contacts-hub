@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 import openpyxl
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session, url_for
+from werkzeug.utils import secure_filename
 
 import ai_assistant
 import attio_hub
@@ -122,6 +123,23 @@ def _public_ws_id() -> int:
     except Exception:
         pass
     return _active_ws_id()
+
+
+def _record_in_workspace(table: str, rec_id: int, ws_id: int) -> bool:
+    """Anti-IDOR ownership guard: verify a row belongs to ws_id."""
+    allowed = {
+        "contacts", "contact_tasks", "smart_segments", "sequences", "smtp_accounts",
+        "student_payments", "appointments", "quotes", "vip_events", "catalog_items",
+        "privilege_vouchers", "b2b_partners", "wa_agent_logs", "email_logs",
+    }
+    if table not in allowed:
+        return False
+    with db.get_conn() as conn:
+        row = conn.execute(
+            f"SELECT 1 FROM {table} WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (int(rec_id), max(1, int(ws_id or 1))),
+        ).fetchone()
+    return row is not None
 
 
 def _can_view_protected_doc(doc_ws_id: int, expected_token: str) -> bool:
@@ -1302,6 +1320,11 @@ def api_update_contact(contact_id: int):
     now = datetime.now().isoformat(timespec="seconds")
 
     with db.get_conn() as conn:
+        if not conn.execute(
+            "SELECT 1 FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (contact_id, _active_ws_id()),
+        ).fetchone():
+            return jsonify({"error": "Contact introuvable."}), 404
         try:
             conn.execute(
                 """
@@ -1309,7 +1332,7 @@ def api_update_contact(contact_id: int):
                     email = ?, first_name = ?, last_name = ?, full_name = ?,
                     phone = ?, company = ?, role = ?, tags = ?, notes = ?,
                     status = ?, deal_value = ?, email_type = ?, updated_at = ?
-                WHERE id = ?
+                WHERE id = ? AND COALESCE(workspace_id, 1) = ?
                 """,
                 (
                     email, first_name, last_name, full_name,
@@ -1318,7 +1341,7 @@ def api_update_contact(contact_id: int):
                     (data.get("role") or "").strip(),
                     db.clean_contact_tags(data.get("tags") or ""),
                     (data.get("notes") or "").strip(),
-                    status, deal_value, email_type, now, contact_id,
+                    status, deal_value, email_type, now, contact_id, _active_ws_id(),
                 ),
             )
         except Exception as exc:
@@ -1328,6 +1351,9 @@ def api_update_contact(contact_id: int):
 
 @app.route("/api/contacts/<int:contact_id>/deal", methods=["PUT"])
 def api_update_contact_deal(contact_id: int):
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("contacts", contact_id, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     try:
         deal_value = max(0.0, float(data.get("deal_value") or 0))
@@ -1336,8 +1362,8 @@ def api_update_contact_deal(contact_id: int):
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "UPDATE contacts SET deal_value = ?, updated_at = ? WHERE id = ?",
-            (deal_value, now, contact_id),
+            "UPDATE contacts SET deal_value = ?, updated_at = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (deal_value, now, contact_id, ws_id),
         )
         conn.execute(
             "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
@@ -1348,13 +1374,20 @@ def api_update_contact_deal(contact_id: int):
 
 @app.route("/api/contacts/<int:contact_id>", methods=["DELETE"])
 def api_delete_contact(contact_id: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+        cur = conn.execute(
+            "DELETE FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (contact_id, ws_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Contact introuvable."}), 404
     return jsonify({"ok": True})
 
 
 @app.route("/api/contacts/bulk", methods=["POST"])
 def api_bulk_contacts():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     action = data.get("action")
     ids = data.get("ids") or []
@@ -1365,38 +1398,42 @@ def api_bulk_contacts():
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         if action == "delete":
-            conn.execute(f"DELETE FROM contacts WHERE id IN ({placeholders})", ids)
-            return jsonify({"ok": True, "affected": len(ids)})
+            cur = conn.execute(
+                f"DELETE FROM contacts WHERE id IN ({placeholders}) AND COALESCE(workspace_id, 1) = ?",
+                list(ids) + [ws_id],
+            )
+            return jsonify({"ok": True, "affected": cur.rowcount})
         if action == "add_tag":
             tag = (data.get("tag") or "").strip()
             if not tag:
                 return jsonify({"error": "Tag requis."}), 400
             rows = conn.execute(
-                f"SELECT id, tags FROM contacts WHERE id IN ({placeholders})", ids
+                f"SELECT id, tags FROM contacts WHERE id IN ({placeholders}) AND COALESCE(workspace_id, 1) = ?",
+                list(ids) + [ws_id],
             ).fetchall()
             for r in rows:
                 merged = db.merge_tags(r["tags"], tag)
                 conn.execute(
-                    "UPDATE contacts SET tags = ?, updated_at = ? WHERE id = ?",
-                    (merged, now, r["id"]),
+                    "UPDATE contacts SET tags = ?, updated_at = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+                    (merged, now, r["id"], ws_id),
                 )
             return jsonify({"ok": True, "affected": len(rows)})
         if action == "set_status":
             status = (data.get("status") or "").strip().lower()
             if status not in db.VALID_STATUSES:
                 return jsonify({"error": "Statut invalide."}), 400
-            conn.execute(
-                f"UPDATE contacts SET status = ?, updated_at = ? WHERE id IN ({placeholders})",
-                [status, now] + ids,
+            cur = conn.execute(
+                f"UPDATE contacts SET status = ?, updated_at = ? WHERE id IN ({placeholders}) AND COALESCE(workspace_id, 1) = ?",
+                [status, now] + list(ids) + [ws_id],
             )
-            return jsonify({"ok": True, "affected": len(ids)})
+            return jsonify({"ok": True, "affected": cur.rowcount})
         if action == "assign":
             rep = (data.get("assigned_to") or "").strip()[:80]
-            conn.execute(
-                f"UPDATE contacts SET assigned_to = ?, updated_at = ? WHERE id IN ({placeholders})",
-                [rep, now] + ids,
+            cur = conn.execute(
+                f"UPDATE contacts SET assigned_to = ?, updated_at = ? WHERE id IN ({placeholders}) AND COALESCE(workspace_id, 1) = ?",
+                [rep, now] + list(ids) + [ws_id],
             )
-            return jsonify({"ok": True, "affected": len(ids)})
+            return jsonify({"ok": True, "affected": cur.rowcount})
 
     return jsonify({"error": "Action inconnue."}), 400
 
@@ -1406,7 +1443,7 @@ def api_bulk_contacts():
 
 @app.route("/api/enrich/auto", methods=["POST"])
 def api_enrich_auto():
-    res = enrichment.run_auto_enrichment()
+    res = enrichment.run_auto_enrichment(workspace_id=_active_ws_id())
     return jsonify(res)
 
 
@@ -1929,7 +1966,7 @@ def api_gdrive_import_link():
             extra_tag=extra_tag,
             workspace_id=_active_ws_id(),
         )
-        enrichment.run_auto_enrichment()
+        enrichment.run_auto_enrichment(workspace_id=_active_ws_id())
         return jsonify({"ok": True, "filename": fname, "summary": summary})
     except Exception as exc:
         return jsonify({"error": f"Erreur lors de l'analyse du fichier : {exc}"}), 400
@@ -2503,13 +2540,32 @@ def api_test_smtp():
 _FLYER_ALLOWED_EXT = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
 
 
-def _flyers_dir() -> str:
-    d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "flyers")
+def _flyers_dir(workspace_id: int = 1) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    if ws_id == 1:
+        d = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "flyers")
+    else:
+        d = os.path.join(db.DATA_DIR, "uploads", f"flyers_ws_{ws_id}")
     os.makedirs(d, exist_ok=True)
     return d
 
 
-def _resolve_safe_flyer_path(filename: str) -> str | None:
+def _flyer_public_url(filename: str, workspace_id: int = 1) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return f"/static/flyers/{filename}" if ws_id == 1 else f"/uploads/flyers/{ws_id}/{filename}"
+
+
+@app.route("/uploads/flyers/<int:ws_id>/<path:filename>", methods=["GET"])
+def public_workspace_flyer(ws_id: int, filename: str):
+    if int(ws_id) < 2:
+        return "Introuvable.", 404
+    fp = _resolve_safe_flyer_path(filename, workspace_id=int(ws_id))
+    if not fp:
+        return "Flyer introuvable.", 404
+    return send_file(fp)
+
+
+def _resolve_safe_flyer_path(filename: str, workspace_id: int = 1) -> str | None:
     raw = (filename or "").strip()
     if not raw or "/" in raw or "\\" in raw or ".." in raw:
         return None
@@ -2519,7 +2575,7 @@ def _resolve_safe_flyer_path(filename: str) -> str | None:
     ext = os.path.splitext(safe)[1].lower()
     if ext not in _FLYER_ALLOWED_EXT:
         return None
-    fdir = os.path.realpath(_flyers_dir())
+    fdir = os.path.realpath(_flyers_dir(workspace_id))
     full = os.path.realpath(os.path.join(fdir, safe))
     if not full.startswith(fdir + os.sep) or not os.path.isfile(full):
         return None
@@ -2533,7 +2589,8 @@ def _flyer_label(filename: str) -> str:
 
 @app.route("/api/emailing/flyers", methods=["GET"])
 def api_list_emailing_flyers():
-    fdir = _flyers_dir()
+    ws_id = _active_ws_id()
+    fdir = _flyers_dir(ws_id)
     items = []
     for fn in sorted(os.listdir(fdir)):
         ext = os.path.splitext(fn)[1].lower()
@@ -2545,7 +2602,7 @@ def api_list_emailing_flyers():
         items.append({
             "filename": fn,
             "label": _flyer_label(fn),
-            "url": f"/static/flyers/{fn}",
+            "url": _flyer_public_url(fn, ws_id),
             "is_image": ext in (".jpg", ".jpeg", ".png", ".webp"),
             "size_kb": max(1, round(os.path.getsize(full) / 1024)),
         })
@@ -2554,6 +2611,7 @@ def api_list_emailing_flyers():
 
 @app.route("/api/emailing/flyers/upload", methods=["POST"])
 def api_upload_emailing_flyer():
+    ws_id = _active_ws_id()
     f = request.files.get("file")
     if not f or not f.filename:
         return jsonify({"ok": False, "error": "Aucun fichier sélectionné."}), 400
@@ -2566,14 +2624,14 @@ def api_upload_emailing_flyer():
         return jsonify({"ok": False, "error": "Fichier vide."}), 400
     if len(raw) > 8 * 1024 * 1024:
         return jsonify({"ok": False, "error": "Fichier trop volumineux (max 8 Mo)."}), 400
-    dest = os.path.join(_flyers_dir(), safe)
+    dest = os.path.join(_flyers_dir(ws_id), safe)
     with open(dest, "wb") as out_f:
         out_f.write(raw)
     return jsonify({
         "ok": True,
         "filename": safe,
         "label": _flyer_label(safe),
-        "url": f"/static/flyers/{safe}",
+        "url": _flyer_public_url(safe, ws_id),
         "is_image": ext in (".jpg", ".jpeg", ".png", ".webp"),
         "size_kb": max(1, round(len(raw) / 1024)),
     }), 201
@@ -2581,11 +2639,12 @@ def api_upload_emailing_flyer():
 
 @app.route("/api/emailing/spam-check", methods=["POST"])
 def api_emailing_spam_check():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     flyer_fn = (data.get("flyer_filename") or "").strip()
     flyer_kb = 0
     if flyer_fn:
-        fp = _resolve_safe_flyer_path(flyer_fn)
+        fp = _resolve_safe_flyer_path(flyer_fn, workspace_id=ws_id)
         if fp:
             flyer_kb = max(1, round(os.path.getsize(fp) / 1024))
     res = campaigns.analyze_spam_risk(
@@ -2733,12 +2792,12 @@ def api_send_campaign():
     attachment_path: str | None = None
     embed_flyer_url: str | None = None
     if flyer_filename:
-        attachment_path = _resolve_safe_flyer_path(flyer_filename)
+        attachment_path = _resolve_safe_flyer_path(flyer_filename, workspace_id=ws_id)
         if not attachment_path:
             return jsonify({"error": "Flyer introuvable ou format non autorisé."}), 400
         ext_low = os.path.splitext(flyer_filename)[1].lower()
         if ext_low in (".jpg", ".jpeg", ".png", ".webp"):
-            embed_flyer_url = f"{_public_base_url(ws_id)}/static/flyers/{flyer_filename}"
+            embed_flyer_url = f"{_public_base_url(ws_id)}{_flyer_public_url(flyer_filename, ws_id)}"
 
     try:
         res = services.send_campaign_smtp(
@@ -3183,6 +3242,9 @@ def api_enroll_sequence(sid: int):
     now = datetime.now().isoformat(timespec="seconds")
     enrolled = 0
 
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("sequences", sid, ws_id):
+        return jsonify({"error": "Séquence introuvable."}), 404
     with db.get_conn() as conn:
         for c in eligible:
             cur = conn.execute(
@@ -3200,8 +3262,9 @@ def api_enroll_sequence(sid: int):
 
 @app.route("/api/sequences/run-now", methods=["POST"])
 def api_run_sequences_now():
+    ws_id = _active_ws_id()
     res = campaigns.process_due_sequences(
-        max_batch=15, apply_delay=False, base_url=request.host_url.rstrip("/")
+        max_batch=15, apply_delay=False, base_url=_public_base_url(ws_id), workspace_id=ws_id
     )
     return jsonify(res)
 
@@ -3229,14 +3292,27 @@ def api_check_sequence_replies():
 
 @app.route("/api/emailing/logs", methods=["GET"])
 def api_emailing_logs():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
         rows = [
             dict(r)
-            for r in conn.execute("SELECT * FROM email_logs ORDER BY id DESC LIMIT 150").fetchall()
+            for r in conn.execute(
+                "SELECT * FROM email_logs WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT 150",
+                (ws_id,),
+            ).fetchall()
         ]
-        total_sent = conn.execute("SELECT COUNT(*) FROM email_logs WHERE status = 'sent'").fetchone()[0]
-        total_opened = conn.execute("SELECT COUNT(*) FROM email_logs WHERE opened_count > 0").fetchone()[0]
-        total_failed = conn.execute("SELECT COUNT(*) FROM email_logs WHERE status = 'failed'").fetchone()[0]
+        total_sent = conn.execute(
+            "SELECT COUNT(*) FROM email_logs WHERE status = 'sent' AND COALESCE(workspace_id, 1) = ?",
+            (ws_id,),
+        ).fetchone()[0]
+        total_opened = conn.execute(
+            "SELECT COUNT(*) FROM email_logs WHERE opened_count > 0 AND COALESCE(workspace_id, 1) = ?",
+            (ws_id,),
+        ).fetchone()[0]
+        total_failed = conn.execute(
+            "SELECT COUNT(*) FROM email_logs WHERE status = 'failed' AND COALESCE(workspace_id, 1) = ?",
+            (ws_id,),
+        ).fetchone()[0]
     open_rate = round((total_opened / total_sent) * 100, 1) if total_sent > 0 else 0.0
     return jsonify({
         "summary": {
@@ -3313,8 +3389,12 @@ def api_crm_pipeline_move():
 
 @app.route("/api/contacts/<int:cid>/profile", methods=["GET"])
 def api_contact_profile(cid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        row = conn.execute("SELECT * FROM contacts WHERE id = ?", (cid,)).fetchone()
+        row = conn.execute(
+            "SELECT * FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (cid, ws_id),
+        ).fetchone()
         if not row:
             return jsonify({"error": "Contact introuvable."}), 404
         activities = [
@@ -3352,6 +3432,9 @@ def api_contact_profile(cid: int):
 
 @app.route("/api/contacts/<int:cid>/activities", methods=["POST"])
 def api_add_activity(cid: int):
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     kind = (data.get("kind") or "note").strip().lower()
     content = (data.get("content") or "").strip()
@@ -3363,14 +3446,18 @@ def api_add_activity(cid: int):
             "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, ?, ?, ?)",
             (cid, kind, content, now),
         )
-        conn.execute("UPDATE contacts SET last_contacted_at = ?, updated_at = ? WHERE id = ?", (now, now, cid))
+        conn.execute(
+            "UPDATE contacts SET last_contacted_at = ?, updated_at = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (now, now, cid, ws_id),
+        )
     return jsonify({"ok": True}), 201
 
 
 @app.route("/api/crm/tasks", methods=["GET"])
 def api_list_tasks():
+    ws_id = _active_ws_id()
     only_open = request.args.get("only_open", "").lower() in ("1", "true")
-    where = "WHERE t.done = 0" if only_open else ""
+    where = "WHERE COALESCE(t.workspace_id, 1) = ?" + (" AND t.done = 0" if only_open else "")
     with db.get_conn() as conn:
         rows = [
             dict(r)
@@ -3382,7 +3469,8 @@ def api_list_tasks():
                 {where}
                 ORDER BY t.done ASC, t.due_date ASC, t.id DESC
                 LIMIT 150
-                """
+                """,
+                (ws_id,),
             ).fetchall()
         ]
     return jsonify({"items": rows})
@@ -3390,8 +3478,11 @@ def api_list_tasks():
 
 @app.route("/api/crm/tasks", methods=["POST"])
 def api_create_task():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     title = (data.get("title") or "").strip()
     due_date = (data.get("due_date") or datetime.now().strftime("%Y-%m-%d")).strip()
     if not title:
@@ -3399,30 +3490,49 @@ def api_create_task():
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO contact_tasks (contact_id, title, due_date, done, created_at) VALUES (?, ?, ?, 0, ?)",
-            (cid, title, due_date, now),
+            "INSERT INTO contact_tasks (contact_id, title, due_date, done, workspace_id, created_at) VALUES (?, ?, ?, 0, ?, ?)",
+            (cid, title, due_date, ws_id, now),
         )
     return jsonify({"ok": True}), 201
 
 
 @app.route("/api/crm/tasks/<int:tid>/toggle", methods=["POST"])
 def api_toggle_task(tid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("UPDATE contact_tasks SET done = CASE WHEN done = 1 THEN 0 ELSE 1 END WHERE id = ?", (tid,))
+        cur = conn.execute(
+            "UPDATE contact_tasks SET done = CASE WHEN done = 1 THEN 0 ELSE 1 END WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (tid, ws_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Tâche introuvable."}), 404
     return jsonify({"ok": True})
 
 
 @app.route("/api/crm/tasks/<int:tid>", methods=["DELETE"])
 def api_delete_task(tid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM contact_tasks WHERE id = ?", (tid,))
+        cur = conn.execute(
+            "DELETE FROM contact_tasks WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (tid, ws_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Tâche introuvable."}), 404
     return jsonify({"ok": True})
 
 
 @app.route("/api/crm/segments", methods=["GET"])
 def api_list_segments():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM smart_segments ORDER BY id DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM smart_segments WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
     items = []
     for r in rows:
         try:
@@ -3440,6 +3550,7 @@ def api_list_segments():
             country=flt.get("country", ""),
             min_score=int(flt.get("min_score") or 0),
             has_phone=bool(flt.get("has_phone", False)),
+            workspace_id=ws_id,
             page=1,
             per_page=1,
         )
@@ -3455,6 +3566,7 @@ def api_list_segments():
 
 @app.route("/api/crm/segments", methods=["POST"])
 def api_create_segment():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     filters = data.get("filters") or {}
@@ -3463,16 +3575,22 @@ def api_create_segment():
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO smart_segments (name, filters_json, created_at) VALUES (?, ?, ?)",
-            (name, json.dumps(filters, ensure_ascii=False), now),
+            "INSERT INTO smart_segments (name, filters_json, workspace_id, created_at) VALUES (?, ?, ?, ?)",
+            (name, json.dumps(filters, ensure_ascii=False), ws_id, now),
         )
     return jsonify({"ok": True}), 201
 
 
 @app.route("/api/crm/segments/<int:sid>", methods=["DELETE"])
 def api_delete_segment(sid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM smart_segments WHERE id = ?", (sid,))
+        cur = conn.execute(
+            "DELETE FROM smart_segments WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (sid, ws_id),
+        )
+        if cur.rowcount == 0:
+            return jsonify({"error": "Segment introuvable."}), 404
     return jsonify({"ok": True})
 
 
@@ -4376,6 +4494,8 @@ def api_payments_create():
 
 @app.route("/api/payments/<int:pid>", methods=["DELETE"])
 def api_payments_delete(pid: int):
+    if not _record_in_workspace("student_payments", pid, _active_ws_id()):
+        return jsonify({"error": "Paiement introuvable."}), 404
     return jsonify(payments_hub.delete_payment(pid))
 
 
@@ -4437,9 +4557,12 @@ def view_payment_receipt(pid: int):
 
 @app.route("/api/payments/<int:pid>/send-whatsapp", methods=["POST"])
 def api_payment_send_wa(pid: int):
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("student_payments", pid, ws_id):
+        return jsonify({"error": "Paiement introuvable."}), 404
     data = payments_hub.get_receipt_data(pid)
     tok = ((data or {}).get("payment") or {}).get("access_token") or ""
-    url = f"{request.host_url.rstrip('/')}/receipt/{pid}" + (f"?t={tok}" if tok else "")
+    url = f"{_public_base_url(ws_id)}/receipt/{pid}" + (f"?t={tok}" if tok else "")
     res = payments_hub.send_receipt_via_whatsapp(pid, url)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -4450,21 +4573,23 @@ def api_payment_send_wa(pid: int):
 
 @app.route("/api/radar/config", methods=["GET", "POST"])
 def api_radar_config():
+    ws_id = _active_ws_id()
     if request.method == "POST":
         data = request.get_json(force=True, silent=True) or {}
-        local_radar.save_gmaps_key(data.get("google_maps_api_key") or "")
-        return jsonify({"ok": True, "has_gmaps_key": bool(local_radar.get_gmaps_key())})
-    return jsonify({"has_gmaps_key": bool(local_radar.get_gmaps_key())})
+        local_radar.save_gmaps_key(data.get("google_maps_api_key") or "", workspace_id=ws_id)
+        return jsonify({"ok": True, "has_gmaps_key": bool(local_radar.get_gmaps_key(workspace_id=ws_id))})
+    return jsonify({"has_gmaps_key": bool(local_radar.get_gmaps_key(workspace_id=ws_id))})
 
 
 @app.route("/api/radar/search", methods=["POST"])
 def api_radar_search():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     keyword = (data.get("keyword") or "hotel").strip()
     city = (data.get("city") or "Lomé, Togo").strip()
     engine = (data.get("engine") or "osm").strip()
     enrich = bool(data.get("enrich_emails", False))
-    res = local_radar.search_local_businesses(keyword=keyword, city=city, engine=engine, enrich_emails=enrich)
+    res = local_radar.search_local_businesses(keyword=keyword, city=city, engine=engine, enrich_emails=enrich, workspace_id=ws_id)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
     return jsonify(res)
@@ -4582,19 +4707,22 @@ def api_goafrica_sync_crm():
 
 @app.route("/api/ai/config", methods=["GET", "POST"])
 def api_ai_config():
+    ws_id = _active_ws_id()
     if request.method == "POST":
         data = request.get_json(force=True, silent=True) or {}
         cfg = ai_assistant.save_ai_config(
             data.get("provider") or "builtin",
             data.get("api_key") or "",
             data.get("business_context") or "",
+            workspace_id=ws_id,
         )
         return jsonify({"ok": True, "config": cfg})
-    return jsonify(ai_assistant.get_ai_config(include_secret=False))
+    return jsonify(ai_assistant.get_ai_config(include_secret=False, workspace_id=ws_id))
 
 
 @app.route("/api/ai/suggest-wa", methods=["POST"])
 def api_ai_suggest_wa():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     phone = (data.get("phone") or "").strip()
     jid = (data.get("jid") or "").strip()
@@ -4602,8 +4730,9 @@ def api_ai_suggest_wa():
     name = (data.get("contact_name") or "").strip()
     goal = (data.get("goal") or "repondre").strip()
     msgs = wa_client.list_messages(phone=phone, jid=jid, contact_id=int(cid) if cid else None)
-    booking_url = f"{request.host_url.rstrip('/')}/rdv"
-    res = ai_assistant.suggest_reply(contact_name=name, messages=msgs, goal=goal, booking_url=booking_url)
+    ws_slug = (db.get_workspace(ws_id).get("slug") or "").strip()
+    booking_url = f"{_public_base_url(ws_id)}/c/{ws_slug}/rdv" if ws_id > 1 and ws_slug else f"{_public_base_url(ws_id)}/rdv"
+    res = ai_assistant.suggest_reply(contact_name=name, messages=msgs, goal=goal, booking_url=booking_url, workspace_id=ws_id)
     return jsonify(res)
 
 
@@ -4734,6 +4863,8 @@ def api_appointments_list():
 
 @app.route("/api/appointments/<int:aid>/status", methods=["POST"])
 def api_appointment_status(aid: int):
+    if not _record_in_workspace("appointments", aid, _active_ws_id()):
+        return jsonify({"error": "Rendez-vous introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     res = booking_hub.update_appointment_status(aid, data.get("status") or "confirmed")
     if not res.get("ok"):
@@ -4743,6 +4874,8 @@ def api_appointment_status(aid: int):
 
 @app.route("/api/appointments/<int:aid>/remind-wa", methods=["POST"])
 def api_appointment_remind_wa(aid: int):
+    if not _record_in_workspace("appointments", aid, _active_ws_id()):
+        return jsonify({"error": "Rendez-vous introuvable."}), 404
     res = booking_hub.send_appointment_reminder_wa(aid)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -5362,7 +5495,7 @@ def api_prospecting_import():
         source_ref="b2b_web",
         extra_tag=tag,
     )
-    enrichment.run_auto_enrichment()
+    enrichment.run_auto_enrichment(workspace_id=_active_ws_id())
     return jsonify(summary), 201
 
 
@@ -5506,6 +5639,8 @@ def public_quote_view(qid: int):
 
 @app.route("/api/quotes/<int:qid>/convert", methods=["POST"])
 def api_convert_quote(qid: int):
+    if not _record_in_workspace("quotes", qid, _active_ws_id()):
+        return jsonify({"error": "Devis introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     res = quotes_hub.convert_quote_to_payment(
         qid=qid,
@@ -5520,9 +5655,12 @@ def api_convert_quote(qid: int):
 
 @app.route("/api/quotes/<int:qid>/send-wa", methods=["POST"])
 def api_send_quote_wa(qid: int):
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("quotes", qid, ws_id):
+        return jsonify({"error": "Devis introuvable."}), 404
     data = quotes_hub.get_quote_data(qid)
     tok = ((data or {}).get("quote") or {}).get("access_token") or ""
-    base = _public_base_url(_active_ws_id())
+    base = _public_base_url(ws_id)
     quote_url = f"{base}/quote/{qid}" + (f"?t={tok}" if tok else "")
     res = quotes_hub.send_quote_via_whatsapp(qid, quote_url=quote_url)
     if not res.get("ok"):
@@ -5532,6 +5670,8 @@ def api_send_quote_wa(qid: int):
 
 @app.route("/api/quotes/<int:qid>", methods=["DELETE"])
 def api_delete_quote(qid: int):
+    if not _record_in_workspace("quotes", qid, _active_ws_id()):
+        return jsonify({"error": "Devis introuvable."}), 404
     return jsonify(quotes_hub.delete_quote(qid))
 
 
@@ -5839,13 +5979,16 @@ def api_email_send_direct():
 
 @app.route("/api/contacts/<int:cid>/assign", methods=["POST"])
 def api_assign_contact(cid: int):
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     rep = (data.get("assigned_to") or "").strip()[:80]
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
         conn.execute(
-            "UPDATE contacts SET assigned_to = ?, updated_at = ? WHERE id = ?",
-            (rep, now, cid),
+            "UPDATE contacts SET assigned_to = ?, updated_at = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (rep, now, cid, ws_id),
         )
         conn.execute(
             "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
@@ -6078,6 +6221,8 @@ def api_event_current():
 
 @app.route("/api/events/<int:event_id>", methods=["POST"])
 def api_event_update(event_id: int):
+    if not _record_in_workspace("vip_events", event_id, _active_ws_id()):
+        return jsonify({"error": "Événement introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     ev = events_hub.update_event(event_id, data)
     return jsonify({"ok": True, "event": ev})
@@ -6085,6 +6230,14 @@ def api_event_update(event_id: int):
 
 @app.route("/api/events/registrations/<int:reg_id>/confirm-payment", methods=["POST"])
 def api_event_confirm_payment(reg_id: int):
+    ws_id = _active_ws_id()
+    with db.get_conn() as conn:
+        ok_reg = conn.execute(
+            "SELECT 1 FROM event_registrations r JOIN vip_events e ON e.id = r.event_id WHERE r.id = ? AND COALESCE(e.workspace_id, 1) = ?",
+            (reg_id, ws_id),
+        ).fetchone()
+    if not ok_reg:
+        return jsonify({"ok": False, "error": "Inscription introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     res = events_hub.confirm_registration_payment(reg_id, payment_ref=data.get("payment_ref") or "")
     if not res.get("ok"):
@@ -6094,6 +6247,8 @@ def api_event_confirm_payment(reg_id: int):
 
 @app.route("/api/events/<int:event_id>/remind-pending", methods=["POST"])
 def api_event_remind_pending(event_id: int):
+    if not _record_in_workspace("vip_events", event_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Événement introuvable."}), 404
     res = events_hub.remind_pending_registrations(event_id, public_base_url=_public_base_url(_active_ws_id()))
     if not res.get("ok"):
         return jsonify(res), 400
@@ -6102,6 +6257,8 @@ def api_event_remind_pending(event_id: int):
 
 @app.route("/api/events/<int:event_id>/remind-j1", methods=["POST"])
 def api_event_remind_j1(event_id: int):
+    if not _record_in_workspace("vip_events", event_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Événement introuvable."}), 404
     res = events_hub.remind_confirmed_j1(event_id, public_base_url=_public_base_url(_active_ws_id()))
     if not res.get("ok"):
         return jsonify(res), 400
@@ -6110,6 +6267,8 @@ def api_event_remind_j1(event_id: int):
 
 @app.route("/api/events/<int:event_id>/export", methods=["GET"])
 def api_event_export(event_id: int):
+    if not _record_in_workspace("vip_events", event_id, _active_ws_id()):
+        return jsonify({"error": "Événement introuvable."}), 404
     raw = events_hub.export_event_xlsx(event_id)
     if not raw:
         return jsonify({"error": "Événement introuvable."}), 404
@@ -6375,6 +6534,8 @@ def public_catalog_download(token: str):
 
 @app.route("/api/catalog/items/<int:item_id>/upload-pdf", methods=["POST"])
 def api_catalog_upload_pdf(item_id: int):
+    if not _record_in_workspace("catalog_items", item_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Article introuvable."}), 404
     f = request.files.get("file")
     if not f:
         return jsonify({"ok": False, "error": "Fichier PDF/EPUB manquant."}), 400
@@ -6387,6 +6548,8 @@ def api_catalog_upload_pdf(item_id: int):
 
 @app.route("/api/catalog/items/<int:item_id>/upload-image", methods=["POST"])
 def api_catalog_upload_image(item_id: int):
+    if not _record_in_workspace("catalog_items", item_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Article introuvable."}), 404
     f = request.files.get("file")
     if not f:
         return jsonify({"ok": False, "error": "Fichier image manquant."}), 400
@@ -6445,6 +6608,8 @@ def api_catalog_items():
 
 @app.route("/api/catalog/items/<int:item_id>", methods=["PUT", "DELETE"])
 def api_catalog_item_detail(item_id: int):
+    if not _record_in_workspace("catalog_items", item_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Article introuvable."}), 404
     if request.method == "DELETE":
         return jsonify(catalog_hub.delete_item(item_id))
     data = request.get_json(force=True, silent=True) or {}
@@ -6523,6 +6688,8 @@ def api_scorpion_vouchers_generate():
 
 @app.route("/api/scorpion/vouchers/<int:vid>/checkin", methods=["POST"])
 def api_scorpion_voucher_checkin(vid: int):
+    if not _record_in_workspace("privilege_vouchers", vid, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Bon introuvable."}), 404
     data = request.get_json(force=True, silent=True) or {}
     res = catalog_hub.checkin_voucher(vid, send_bonus_data=bool(data.get("send_bonus_data", True)))
     if not res.get("ok"):
@@ -6750,6 +6917,8 @@ def api_growth_partners():
 
 @app.route("/api/growth/partners/<int:pid>", methods=["PUT", "DELETE"])
 def api_growth_partner_detail(pid: int):
+    if not _record_in_workspace("b2b_partners", pid, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Partenaire introuvable."}), 404
     if request.method == "DELETE":
         return jsonify(growth_pack.delete_partner(pid))
     data = request.get_json(force=True, silent=True) or {}
@@ -7437,6 +7606,8 @@ def api_future_wa_agent_simulate():
 
 @app.route("/api/future/wa-agent/drafts/<int:log_id>/approve", methods=["POST"])
 def api_future_wa_agent_approve(log_id: int):
+    if not _record_in_workspace("wa_agent_logs", log_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Brouillon introuvable."}), 404
     data = request.get_json(silent=True) or {}
     edited = data.get("reply_text") if "reply_text" in data else None
     res = future_lab.approve_wa_agent_draft(log_id, edited_reply=edited)
@@ -7448,6 +7619,8 @@ def api_future_wa_agent_approve(log_id: int):
 
 @app.route("/api/future/wa-agent/drafts/<int:log_id>/dismiss", methods=["POST"])
 def api_future_wa_agent_dismiss(log_id: int):
+    if not _record_in_workspace("wa_agent_logs", log_id, _active_ws_id()):
+        return jsonify({"ok": False, "error": "Brouillon introuvable."}), 404
     res = future_lab.dismiss_wa_agent_draft(log_id)
     return jsonify(res)
 
