@@ -139,9 +139,9 @@ def ensure_bootcamp_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
         if row:
             return _hydrate_event(dict(row))
         now = _now()
-        cur = conn.execute(
+        conn.execute(
             """
-            INSERT INTO vip_events (
+            INSERT OR IGNORE INTO vip_events (
                 slug, title, subtitle, event_date, event_time, location,
                 price, pro_price, currency, capacity, flyer_url, contact_phones,
                 speakers_json, perks_json, trial_days, workspace_id, created_at
@@ -167,8 +167,8 @@ def ensure_bootcamp_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
                 now,
             ),
         )
-        row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return _hydrate_event(dict(row2))
+        row2 = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (slug,)).fetchone()
+        return _hydrate_event(dict(row2)) if row2 else {}
 
 
 def _workshop_avance_2027_defaults() -> Dict[str, Any]:
@@ -210,9 +210,9 @@ def ensure_workshop_avance_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
         if row:
             return _hydrate_event(dict(row))
         now = _now()
-        cur = conn.execute(
+        conn.execute(
             """
-            INSERT INTO vip_events (
+            INSERT OR IGNORE INTO vip_events (
                 slug, title, subtitle, event_date, event_time, location,
                 price, pro_price, currency, capacity, flyer_url, contact_phones,
                 speakers_json, perks_json, trial_days, workspace_id, created_at
@@ -227,8 +227,8 @@ def ensure_workshop_avance_2027_event(workspace_id: int = 1) -> Dict[str, Any]:
                 7, ws_id, now,
             ),
         )
-        row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
-        return _hydrate_event(dict(row2))
+        row2 = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (slug,)).fetchone()
+        return _hydrate_event(dict(row2)) if row2 else {}
 
 
 def _ia_recherche_defaults() -> Dict[str, Any]:
@@ -402,7 +402,7 @@ def ensure_flagship_formations_events(workspace_id: int = 1) -> None:
                 continue
             conn.execute(
                 """
-                INSERT INTO vip_events (
+                INSERT OR IGNORE INTO vip_events (
                     slug, title, subtitle, event_date, event_time, location,
                     price, pro_price, currency, capacity, flyer_url, contact_phones,
                     speakers_json, perks_json, trial_days, workspace_id, created_at
@@ -474,9 +474,9 @@ def ensure_default_event(workspace_id: int = 1) -> Optional[Dict[str, Any]]:
             ev_main = _hydrate_event(dict(row))
         else:
             now = _now()
-            cur = conn.execute(
+            conn.execute(
                 """
-                INSERT INTO vip_events (
+                INSERT OR IGNORE INTO vip_events (
                     slug, title, subtitle, event_date, event_time, location,
                     price, pro_price, currency, capacity, flyer_url, contact_phones,
                     speakers_json, perks_json, trial_days, workspace_id, created_at
@@ -502,8 +502,10 @@ def ensure_default_event(workspace_id: int = 1) -> Optional[Dict[str, Any]]:
                     now,
                 ),
             )
-            row2 = conn.execute("SELECT * FROM vip_events WHERE id = ?", (cur.lastrowid,)).fetchone()
-            ev_main = _hydrate_event(dict(row2))
+            row2 = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (BOOTCAMP_EVENT_SLUG,)).fetchone()
+            if not row2:
+                row2 = conn.execute("SELECT * FROM vip_events ORDER BY id ASC LIMIT 1").fetchone()
+            ev_main = _hydrate_event(dict(row2)) if row2 else None
     ensure_bootcamp_2027_event(workspace_id)
     ensure_workshop_avance_2027_event(workspace_id)
     ensure_flagship_formations_events(workspace_id)
@@ -705,7 +707,10 @@ def _hydrate_event(ev: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def get_event_by_slug(slug: str) -> Optional[Dict[str, Any]]:
-    default_ev = ensure_default_event(1)
+    try:
+        default_ev = ensure_default_event(1)
+    except Exception:
+        default_ev = None
     clean_slug = slug.strip()
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM vip_events WHERE slug = ?", (clean_slug,)).fetchone()
