@@ -5800,3 +5800,61 @@ def get_import_logs(limit: int = 100, workspace_id: Optional[int] = None) -> Lis
                 "SELECT * FROM import_logs ORDER BY id DESC LIMIT ?", (limit,)
             ).fetchall()
     return [dict(r) for r in rows]
+
+
+def seed_entrepreneurs_jeunes_femmes_ws1() -> Dict[str, Any]:
+    """Idempotently seed 'Liste des Jeunes et femmes entrepreneurs (Togo)' strictly into WS #1."""
+    flag_key = "seed_entrepreneurs_jf_v2"
+    if get_app_setting(flag_key, "0") == "1":
+        return {"skipped": True, "reason": "already_seeded"}
+
+    json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "entrepreneurs_jeunes_femmes_tg.json")
+    if not os.path.isfile(json_path):
+        return {"skipped": True, "reason": "file_missing"}
+
+    with open(json_path, "r", encoding="utf-8") as f:
+        records = json.load(f)
+    if not isinstance(records, list) or not records:
+        return {"skipped": True, "reason": "empty_data"}
+
+    res = upsert_contacts(
+        records=records,
+        source_type="pdf_import",
+        source_name="Liste Jeunes & Femmes Entrepreneurs (Togo)",
+        source_ref="entrepreneurs_jeunes_femmes_tg.json",
+        extra_tag="Entrepreneurs_Togo",
+        workspace_id=1,
+    )
+
+    phones_repaired = 0
+    with get_conn() as conn:
+        for rec in records:
+            em = repair_glued_email((rec.get("email") or "").strip().lower())
+            if not em or "@" not in em:
+                continue
+            ind = (rec.get("industry") or "").strip()
+            country = (rec.get("country") or "Togo").strip()
+            clean_ph = (rec.get("phone") or "").strip()
+            if clean_ph:
+                cur_ph = conn.execute(
+                    """
+                    UPDATE contacts
+                    SET phone = ?
+                    WHERE COALESCE(workspace_id, 1) = 1 AND email = ?
+                      AND (phone IS NULL OR TRIM(phone) = '' OR phone LIKE '% %' OR phone LIKE '%/%' OR LENGTH(phone) > 13 OR phone NOT LIKE '+%')
+                    """,
+                    (clean_ph, em),
+                )
+                phones_repaired += cur_ph.rowcount or 0
+            conn.execute(
+                """
+                UPDATE contacts
+                SET country = COALESCE(NULLIF(TRIM(country), ''), ?),
+                    industry = COALESCE(NULLIF(TRIM(industry), ''), ?)
+                WHERE COALESCE(workspace_id, 1) = 1 AND email = ?
+                """,
+                (country, ind, em),
+            )
+
+    set_app_setting(flag_key, "1")
+    return {**res, "phones_repaired": phones_repaired, "skipped": False}

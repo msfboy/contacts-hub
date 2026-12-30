@@ -10,6 +10,7 @@ import secrets
 import shutil
 import sqlite3
 import string
+import sys
 import tempfile
 import threading
 import time
@@ -68,6 +69,11 @@ os.makedirs(BACKUPS_DIR, exist_ok=True)
 
 app = Flask(__name__, template_folder="templates", static_folder="static")
 db.init_db()
+if "unittest" not in sys.modules and not os.environ.get("PYTEST_CURRENT_TEST"):
+    try:
+        db.seed_entrepreneurs_jeunes_femmes_ws1()
+    except Exception as _seed_err:
+        logging.getLogger(__name__).warning("Entrepreneurs WS#1 seed skipped: %s", _seed_err)
 
 
 def _get_setting(key: str, default: str = "") -> str:
