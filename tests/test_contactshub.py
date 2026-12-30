@@ -5160,6 +5160,140 @@ class ContactsHubTestSuite(unittest.TestCase):
         for tok in ("socialTplGrid", "saveSocialTplBtn", "socialTplChannelFilter"):
             self.assertIn(tok, idx_html)
 
+    def test_62_saas_subscription_keys_binding_revocation_renewal_quota(self):
+        import app as app_mod
+
+        admin_client = app_mod.app.test_client()
+        sa_client = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m, "CSRF meta tag missing")
+            return {"X-CSRF-Token": m.group(1)}
+
+        # Fetch CSRF token for admin_client
+        csrf_admin = _csrf_for(admin_client)
+
+        # 1. Generate a paid starter key with max_contacts=2 via API
+        r_gen = admin_client.post(
+            "/api/admin/license/generate",
+            headers=csrf_admin,
+            json={
+                "client_name": "Cabinet SaaS Test",
+                "client_phone": "+22890123456",
+                "client_email": "dg@cabinet-test.tg",
+                "plan": "starter",
+                "price_fcfa": 15000,
+                "days": 30,
+                "max_contacts": 2,
+            },
+        )
+        self.assertEqual(r_gen.status_code, 200)
+        gdata = r_gen.get_json()
+        self.assertTrue(gdata["ok"])
+        lic_id = gdata["id"]
+        lic_key = gdata["license_key"]
+        self.assertIn("/signup?key=", gdata["signup_url"])
+
+        # 2. First self-service /signup binds key to new isolated workspace
+        r_up1 = sa_client.post(
+            "/api/signup",
+            json={
+                "license_key": lic_key,
+                "company_name": "Cabinet SaaS Test SARL",
+                "full_name": "Ama Directeur",
+                "username": "ama_saas_t62",
+                "password": "Password123!",
+            },
+        )
+        self.assertEqual(r_up1.status_code, 201)
+        ws_id = r_up1.get_json()["workspace"]["id"]
+        self.assertGreater(ws_id, 1)
+
+        # Anti-sharing: second /signup using the SAME key must be rejected
+        r_up2 = app_mod.app.test_client().post(
+            "/api/signup",
+            json={
+                "license_key": lic_key,
+                "company_name": "Pirate Copy Corp",
+                "full_name": "Pirate User",
+                "username": "pirate_t62",
+                "password": "Password123!",
+            },
+        )
+        self.assertEqual(r_up2.status_code, 400)
+        self.assertIn("déjà utilisée", r_up2.get_json()["error"])
+
+        # 3. Contact quota enforcement on bound client workspace (max_contacts=2)
+        csrf_sa = _csrf_for(sa_client)
+        c1 = sa_client.post("/api/contacts", headers=csrf_sa, json={"email": "c1@t62.tg", "full_name": "One"})
+        c2 = sa_client.post("/api/contacts", headers=csrf_sa, json={"email": "c2@t62.tg", "full_name": "Two"})
+        c3 = sa_client.post("/api/contacts", headers=csrf_sa, json={"email": "c3@t62.tg", "full_name": "Three"})
+        self.assertEqual(c1.status_code, 201)
+        self.assertEqual(c2.status_code, 201)
+        self.assertEqual(c3.status_code, 402)
+        self.assertTrue(c3.get_json().get("quota_exceeded"))
+
+        # 4. Log admin back in for workspace 1 (auth_enabled was turned on by /api/signup)
+        with app_mod.db.get_conn() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (username, display_name, role, password_hash, workspace_id, created_at) "
+                "VALUES ('owner_t62', 'Owner', 'admin', ?, 1, '2026-12-30T00:00:00')",
+                (app_mod._hash_password("OwnerPass123!"),),
+            )
+        admin_csrf_login = admin_client.get("/login").get_data(as_text=True)
+        import re as _re
+        m_csrf = _re.search(r'name="csrf_token" value="([^"]+)"', admin_csrf_login)
+        admin_client.post(
+            "/login",
+            data={"username": "owner_t62", "password": "OwnerPass123!", "csrf_token": m_csrf.group(1) if m_csrf else ""},
+        )
+        csrf_admin = _csrf_for(admin_client)
+
+        # Revoke client license -> client immediately gets 402 on API and redirect to /license on /
+        r_rev = admin_client.post(f"/api/admin/license/{lic_id}/revoke", headers=csrf_admin)
+        self.assertEqual(r_rev.status_code, 200)
+
+        r_blocked_api = sa_client.get("/api/contacts")
+        self.assertEqual(r_blocked_api.status_code, 402)
+        self.assertTrue(r_blocked_api.get_json().get("revoked"))
+
+        r_blocked_html = sa_client.get("/")
+        self.assertIn(r_blocked_html.status_code, (301, 302))
+        self.assertIn("/license", r_blocked_html.headers.get("Location", ""))
+
+        # Owner admin (ws_id=1) stays fully operational
+        self.assertEqual(admin_client.get("/api/contacts").status_code, 200)
+
+        # 5. Renew license +30j -> auto-applied to bound client workspace & unlocks access immediately
+        r_ren = admin_client.post(
+            f"/api/admin/license/{lic_id}/renew",
+            headers=csrf_admin,
+            json={"days": 30, "price_fcfa": 15000},
+        )
+        self.assertEqual(r_ren.status_code, 200)
+        self.assertEqual(r_ren.get_json().get("auto_applied_workspace_id"), ws_id)
+
+        self.assertEqual(sa_client.get("/api/contacts").status_code, 200)
+
+        # 6. Reseller stats exposed in history endpoint
+        r_hist = admin_client.get("/api/admin/license/history")
+        self.assertEqual(r_hist.status_code, 200)
+        stats = r_hist.get_json()["stats"]
+        self.assertGreaterEqual(stats["active_count"], 1)
+        self.assertGreaterEqual(stats["revenue_fcfa"], 15000)
+
+        # 7. Public sales/activation pages return 200 with QR codes
+        for pub_path in ("/license", "/signup", "/landing"):
+            rp = app_mod.app.test_client().get(pub_path)
+            self.assertEqual(rp.status_code, 200, f"{pub_path} failed")
+        self.assertIn("Mixx by Yas", app_mod.app.test_client().get("/license").get_data(as_text=True))
+        self.assertIn("Mixx by Yas", app_mod.app.test_client().get("/landing").get_data(as_text=True))
+
+        # Restore auth_enabled=0 if test suite expects clean default for subsequent tests
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

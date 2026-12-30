@@ -355,6 +355,20 @@ def _enforce_security_and_auth():
         if path.startswith("/api/"):
             return jsonify({"error": "Authentification requise."}), 401
         return redirect(url_for("login_page"))
+
+    # 2b. Per-workspace SaaS subscription enforcement (clients created with a license key)
+    if not path.startswith("/api/admin/license") and path != "/logout":
+        ws_lic = licensing.get_workspace_license_status(_active_ws_id())
+        if ws_lic.get("required") and not ws_lic.get("valid"):
+            if path.startswith("/api/"):
+                return jsonify({
+                    "error": ws_lic.get("error") or "Abonnement expiré ou licence révoquée.",
+                    "license_required": True,
+                    "revoked": bool(ws_lic.get("revoked")),
+                    "expired": bool(ws_lic.get("expired")),
+                }), 402
+            return redirect(url_for("license_page"))
+
     is_admin_route = (
         any(path.startswith(p) for p in ADMIN_ONLY_PREFIXES) and path != "/api/admin/status"
     ) or path in ("/api/webhooks/info", "/api/webhooks/regenerate", "/api/backup/download", "/api/backup/gdrive")
@@ -441,54 +455,100 @@ def public_landing_page():
 
 @app.route("/license", methods=["GET", "POST"])
 def license_page():
+    ws_id = _active_ws_id()
+    ws = db.get_workspace(ws_id)
     error = None
     success = False
     if request.method == "POST":
         key = (request.form.get("license_key") or "").strip()
-        res = licensing.save_license_key(key)
+        res = licensing.save_license_key(key, workspace_id=ws_id if ws_id > 1 else None)
         if res.get("ok"):
             success = True
-            _log_audit("license_activate", f"Licence activée ({res['status'].get('client', '')})")
+            _log_audit("license_activate", f"Licence activée WS#{ws_id} ({res['status'].get('client', '')})")
         else:
             error = res.get("error") or "Clé invalide."
-    status = licensing.get_current_license_status()
-    return render_template("license.html", status=status, error=error, success=success)
+    status = licensing.get_workspace_license_status(ws_id)
+    return render_template("license.html", status=status, workspace=ws, error=error, success=success)
 
 
 @app.route("/api/admin/license", methods=["GET"])
 def api_admin_license_status():
-    return jsonify(licensing.get_current_license_status())
+    return jsonify(licensing.get_workspace_license_status(_active_ws_id()))
 
 
 @app.route("/api/admin/license/history", methods=["GET"])
 def api_admin_license_history():
-    return jsonify({"items": licensing.list_issued_licenses()})
+    return jsonify({
+        "items": licensing.list_issued_licenses(),
+        "stats": licensing.get_reseller_stats(),
+    })
 
 
 @app.route("/api/admin/license/generate", methods=["POST"])
 def api_admin_license_generate():
     data = request.get_json(silent=True) or {}
     try:
+        max_c = int(data["max_contacts"]) if data.get("max_contacts") not in (None, "") else None
+        price_val = int(data["price_fcfa"]) if data.get("price_fcfa") not in (None, "") else None
         res = licensing.generate_license_key(
             client_name=data.get("client_name") or "Nouveau Client",
             plan=data.get("plan") or "pro",
             days=int(data.get("days") or 30),
             expires_on=data.get("expires_on") or None,
-            max_contacts=int(data.get("max_contacts") or 25000),
+            max_contacts=max_c,
+            price_fcfa=price_val,
+            client_phone=data.get("client_phone") or "",
+            client_email=data.get("client_email") or "",
+            notes=data.get("notes") or "",
         )
+        base = _public_base_url(_active_ws_id())
+        res["signup_url"] = f"{base}/signup?key={res['license_key']}"
         _log_audit("license_generate", f"Clé générée pour {res['payload']['client']} ({res['payload']['plan']}, exp {res['payload']['exp']})")
         return jsonify(res)
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
 
 
+@app.route("/api/admin/license/<int:lic_id>/revoke", methods=["POST"])
+def api_admin_license_revoke(lic_id: int):
+    res = licensing.revoke_license(lic_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("license_revoke", f"Licence #{lic_id} révoquée ({res['item'].get('client_name', '')})")
+    return jsonify(res)
+
+
+@app.route("/api/admin/license/<int:lic_id>/reactivate", methods=["POST"])
+def api_admin_license_reactivate(lic_id: int):
+    res = licensing.reactivate_license(lic_id)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    _log_audit("license_reactivate", f"Licence #{lic_id} réactivée ({res['item'].get('client_name', '')})")
+    return jsonify(res)
+
+
+@app.route("/api/admin/license/<int:lic_id>/renew", methods=["POST"])
+def api_admin_license_renew(lic_id: int):
+    data = request.get_json(silent=True) or {}
+    days = int(data.get("days") or 30)
+    price_val = int(data["price_fcfa"]) if data.get("price_fcfa") not in (None, "") else None
+    res = licensing.renew_license(lic_id, days=days, price_fcfa=price_val)
+    if not res.get("ok"):
+        return jsonify(res), 404
+    base = _public_base_url(_active_ws_id())
+    res["signup_url"] = f"{base}/signup?key={res['license_key']}"
+    _log_audit("license_renew", f"Licence #{lic_id} renouvelée +{days}j pour {res['payload']['client']}")
+    return jsonify(res)
+
+
 @app.route("/api/admin/license/activate", methods=["POST"])
 def api_admin_license_activate():
     data = request.get_json(silent=True) or {}
-    res = licensing.save_license_key(data.get("license_key") or "")
+    ws_id = _active_ws_id()
+    res = licensing.save_license_key(data.get("license_key") or "", workspace_id=ws_id if ws_id > 1 else None)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
-    _log_audit("license_activate", f"Licence activée ({res['status'].get('client', '')})")
+    _log_audit("license_activate", f"Licence activée WS#{ws_id} ({res['status'].get('client', '')})")
     return jsonify(res)
 
 
@@ -896,6 +956,9 @@ def api_add_contact():
         data["phone"] = phone
 
     ws_id = _current_workspace_id()
+    ok_quota, quota_err = licensing.check_contact_quota(ws_id, additional=1)
+    if not ok_quota:
+        return jsonify({"error": quota_err, "quota_exceeded": True}), 402
     if phone and not data.get("force"):
         dup = db.find_contact_by_phone(phone, workspace_id=ws_id)
         if dup and (dup.get("email") or "").lower() != email:
@@ -5426,7 +5489,7 @@ def api_public_signup():
     if not username.isalnum() and not all(ch.isalnum() or ch in "._-" for ch in username):
         return jsonify({"ok": False, "error": "Identifiant invalide (lettres, chiffres, . _ - uniquement)."}), 400
 
-    ver = licensing.verify_license_key(license_key)
+    ver = licensing.verify_license_key(license_key, for_new_signup=True)
     if not ver.get("valid"):
         return jsonify({"ok": False, "error": ver.get("error") or "Clé de licence invalide ou expirée."}), 400
 
@@ -5443,7 +5506,7 @@ def api_public_signup():
             (username, full_name, _hash_password(password), int(ws["id"]), now),
         )
         uid = cur.lastrowid
-    db.set_app_setting(f"license_key_ws_{int(ws['id'])}", license_key)
+    licensing.bind_license_to_workspace(license_key, int(ws["id"]))
     if _get_setting("auth_enabled", "0") != "1":
         _set_setting("auth_enabled", "1")
 

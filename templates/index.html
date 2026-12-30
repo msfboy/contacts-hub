@@ -210,6 +210,11 @@
 
     <!-- Main content -->
     <main class="main">
+      <!-- Subscription Expiry Warning Banner (shown for SaaS client workspaces <= 7 days left) -->
+      <div id="licenseExpiryBanner" class="hidden" style="background:linear-gradient(90deg,#fef3c7,#fde68a);border:1px solid #f59e0b;color:#78350f;padding:10px 16px;border-radius:10px;margin:0 0 12px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:600;">
+        <span id="licenseExpiryBannerText">⚠️ Votre abonnement arrive à expiration.</span>
+        <a href="/license" class="btn btn-primary btn-sm" style="white-space:nowrap;">🔑 Renouveler maintenant</a>
+      </div>
       <!-- Desktop Executive Topbar -->
       <div class="desktop-topbar">
         <button type="button" class="topbar-search-btn" id="topbarCmdBtn">
@@ -5283,7 +5288,7 @@ Virement</textarea></label>
         </div>
 
         <!-- SaaS Licenses, Subscriptions & Commercial Landing Page -->
-        <div class="card callout-soft" style="padding:18px;margin-bottom:16px;">
+        <div class="card callout-soft" style="padding:18px;margin-bottom:16px;border-top:4px solid #facc15;">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <div>
               <h3 style="margin:0 0 4px;">🔑 Licences SaaS, Abonnements Clients &amp; Page Vitrine</h3>
@@ -5291,35 +5296,48 @@ Virement</textarea></label>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <a class="btn btn-secondary btn-sm" href="/landing" target="_blank" rel="noopener noreferrer">🌐 Page vitrine (/landing)</a>
+              <a class="btn btn-secondary btn-sm" href="/signup" target="_blank" rel="noopener noreferrer">🚀 Activation client (/signup)</a>
               <button type="button" class="btn btn-secondary btn-sm" id="showLandingQrBtn">📱 QR Vitrine</button>
               <button type="button" class="btn btn-secondary btn-sm" id="showRdvQrBtn">📱 QR RDV (/rdv)</button>
-              <a class="btn btn-secondary btn-sm" href="/license" target="_blank" rel="noopener noreferrer">🔑 Activation (/license)</a>
+              <a class="btn btn-secondary btn-sm" href="/license" target="_blank" rel="noopener noreferrer">🔑 Renouveler (/license)</a>
             </div>
+          </div>
+          <div class="stats-grid exec-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;">
+            <div class="stat-card exec-kpi-card"><div class="stat-label">✅ Licences actives</div><div class="stat-value" id="licKpiActive">0</div></div>
+            <div class="stat-card exec-kpi-card"><div class="stat-label">⏰ Expirent ≤ 7j</div><div class="stat-value" id="licKpiExpiring">0</div></div>
+            <div class="stat-card exec-kpi-card"><div class="stat-label">⛔ Expirées / Révoquées</div><div class="stat-value" id="licKpiExpired">0</div></div>
+            <div class="stat-card exec-kpi-card"><div class="stat-label">💰 CA Licences</div><div class="stat-value" id="licKpiRevenue">0 F</div></div>
           </div>
           <div class="form-grid">
             <label class="field"><span>Nom du client / entreprise</span><input type="text" id="licClientName" class="input" placeholder="Ex: Institut Excellence Lomé" /></label>
+            <label class="field"><span>Téléphone / WhatsApp client</span><input type="tel" id="licClientPhone" class="input" placeholder="Ex: +228 90 00 00 00" /></label>
+            <label class="field"><span>Email client (optionnel)</span><input type="email" id="licClientEmail" class="input" placeholder="client@entreprise.tg" /></label>
             <label class="field">
               <span>Formule / Plan</span>
               <select id="licPlan" class="select">
+                <option value="trial">Essai Gratuit (7 jours · 0 F)</option>
                 <option value="starter">Starter (15 000 FCFA/mois)</option>
                 <option value="pro" selected>Pro Académie &amp; PME (30 000 FCFA/mois)</option>
                 <option value="business">Business &amp; Multi-Sites (55 000 FCFA/mois)</option>
-                <option value="lifetime">Licence À Vie (Lifetime)</option>
+                <option value="lifetime">Licence À Vie (350 000 FCFA)</option>
               </select>
             </label>
+            <label class="field"><span>Prix encaissé (FCFA)</span><input type="number" id="licPriceFcfa" class="input" value="30000" min="0" step="500" /></label>
             <label class="field"><span>Durée de validité (jours)</span><input type="number" id="licDays" class="input" value="30" min="1" max="3650" /></label>
             <label class="field"><span>Quota contacts max</span><input type="number" id="licMaxContacts" class="input" value="25000" min="100" step="500" /></label>
           </div>
           <div style="margin-top:10px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
             <button class="btn btn-primary btn-sm" id="genLicenseBtn">🔑 Générer une clé client signée</button>
             <input type="text" id="generatedLicenseOut" class="input input-sm hidden" readonly style="flex:1;min-width:240px;font-family:monospace;" />
-            <button class="btn btn-secondary btn-sm hidden" id="copyLicenseBtn">📋 Copier</button>
+            <button class="btn btn-secondary btn-sm hidden" id="copyLicenseBtn">📋 Copier clé</button>
+            <button class="btn btn-secondary btn-sm hidden" id="copyLicenseSignupBtn">🔗 Copier lien /signup</button>
+            <a class="btn btn-primary btn-sm hidden" id="sendLicenseWaBtn" target="_blank" rel="noopener noreferrer" style="background:#16a34a;border-color:#16a34a;text-decoration:none;">💬 Livrer sur WhatsApp</a>
           </div>
           <div style="margin-top:14px;">
-            <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:6px;">📋 Console Revendeur — Licences clients émises</div>
-            <div class="table-wrap" style="max-height:220px;overflow:auto;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--muted);margin-bottom:6px;">📋 Console Revendeur — Abonnements &amp; Clés d'activation (1 clé = 1 espace)</div>
+            <div class="table-wrap" style="max-height:280px;overflow:auto;">
               <table class="data-table">
-                <thead><tr><th>Client</th><th>Plan</th><th>Expiration</th><th>Statut</th><th class="col-actions">Actions</th></tr></thead>
+                <thead><tr><th>Client &amp; Contact</th><th>Plan &amp; Prix</th><th>Espace lié</th><th>Expiration &amp; Statut</th><th class="col-actions">Actions</th></tr></thead>
                 <tbody id="issuedLicensesTbody"><tr><td colspan="5" class="empty-cell">Aucune licence client générée pour l'instant.</td></tr></tbody>
               </table>
             </div>

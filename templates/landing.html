@@ -133,7 +133,7 @@
       <div class="nav-links">
         <a href="#features" class="hide-sm">Fonctionnalités</a>
         <a href="#pricing" class="hide-sm">Tarifs</a>
-        <a href="/rdv" class="hide-sm">Démo gratuite</a>
+        <a href="/signup" class="hide-sm">Activer une clé</a>
         <a href="/login" class="btn btn-primary" style="padding:8px 14px;">Connexion</a>
       </div>
     </div>
@@ -147,9 +147,9 @@
         Fini les fichiers Excel éparpillés, les doublons de numéros et les reçus manuels. ContactsHub réunit CRM, WhatsApp interne, Groupes, Inscriptions A4, Paiements Mobile Money et Google Drive dans votre propre espace marque blanche.
       </p>
       <div class="hero-cta">
-        <a href="/rdv" class="btn btn-primary">📅 Réserver une démo gratuite</a>
-        <a href="#pricing" class="btn btn-outline">💳 Voir les tarifs</a>
-        <a href="/login" class="btn btn-outline">🔐 Accéder à mon espace</a>
+        <a href="#pricing" class="btn btn-primary">💳 Voir les tarifs &amp; S'abonner</a>
+        <a href="/signup" class="btn btn-outline">🔑 Activer ma clé (CHUB-...)</a>
+        <a href="/rdv" class="btn btn-outline">📅 Réserver une démo</a>
       </div>
       <div class="hero-stats">
         <div class="hstat"><strong>100 %</strong><span>Marque Blanche (votre logo)</span></div>
@@ -221,7 +221,10 @@
               <li>✅ 1 utilisateur administrateur</li>
             </ul>
           </div>
-          <a href="/rdv" class="btn btn-outline" style="width:100%;">Choisir Starter</a>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <a href="https://wa.me/22878261096?text={{ 'Bonjour MSF GROUP, je souhaite souscrire au plan STARTER (15 000 FCFA/mois) de ContactsHub SaaS.' | urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-wa" style="width:100%;">💬 Commander Starter (WhatsApp)</a>
+            <a href="/signup" class="btn btn-outline" style="width:100%;font-size:13px;">🔑 J'ai déjà ma clé</a>
+          </div>
         </div>
 
         <div class="pcard pop">
@@ -239,7 +242,10 @@
               <li>✅ Jusqu'à 5 utilisateurs (Admin / Commercial)</li>
             </ul>
           </div>
-          <a href="/rdv" class="btn btn-primary" style="width:100%;">Démarrer avec Pro</a>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <a href="https://wa.me/22878261096?text={{ 'Bonjour MSF GROUP, je souhaite souscrire au plan PRO (30 000 FCFA/mois) de ContactsHub SaaS.' | urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-primary" style="width:100%;">🚀 Commander Pro (WhatsApp)</a>
+            <a href="/signup" class="btn btn-outline" style="width:100%;font-size:13px;">🔑 Activer ma clé</a>
+          </div>
         </div>
 
         <div class="pcard">
@@ -255,8 +261,17 @@
               <li>✅ Utilisateurs illimités + Support prioritaire</li>
             </ul>
           </div>
-          <a href="/rdv" class="btn btn-outline" style="width:100%;">Contacter l'équipe</a>
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <a href="https://wa.me/22878261096?text={{ 'Bonjour MSF GROUP, je souhaite souscrire au plan BUSINESS (55 000 FCFA/mois) de ContactsHub SaaS.' | urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-wa" style="width:100%;">💬 Commander Business (WhatsApp)</a>
+            <a href="/rdv" class="btn btn-outline" style="width:100%;font-size:13px;">📅 Parler à l'équipe</a>
+          </div>
         </div>
+      </div>
+      <div style="max-width:740px;margin:34px auto 0;background:#fff;border:1.5px solid var(--border);border-radius:16px;padding:20px;">
+        <h3 style="text-align:center;margin-bottom:6px;font-size:17px;">⚡ Paiement Mobile Money Instantané (Activation en 5 minutes)</h3>
+        <p style="text-align:center;font-size:13px;color:var(--muted);margin-bottom:14px;">Réglez par <strong>Mixx by Yas</strong> ou <strong>Flooz</strong> puis envoyez la référence sur WhatsApp au <strong>+228 78 26 10 96</strong> pour recevoir votre clé d'activation <code>CHUB-...</code>.</p>
+        {% set qr_compact = true %}{% set qr_label = 'Abonnement ContactsHub SaaS' %}
+        {% include '_payment_qr_box.html' %}
       </div>
     </div>
   </section>

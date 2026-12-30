@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Activer mon Espace SaaS (Clé VIP) — ContactsHub</title>
+  <title>Activer mon Espace SaaS (Clé d'activation) — MSF GROUP</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -15,77 +15,82 @@
       display: grid;
       place-items: center;
       padding: 24px 16px;
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: radial-gradient(circle at top right, #172038 0%, #070a12 65%);
-      color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(145deg, #02283d 0%, #005b73 55%, #0e89ab 100%);
+      color: #02283d;
     }
+    h1 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; margin: 10px 0 6px; font-size: 23px; color: #02283d; }
     .card {
       width: 100%;
-      max-width: 500px;
-      background: #111827;
-      border: 1px solid rgba(212, 175, 55, 0.35);
-      border-radius: 18px;
-      padding: 28px;
-      box-shadow: 0 22px 55px rgba(0, 0, 0, 0.55);
+      max-width: 520px;
+      background: #ffffff;
+      border-top: 5px solid #facc15;
+      border-radius: 20px;
+      padding: 30px;
+      box-shadow: 0 24px 64px rgba(2, 40, 61, 0.35);
     }
+    .brand-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .brand-logo { height: 40px; width: auto; object-fit: contain; display: block; }
     .pill {
       display: inline-block;
-      background: rgba(212, 175, 55, 0.16);
-      border: 1px solid rgba(212, 175, 55, 0.5);
-      color: #f5d77a;
+      background: #02283d;
+      color: #facc15;
       padding: 4px 12px;
       border-radius: 999px;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 800;
-      letter-spacing: 0.6px;
+      letter-spacing: 0.4px;
       text-transform: uppercase;
     }
-    h1 { margin: 12px 0 6px; font-size: 23px; }
-    .sub { color: #9ca3af; font-size: 13.5px; margin-bottom: 20px; }
-    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 13px; }
-    .field label { font-size: 12.5px; font-weight: 600; color: #cbd5e1; }
+    .sub { color: #476273; font-size: 13.5px; margin: 0 0 16px; line-height: 1.5; }
+    .note {
+      background: #f4fbfe; border: 1px solid #cde9f6; border-radius: 10px;
+      padding: 10px 12px; font-size: 12.5px; color: #185567; margin-bottom: 16px;
+    }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    .field label { font-size: 12px; font-weight: 700; color: #185567; }
     .input {
       width: 100%;
       padding: 11px 12px;
       border-radius: 10px;
-      border: 1px solid #334155;
-      background: #0b101d;
-      color: #fff;
+      border: 1.5px solid #b8dfee;
+      background: #f8fcff;
+      color: #02283d;
       font-size: 14px;
     }
-    .btn-gold {
+    .input:focus { outline: none; border-color: #006e89; background: #fff; box-shadow: 0 0 0 3px #e0f4fc; }
+    .btn-primary {
       width: 100%;
       padding: 13px;
       border: 0;
       border-radius: 11px;
-      background: linear-gradient(135deg, #d4af37, #b58d22);
-      color: #070a12;
+      background: linear-gradient(135deg, #006e89, #0e89ab);
+      color: #ffffff;
       font-weight: 800;
       font-size: 15px;
       cursor: pointer;
       margin-top: 6px;
     }
-    .btn-gold:disabled { opacity: 0.6; cursor: not-allowed; }
-    .err { color: #f87171; font-size: 13px; margin-top: 10px; }
-    .footer { margin-top: 16px; text-align: center; font-size: 12.5px; color: #9ca3af; }
-    .footer a { color: #f5d77a; text-decoration: none; }
-
-    /* Corporate Typography Duo: Plus Jakarta Sans + Inter */
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
-    table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .err { color: #b91c1c; font-size: 13px; font-weight: 600; margin-top: 10px; }
+    .footer { margin-top: 18px; text-align: center; font-size: 12.5px; color: #476273; }
+    .footer a { color: #006e89; font-weight: 700; text-decoration: none; }
   </style>
 </head>
 <body>
   <div class="card">
-    <span class="pill">🚀 Activation Autonome SaaS</span>
+    <div class="brand-head">
+      <img src="/static/img/msf-group-logo.png" alt="MSF GROUP" class="brand-logo" />
+      <span class="pill">🚀 Activation SaaS</span>
+    </div>
     <h1>Créer votre Espace ContactsHub</h1>
-    <p class="sub">Entrez votre clé de licence (7 jours gratuits ou abonnement) pour déployer instantanément votre CRM privé.</p>
+    <p class="sub">Entrez votre clé d'activation (<strong>CHUB-...</strong>) pour déployer instantanément votre CRM privé et sécurisé.</p>
+    <div class="note">🔒 <strong>1 clé = 1 espace entreprise privé &amp; isolé.</strong> Vos contacts, WhatsApp, devis et paiements restent strictement séparés des autres clients.</div>
 
     <form id="signupForm">
       <div class="field">
         <label>Clé de Licence (CHUB-...) *</label>
-        <input class="input" id="sKey" required value="{{ prefill_key }}" placeholder="CHUB-..." style="font-family:monospace;" />
+        <input class="input" id="sKey" required value="{{ prefill_key }}" placeholder="CHUB-..." style="font-family:ui-monospace,monospace;" />
       </div>
       <div class="field">
         <label>Nom de votre Entreprise / Académie *</label>
@@ -103,12 +108,12 @@
         <label>Mot de passe (min. 6 caractères) *</label>
         <input class="input" type="password" id="sPassword" required minlength="6" placeholder="••••••" />
       </div>
-      <button class="btn-gold" type="submit" id="signupBtn">✨ Activer &amp; Ouvrir mon Espace SaaS</button>
+      <button class="btn-primary" type="submit" id="signupBtn">✨ Activer &amp; Ouvrir mon Espace SaaS</button>
       <div class="err" id="signupErr"></div>
     </form>
 
     <div class="footer">
-      Vous avez déjà un espace ? <a href="/login">Se connecter</a>
+      Déjà client ? <a href="/login">Se connecter</a> · <a href="/landing#pricing">Voir les tarifs</a> · <a href="/license">Renouveler ma licence</a>
     </div>
   </div>
 

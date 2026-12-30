@@ -59,6 +59,7 @@ function refreshSalesViews() {
   try { loadCommissionLedger(); } catch (_) { }
   try { loadDashboard(); } catch (_) { }
   try { loadExecutiveBrief(); } catch (_) { }
+  try { checkClientLicenseBanner(); } catch (_) { }
 }
 
 const $ = (id) => document.getElementById(id);
@@ -5515,30 +5516,84 @@ async function loadFormSubmissions(fid) {
 
 // ---------------- ADMIN, SECURITY, GDPR & AUDIT ----------------
 
+const _LIC_PLAN_PRESETS = {
+  trial: { days: 7, price: 0, maxContacts: 500 },
+  starter: { days: 30, price: 15000, maxContacts: 5000 },
+  pro: { days: 30, price: 30000, maxContacts: 25000 },
+  business: { days: 30, price: 55000, maxContacts: 100000 },
+  lifetime: { days: 3650, price: 350000, maxContacts: 250000 },
+};
+let _lastGeneratedSignupUrl = "";
+
+function _buildLicenseWaUrl(phone, clientName, plan, expDate, licenseKey, signupUrl) {
+  const digits = String(phone || "").replace(/\D+/g, "");
+  const msg =
+    `Bonjour ${clientName || ""} 👋\n\n` +
+    `Voici votre *clé d'activation ContactsHub SaaS* (MSF GROUP) :\n` +
+    `• Plan : *${String(plan || "pro").toUpperCase()}*\n` +
+    `• Expiration : *${expDate || ""}*\n\n` +
+    `🔑 Clé : \`${licenseKey}\`\n\n` +
+    `🚀 *Activer votre espace privé en 1 clic :*\n${signupUrl}\n\n` +
+    `Conservez bien ce message (1 clé = 1 espace entreprise isolé).`;
+  return digits ? `https://wa.me/${digits}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+}
+
+$("licPlan")?.addEventListener("change", () => {
+  const p = _LIC_PLAN_PRESETS[$("licPlan").value];
+  if (!p) return;
+  if ($("licDays")) $("licDays").value = String(p.days);
+  if ($("licPriceFcfa")) $("licPriceFcfa").value = String(p.price);
+  if ($("licMaxContacts")) $("licMaxContacts").value = String(p.maxContacts);
+});
+
 async function loadIssuedLicenses() {
   const tbody = $("issuedLicensesTbody");
   if (!tbody) return;
   try {
     const data = await api("/api/admin/license/history");
     const items = data.items || [];
+    const st = data.stats || {};
+    if ($("licKpiActive")) $("licKpiActive").textContent = String(st.active_count || 0);
+    if ($("licKpiExpiring")) $("licKpiExpiring").textContent = String(st.expiring_soon_count || 0);
+    if ($("licKpiExpired")) $("licKpiExpired").textContent = String(st.expired_or_revoked_count || 0);
+    if ($("licKpiRevenue")) $("licKpiRevenue").textContent = `${Number(st.revenue_fcfa || 0).toLocaleString("fr-FR")} F`;
     if (!items.length) {
       tbody.innerHTML = '<tr><td colspan="5" class="empty-cell">Aucune licence client générée pour l\'instant.</td></tr>';
       return;
     }
+    const baseOrigin = window.location.origin;
     tbody.innerHTML = items
-      .map(
-        (l, idx) => `
+      .map((l, idx) => {
+        let statusBadge = '<span class="badge badge-st-unsubscribed">❌ Expirée</span>';
+        if (l.revoked) {
+          statusBadge = '<span class="badge badge-st-unsubscribed">⛔ Révoquée</span>';
+        } else if (l.valid) {
+          const leftTxt = l.exp_date === "lifetime" ? "∞" : `${l.days_left}j`;
+          const cls = l.expiring_soon ? "badge-st-followup" : "badge-st-client";
+          statusBadge = `<span class="badge ${cls}">${l.expiring_soon ? "⏰" : "✅"} Active (${leftTxt})</span>`;
+        }
+        const wsCell = l.bound_workspace_id
+          ? `<span class="badge badge-st-client">WS #${esc(String(l.bound_workspace_id))}</span>`
+          : `<span class="subtitle" style="font-size:11.5px;">Non activée</span>`;
+        const priceTxt = Number(l.price_fcfa || 0).toLocaleString("fr-FR") + " F";
+        const contactLine = [l.client_phone, l.client_email].filter(Boolean).map(esc).join(" · ");
+        return `
         <tr>
-          <td><strong>${esc(l.client_name)}</strong></td>
-          <td><code>${esc(l.plan)}</code></td>
-          <td>${esc(l.exp_date)}</td>
-          <td>${l.valid ? `<span class="badge badge-st-client">✅ Active (${l.exp_date === "lifetime" ? "∞" : l.days_left + "j"})</span>` : '<span class="badge badge-st-unsubscribed">❌ Expirée</span>'}</td>
-          <td class="col-actions">
-            <button class="btn btn-secondary btn-sm lic-copy-row" data-idx="${idx}">📋 Copier</button>
-            <button class="btn btn-primary btn-sm lic-renew-row" data-idx="${idx}">🔄 +30j</button>
+          <td><strong>${esc(l.client_name)}</strong>${contactLine ? `<div class="subtitle" style="font-size:11px;">${contactLine}</div>` : ""}</td>
+          <td><code>${esc(l.plan)}</code><div class="subtitle" style="font-size:11px;">${esc(priceTxt)} · ${Number(l.max_contacts || 0).toLocaleString("fr-FR")} max</div></td>
+          <td>${wsCell}</td>
+          <td>${esc(l.exp_date)}<div style="margin-top:2px;">${statusBadge}</div></td>
+          <td class="col-actions" style="white-space:nowrap;">
+            <button class="btn btn-secondary btn-sm lic-copy-row" data-idx="${idx}" title="Copier la clé">📋</button>
+            <button class="btn btn-secondary btn-sm lic-signup-row" data-idx="${idx}" title="Copier le lien d'activation /signup">🔗</button>
+            <a class="btn btn-secondary btn-sm" href="${_buildLicenseWaUrl(l.client_phone, l.client_name, l.plan, l.exp_date, l.license_key, `${baseOrigin}/signup?key=${encodeURIComponent(l.license_key)}`)}" target="_blank" rel="noopener noreferrer" title="Livrer sur WhatsApp">💬</a>
+            <button class="btn btn-primary btn-sm lic-renew-row" data-idx="${idx}" title="Renouveler +30j">🔄 +30j</button>
+            ${l.revoked
+              ? `<button class="btn btn-secondary btn-sm lic-reactivate-row" data-idx="${idx}" title="Réactiver">✅</button>`
+              : `<button class="btn btn-ghost btn-sm lic-revoke-row" data-idx="${idx}" title="Révoquer / Bloquer">⛔</button>`}
           </td>
-        </tr>`
-      )
+        </tr>`;
+      })
       .join("");
     tbody.querySelectorAll(".lic-copy-row").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -5546,22 +5601,37 @@ async function loadIssuedLicenses() {
         try { await navigator.clipboard.writeText(l.license_key); toast("Clé copiée !", "success"); } catch { }
       });
     });
+    tbody.querySelectorAll(".lic-signup-row").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const l = items[Number(btn.dataset.idx)];
+        const url = `${baseOrigin}/signup?key=${encodeURIComponent(l.license_key)}`;
+        try { await navigator.clipboard.writeText(url); toast("Lien d'activation /signup copié !", "success"); } catch { }
+      });
+    });
     tbody.querySelectorAll(".lic-renew-row").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const l = items[Number(btn.dataset.idx)];
         btn.disabled = true;
         try {
-          const res = await api("/api/admin/license/generate", {
+          const res = await api(`/api/admin/license/${l.id}/renew`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ client_name: l.client_name, plan: l.plan, days: 30, max_contacts: l.max_contacts || 25000 }),
+            body: JSON.stringify({ days: 30 }),
           });
+          _lastGeneratedSignupUrl = res.signup_url || `${baseOrigin}/signup?key=${encodeURIComponent(res.license_key)}`;
           if ($("generatedLicenseOut")) {
             $("generatedLicenseOut").value = res.license_key;
             $("generatedLicenseOut").classList.remove("hidden");
           }
           $("copyLicenseBtn")?.classList.remove("hidden");
-          toast(`Clé renouvelée +30j pour ${l.client_name} !`, "success");
+          $("copyLicenseSignupBtn")?.classList.remove("hidden");
+          if ($("sendLicenseWaBtn")) {
+            $("sendLicenseWaBtn").href = _buildLicenseWaUrl(l.client_phone, l.client_name, res.payload?.plan, res.payload?.exp, res.license_key, _lastGeneratedSignupUrl);
+            $("sendLicenseWaBtn").classList.remove("hidden");
+          }
+          toast(res.auto_applied_workspace_id
+            ? `Clé renouvelée +30j & appliquée automatiquement à WS #${res.auto_applied_workspace_id} !`
+            : `Clé renouvelée +30j pour ${l.client_name} !`, "success");
           loadIssuedLicenses();
         } catch (e) {
           toast(e.message, "error");
@@ -5570,11 +5640,48 @@ async function loadIssuedLicenses() {
         }
       });
     });
+    tbody.querySelectorAll(".lic-revoke-row").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const l = items[Number(btn.dataset.idx)];
+        if (!confirm(`Révoquer la licence de ${l.client_name} ? Son accès sera immédiatement bloqué.`)) return;
+        try {
+          await api(`/api/admin/license/${l.id}/revoke`, { method: "POST" });
+          toast(`Licence de ${l.client_name} révoquée.`, "success");
+          loadIssuedLicenses();
+        } catch (e) { toast(e.message, "error"); }
+      });
+    });
+    tbody.querySelectorAll(".lic-reactivate-row").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const l = items[Number(btn.dataset.idx)];
+        try {
+          await api(`/api/admin/license/${l.id}/reactivate`, { method: "POST" });
+          toast(`Licence de ${l.client_name} réactivée !`, "success");
+          loadIssuedLicenses();
+        } catch (e) { toast(e.message, "error"); }
+      });
+    });
+  } catch { }
+}
+
+async function checkClientLicenseBanner() {
+  const banner = $("licenseExpiryBanner");
+  const textEl = $("licenseExpiryBannerText");
+  if (!banner || !textEl) return;
+  try {
+    const lic = await api("/api/admin/license");
+    if (lic.required && lic.valid && lic.exp !== "lifetime" && Number(lic.days_left) <= 7) {
+      textEl.textContent = `⚠️ Votre abonnement ${String(lic.plan || "").toUpperCase()} expire dans ${lic.days_left} jour(s) (${lic.exp}). Renouvelez pour éviter toute coupure.`;
+      banner.classList.remove("hidden");
+    } else {
+      banner.classList.add("hidden");
+    }
   } catch { }
 }
 
 async function loadAdminLicense() {
   loadIssuedLicenses();
+  checkClientLicenseBanner();
   try {
     const lic = await api("/api/admin/license");
     const el = $("adminLicenseSummary");
@@ -5590,28 +5697,50 @@ async function loadAdminLicense() {
 
 $("genLicenseBtn")?.addEventListener("click", async () => {
   try {
+    const clientName = $("licClientName")?.value?.trim() || "Client ContactsHub";
+    const clientPhone = $("licClientPhone")?.value?.trim() || "";
+    const clientEmail = $("licClientEmail")?.value?.trim() || "";
     const res = await api("/api/admin/license/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        client_name: $("licClientName")?.value?.trim() || "Client ContactsHub",
+        client_name: clientName,
+        client_phone: clientPhone,
+        client_email: clientEmail,
         plan: $("licPlan")?.value || "pro",
+        price_fcfa: Number($("licPriceFcfa")?.value || 0),
         days: Number($("licDays")?.value || 30),
         max_contacts: Number($("licMaxContacts")?.value || 25000),
       }),
     });
     const out = $("generatedLicenseOut");
     const copyBtn = $("copyLicenseBtn");
+    const signupBtn = $("copyLicenseSignupBtn");
+    const waBtn = $("sendLicenseWaBtn");
+    _lastGeneratedSignupUrl = res.signup_url || `${window.location.origin}/signup?key=${encodeURIComponent(res.license_key || "")}`;
     if (out) {
       out.value = res.license_key || "";
       out.classList.remove("hidden");
     }
     copyBtn?.classList.remove("hidden");
+    signupBtn?.classList.remove("hidden");
+    if (waBtn) {
+      waBtn.href = _buildLicenseWaUrl(clientPhone, clientName, res.payload?.plan, res.payload?.exp, res.license_key, _lastGeneratedSignupUrl);
+      waBtn.classList.remove("hidden");
+    }
     toast(`Clé générée pour ${res.payload?.client} (expire : ${res.payload?.exp}) !`, "success");
     loadIssuedLicenses();
   } catch (e) {
     toast(e.message, "error");
   }
+});
+
+$("copyLicenseSignupBtn")?.addEventListener("click", async () => {
+  if (!_lastGeneratedSignupUrl) return;
+  try {
+    await navigator.clipboard.writeText(_lastGeneratedSignupUrl);
+    toast("Lien d'activation /signup copié !", "success");
+  } catch { }
 });
 
 $("copyLicenseBtn")?.addEventListener("click", async () => {

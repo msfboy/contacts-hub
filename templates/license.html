@@ -3,86 +3,95 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Activation de Licence — ContactsHub</title>
+  <title>Activation &amp; Renouvellement de Licence — MSF GROUP</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: linear-gradient(145deg, #02283d 0%, #005b73 55%, #0e89ab 100%);
       min-height: 100vh;
       display: grid;
       place-items: center;
-      padding: 20px;
-      color: #0f172a;
+      padding: 24px 16px;
+      color: #02283d;
     }
+    h1, h2, h3 { font-family: 'Plus Jakarta Sans', 'Inter', sans-serif; letter-spacing: -0.02em; }
     .card {
-      background: #fff;
-      border-radius: 16px;
-      max-width: 500px;
+      background: #ffffff;
+      border-radius: 20px;
+      max-width: 640px;
       width: 100%;
       padding: 30px;
-      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+      box-shadow: 0 24px 64px rgba(2, 40, 61, 0.35);
+      border-top: 5px solid #facc15;
     }
-    h1 { font-size: 21px; margin-bottom: 6px; }
-    p { font-size: 13.5px; color: #475569; margin-bottom: 16px; }
+    .brand-head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+    .brand-logo { height: 42px; width: auto; object-fit: contain; display: block; }
+    .pill {
+      display: inline-block; background: #02283d; color: #facc15;
+      font-size: 11px; font-weight: 800; padding: 4px 11px; border-radius: 999px;
+      text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    h1 { font-size: 22px; margin-bottom: 6px; color: #02283d; }
+    .sub { font-size: 13.5px; color: #476273; margin-bottom: 16px; line-height: 1.5; }
+    .status-strip {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px; margin-bottom: 16px;
+      background: #f4fbfe; border: 1px solid #cde9f6; border-radius: 12px; padding: 12px 14px;
+    }
+    .status-strip small { display: block; font-size: 10.5px; text-transform: uppercase; color: #476273; font-weight: 700; }
+    .status-strip strong { font-size: 13.5px; color: #02283d; }
     .alert {
-      background: #fef2f2;
-      border: 1px solid #fecaca;
-      color: #b91c1c;
-      border-radius: 10px;
-      padding: 12px;
-      font-size: 13px;
-      margin-bottom: 16px;
+      background: #fef2f2; border: 1px solid #fecaca; color: #b91c1c;
+      border-radius: 10px; padding: 12px; font-size: 13px; margin-bottom: 16px; font-weight: 600;
     }
     .ok {
-      background: #ecfdf5;
-      border: 1px solid #a7f3d0;
-      color: #065f46;
-      border-radius: 10px;
-      padding: 12px;
-      font-size: 13px;
-      margin-bottom: 16px;
+      background: #ecfdf5; border: 1.5px solid #6ee7b7; color: #065f46;
+      border-radius: 12px; padding: 14px; font-size: 13.5px; margin-bottom: 16px;
     }
-    label { display: block; font-size: 12.5px; font-weight: 700; color: #334155; margin-bottom: 6px; }
+    label { display: block; font-size: 12.5px; font-weight: 700; color: #185567; margin-bottom: 6px; }
     textarea {
-      width: 100%;
-      border: 1.5px solid #cbd5e1;
-      border-radius: 10px;
-      padding: 10px 12px;
-      font-family: ui-monospace, monospace;
-      font-size: 12.5px;
-      resize: vertical;
-      min-height: 82px;
-      margin-bottom: 14px;
+      width: 100%; border: 1.5px solid #b8dfee; border-radius: 10px; padding: 11px 12px;
+      font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12.5px;
+      resize: vertical; min-height: 82px; margin-bottom: 14px; background: #f8fcff;
     }
-    button {
-      width: 100%;
-      background: #2563eb;
-      color: #fff;
-      border: 0;
-      border-radius: 10px;
-      padding: 12px;
-      font-weight: 700;
-      font-size: 14.5px;
-      cursor: pointer;
+    textarea:focus { outline: none; border-color: #006e89; background: #fff; box-shadow: 0 0 0 3px #e0f4fc; }
+    .btn {
+      width: 100%; background: linear-gradient(135deg, #006e89, #0e89ab); color: #fff;
+      border: 0; border-radius: 11px; padding: 13px; font-weight: 800; font-size: 14.5px;
+      cursor: pointer; display: inline-flex; justify-content: center; align-items: center; gap: 6px;
+      text-decoration: none;
     }
-    button:hover { background: #1d4ed8; }
-    .sub-link { text-align: center; margin-top: 14px; font-size: 13px; color: #64748b; }
-    .sub-link a { color: #2563eb; font-weight: 600; text-decoration: none; }
-
-    /* Corporate Typography Duo: Plus Jakarta Sans + Inter */
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
-    h1, h2, h3, h4, .title, .kpi-val, .price, .brand-name { font-family: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; letter-spacing: -0.02em; }
-    table, td, th, .kpi-val, .price { font-variant-numeric: tabular-nums; }
+    .btn:hover { opacity: 0.95; }
+    .btn-wa { background: #16a34a; margin-top: 10px; font-size: 13.5px; padding: 11px; }
+    .sub-link { text-align: center; margin-top: 16px; font-size: 13px; color: #476273; }
+    .sub-link a { color: #006e89; font-weight: 700; text-decoration: none; }
+    .pay-section { margin-top: 20px; border-top: 1px dashed #cde9f6; padding-top: 16px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1>🔑 Activation de votre licence ContactsHub</h1>
-    <p>Entrez la clé d'abonnement signée (<code>CHUB-...</code>) fournie par votre administrateur pour activer ou renouveler votre accès.</p>
+    <div class="brand-head">
+      <img src="/static/img/msf-group-logo.png" alt="MSF GROUP" class="brand-logo" />
+      <span class="pill">🔑 Abonnement SaaS</span>
+    </div>
+    <h1>Activation &amp; Renouvellement de Licence</h1>
+    <p class="sub">
+      Saisissez votre clé d'abonnement signée (<code>CHUB-...</code>) pour débloquer ou prolonger instantanément votre espace privé
+      {% if workspace and workspace.name %}<strong>{{ workspace.name }}</strong>{% else %}<strong>ContactsHub</strong>{% endif %}.
+    </p>
+
+    {% if status %}
+    <div class="status-strip">
+      <div><small>Statut</small><strong>{% if status.valid %}✅ Active{% elif status.revoked %}⛔ Révoquée{% elif status.expired %}⏰ Expirée{% else %}🔒 Inactive{% endif %}</strong></div>
+      <div><small>Plan</small><strong>{{ (status.plan or '—') | upper }}</strong></div>
+      <div><small>Expiration</small><strong>{{ status.exp or '—' }}</strong></div>
+      <div><small>Contacts</small><strong>{{ status.contacts_used or 0 }}{% if status.max_contacts %} / {{ status.max_contacts }}{% endif %}</strong></div>
+    </div>
+    {% endif %}
 
     {% if error %}
       <div class="alert">{{ error }}</div>
@@ -92,20 +101,28 @@
 
     {% if success %}
       <div class="ok">
-        ✅ Licence activée avec succès pour <strong>{{ status.client }}</strong> (Plan {{ status.plan | upper }}, expire : {{ status.exp }}).
-        <div style="margin-top:8px;"><a href="/" style="color:#047857;font-weight:700;">→ Accéder à ContactsHub</a></div>
+        ✅ Licence activée avec succès pour <strong>{{ status.client }}</strong> (Plan {{ (status.plan or '') | upper }}, expire : <strong>{{ status.exp }}</strong>).
+        <div style="margin-top:8px;"><a href="/" style="color:#047857;font-weight:800;">→ Accéder à mon espace</a></div>
       </div>
     {% endif %}
 
     <form method="POST" action="/license">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      <label for="license_key">Clé de licence (CHUB-...)</label>
+      <label for="license_key">Clé d'activation signée (CHUB-...)</label>
       <textarea id="license_key" name="license_key" required placeholder="CHUB-eyJjbGllbnQiOi..."></textarea>
-      <button type="submit">✅ Activer / Renouveler ma licence</button>
+      <button type="submit" class="btn">✅ Activer / Renouveler ma licence</button>
     </form>
 
+    <div class="pay-section">
+      {% set qr_compact = true %}{% set qr_label = 'Renouvellement Abonnement ContactsHub SaaS' %}
+      {% include '_payment_qr_box.html' %}
+      <a href="https://wa.me/22878261096?text={{ ('Bonjour MSF GROUP, je souhaite renouveler ma licence ContactsHub SaaS (' ~ (workspace.name if workspace else 'Mon espace') ~ ').') | urlencode }}" target="_blank" rel="noopener noreferrer" class="btn btn-wa">
+        💬 Envoyer mon reçu sur WhatsApp &amp; recevoir ma clé
+      </a>
+    </div>
+
     <div class="sub-link">
-      Besoin d'une nouvelle clé ou d'un renouvellement ? <a href="/landing#pricing">Voir les offres</a> · <a href="/rdv">Contacter le support</a>
+      Nouveau client ? <a href="/signup">Créer mon espace avec une clé</a> · <a href="/landing#pricing">Voir les tarifs</a> · <a href="/login">Connexion</a>
     </div>
   </div>
 </body>

@@ -3057,6 +3057,24 @@ def init_db() -> None:
             )
             """
         )
+        # Idempotent migrations for commercial subscription licensing (binding, revocation, billing)
+        lic_cols = {r["name"] for r in conn.execute("PRAGMA table_info(issued_licenses)").fetchall()}
+        if "status" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN status TEXT NOT NULL DEFAULT 'active'")
+        if "bound_workspace_id" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN bound_workspace_id INTEGER")
+        if "activated_at" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN activated_at TEXT DEFAULT ''")
+        if "price_fcfa" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN price_fcfa INTEGER DEFAULT 0")
+        if "client_phone" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN client_phone TEXT DEFAULT ''")
+        if "client_email" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN client_email TEXT DEFAULT ''")
+        if "notes" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN notes TEXT DEFAULT ''")
+        if "revoked_at" not in lic_cols:
+            conn.execute("ALTER TABLE issued_licenses ADD COLUMN revoked_at TEXT DEFAULT ''")
 
         conn.execute(
             """
