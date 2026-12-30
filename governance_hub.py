@@ -128,6 +128,8 @@ def save_governance_settings(data: Dict[str, Any], workspace_id: int = 1) -> Dic
 
 def ensure_default_sops_seeded(workspace_id: int = 1) -> None:
     ws_id = int(workspace_id or 1)
+    if ws_id != 1:
+        return
     with db.get_conn() as conn:
         cnt = conn.execute(
             "SELECT COUNT(*) FROM governance_sops WHERE COALESCE(workspace_id, 1) = ?",
@@ -165,7 +167,7 @@ def save_sop(workspace_id: int, data: Dict[str, Any], sop_id: Optional[int] = No
     if not title or not rules:
         return {"ok": False, "error": "Titre et règles de la procédure requis."}
     code = (data.get("code") or f"SOP-{secrets.token_hex(2).upper()}").strip().upper()[:24]
-    owner = (data.get("owner_role") or "Équipe MSF").strip()[:80]
+    owner = (data.get("owner_role") or "Équipe").strip()[:80]
     cat = (data.get("category") or "Opérations").strip()[:40]
     try:
         lim = max(0.0, float(data.get("delegation_limit_fcfa") or 0))
@@ -232,7 +234,7 @@ def create_approval_request(workspace_id: int, data: Dict[str, Any]) -> Dict[str
     import autonomy_hub
 
     ws_id = int(workspace_id or 1)
-    req_name = (data.get("requester_name") or "").strip() or "Collaborateur MSF"
+    req_name = (data.get("requester_name") or "").strip() or "Collaborateur"
     req_role = (data.get("requester_role") or "").strip()
     kind = (data.get("kind") or "expense").strip().lower()
     if kind not in ("expense", "discount", "leave", "stock", "other"):
@@ -369,7 +371,7 @@ def record_team_checkin(workspace_id: int, data: Dict[str, Any]) -> Dict[str, An
     if not q:
         return {"ok": False, "error": "Votre nom complet ou numéro WhatsApp est requis."}
     action = (data.get("action") or "in").strip().lower()
-    loc = (data.get("location") or "Avédji").strip() or "Avédji"
+    loc = (data.get("location") or "Siège").strip() or "Siège"
     wdate = (data.get("work_date") or _today()).strip()[:10]
     hhmm = (data.get("time_hhmm") or datetime.now().strftime("%H:%M")).strip()[:5]
     notes = (data.get("notes") or "").strip()[:200]

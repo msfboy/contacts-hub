@@ -3202,6 +3202,25 @@ def init_db() -> None:
             )
         except Exception:
             pass
+        # Clean up leaked default MSF inventory items & SOPs from client workspaces (ws_id > 1)
+        try:
+            conn.execute(
+                """
+                DELETE FROM inventory_items
+                WHERE COALESCE(workspace_id, 1) > 1
+                  AND sku IN ('TSHIRT-MSF', 'KIT-VIP-MSF', 'LIVRE-ANG-01', 'LIVRE-ZERO-BLOC')
+                  AND id NOT IN (SELECT DISTINCT item_id FROM inventory_movements WHERE item_id IS NOT NULL)
+                """
+            )
+            conn.execute(
+                """
+                DELETE FROM governance_sops
+                WHERE COALESCE(workspace_id, 1) > 1
+                  AND (owner_role LIKE '%MSF%' OR rules_text LIKE '%MSF GROUP%' OR rules_text LIKE '%Avédji%')
+                """
+            )
+        except Exception:
+            pass
 
         # Auto-migrate reminder flags on appointments + issued_licenses table for SaaS Reseller Console
         appt_cols = {r["name"] for r in conn.execute("PRAGMA table_info(appointments)").fetchall()}

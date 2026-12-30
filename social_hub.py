@@ -295,10 +295,15 @@ def send_facebook_messenger_reply(sender_id: str, text: str) -> Dict[str, Any]:
         return {"ok": False, "error": str(exc)}
 
 
-def list_social_conversations(platform: str = "") -> List[Dict[str, Any]]:
+def list_social_conversations(platform: str = "", workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
-        where = "WHERE m.platform = ?" if platform else ""
-        params = [platform] if platform else []
+        if platform:
+            where = "WHERE COALESCE(m.workspace_id, 1) = ? AND m.platform = ?"
+            params: List[Any] = [ws_id, ws_id, platform]
+        else:
+            where = "WHERE COALESCE(m.workspace_id, 1) = ?"
+            params = [ws_id, ws_id]
         rows = conn.execute(
             f"""
             SELECT
@@ -308,7 +313,7 @@ def list_social_conversations(platform: str = "") -> List[Dict[str, Any]]:
                 MAX(m.sent_at) AS last_sent_at,
                 COUNT(*) AS message_count,
                 MAX(m.contact_id) AS contact_id,
-                (SELECT body FROM social_messages m2 WHERE m2.platform = m.platform AND m2.sender_id = m.sender_id ORDER BY m2.sent_at DESC, m2.id DESC LIMIT 1) AS last_body
+                (SELECT body FROM social_messages m2 WHERE m2.platform = m.platform AND m2.sender_id = m.sender_id AND COALESCE(m2.workspace_id, 1) = ? ORDER BY m2.sent_at DESC, m2.id DESC LIMIT 1) AS last_body
             FROM social_messages m
             {where}
             GROUP BY m.platform, m.sender_id
@@ -320,17 +325,18 @@ def list_social_conversations(platform: str = "") -> List[Dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
-def list_social_messages(platform: str, sender_id: str) -> List[Dict[str, Any]]:
+def list_social_messages(platform: str, sender_id: str, workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
         rows = conn.execute(
             """
             SELECT id, platform, external_id, sender_id, sender_name, contact_id, from_me, body, sent_at
             FROM social_messages
-            WHERE platform = ? AND sender_id = ?
+            WHERE platform = ? AND sender_id = ? AND COALESCE(workspace_id, 1) = ?
             ORDER BY sent_at ASC, id ASC
             LIMIT 200
             """,
-            (platform, sender_id),
+            (platform, sender_id, ws_id),
         ).fetchall()
         return [dict(r) for r in rows]
 

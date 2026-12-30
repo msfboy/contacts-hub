@@ -165,6 +165,43 @@ def analyze_and_draft_wa_reply(
     else:
         greet = f"Bonjour {first_name} 👋"
 
+    ws_id = int(workspace_id or 1)
+    if ws_id > 1:
+        ws = db.get_workspace(ws_id)
+        biz_name = (ws.get("name") or "notre équipe").strip()
+        if any(w in low for w in esc_words):
+            return {
+                "intent": "escalade_humain",
+                "confidence": 96,
+                "needs_handoff": True,
+                "reply": (
+                    f"{greet}\n"
+                    f"Merci pour votre message. Je viens de transmettre votre demande en priorité à un conseiller de **{biz_name}** "
+                    "qui vous répondra personnellement très rapidement."
+                ),
+            }
+        ctx_c = _live_offer_context(workspace_id=ws_id, rep_username=rep)
+        if any(k in low for k in ("prix", "tarif", "combien", "catalogue", "offre", "service", "acheter", "commander")):
+            return {
+                "intent": "catalogue_client",
+                "confidence": 85,
+                "needs_handoff": False,
+                "reply": (
+                    f"{greet}\n"
+                    f"Merci pour votre intérêt pour **{biz_name}** ! Découvrez nos offres et tarifs ici : {ctx_c.get('catalog_url') or ''}\n"
+                    "Précisez-nous votre besoin pour qu'un conseiller vous oriente rapidement."
+                ),
+            }
+        return {
+            "intent": "accueil_general",
+            "confidence": 75,
+            "needs_handoff": False,
+            "reply": (
+                f"{greet}\n"
+                f"Merci d'avoir contacté **{biz_name}** ! Comment pouvons-nous vous aider aujourd'hui ?"
+            ),
+        }
+
     ctx = _live_offer_context(workspace_id=workspace_id, rep_username=rep)
 
     # 1. Human escalation check first

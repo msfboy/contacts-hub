@@ -936,6 +936,8 @@ def get_pnl_summary(workspace_id: int = 1, month_ym: Optional[str] = None) -> Di
 
 def ensure_default_inventory_seeded(workspace_id: int = 1) -> None:
     ws_id = int(workspace_id or 1)
+    if ws_id != 1:
+        return
     with db.get_conn() as conn:
         cnt = conn.execute(
             "SELECT COUNT(*) FROM inventory_items WHERE COALESCE(workspace_id, 1) = ?",

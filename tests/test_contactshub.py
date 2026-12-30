@@ -5595,6 +5595,94 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_66_deep_audit_zero_owner_leak_smtp_inventory_sops_workflows_ai(self):
+        import app as app_mod
+        import future_lab
+
+        owner = app_mod.app.test_client()
+        buyer = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m, "CSRF meta tag missing")
+            return {"X-CSRF-Token": m.group(1)}
+
+        csrf_o = _csrf_for(owner)
+
+        # Create a rule in owner workspace 1
+        self.assertGreaterEqual(len(owner.get("/api/workflows").get_json()["items"]), 1)
+
+        # Sign up fresh client workspace (WS #2+)
+        r_key = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client Audit T66", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        )
+        self.assertEqual(r_key.status_code, 200)
+        lic_key = r_key.get_json()["license_key"]
+
+        r_up = buyer.post(
+            "/api/signup",
+            json={
+                "license_key": lic_key,
+                "company_name": "Clinique Lumière SARL",
+                "full_name": "Dr. Mensah",
+                "username": "buyer_t66",
+                "password": "BuyerPass123!",
+            },
+        )
+        self.assertEqual(r_up.status_code, 201)
+        buyer_ws_id = r_up.get_json()["workspace"]["id"]
+        csrf_b = _csrf_for(buyer)
+
+        # 1. SMTP & HTTP Mail config MUST NOT contain owner email or MSF GROUP
+        smtp_b = buyer.get("/api/smtp").get_json()
+        self.assertEqual(smtp_b["username"], "")
+        self.assertNotIn("micro.optima", smtp_b["http_mail"]["from_email"].lower())
+        self.assertNotIn("msf", smtp_b["http_mail"]["from_name"].lower())
+        self.assertEqual(buyer.get("/api/smtp-accounts").get_json()["items"], [])
+
+        # 2. Inventory & SOPs are empty for client (no TSHIRT-MSF / SOP MSF)
+        import autonomy_hub, governance_hub
+        inv_b = autonomy_hub.get_inventory_overview(buyer_ws_id) if hasattr(autonomy_hub, "get_inventory_overview") else autonomy_hub.list_inventory(buyer_ws_id)
+        self.assertEqual(inv_b.get("items") or [], [])
+        sops_b = governance_hub.list_sops(buyer_ws_id)
+        self.assertEqual(sops_b, [])
+
+        # 3. Workflows are isolated by workspace
+        self.assertEqual(buyer.get("/api/workflows").get_json()["items"], [])
+        r_wf = buyer.post(
+            "/api/workflows",
+            headers=csrf_b,
+            json={
+                "name": "Règle Client T66",
+                "trigger_event": "contact_created",
+                "action_type": "add_tag",
+                "action_config": {"tag": "NouveauPatient"},
+            },
+        )
+        self.assertEqual(r_wf.status_code, 201)
+        self.assertEqual(len(buyer.get("/api/workflows").get_json()["items"]), 1)
+
+        # 4. AI WhatsApp auto-reply for buyer workspace uses client brand (zero MSF / Avédji / 98 06 89 85)
+        ai_res = future_lab.analyze_and_draft_wa_reply(
+            "Bonjour, quels sont vos tarifs ?",
+            push_name="Kofi",
+            workspace_id=buyer_ws_id,
+        )
+        self.assertIn("Clinique Lumière SARL", ai_res["reply"])
+        for forbidden in ("MSF GROUP", "Avédji", "Avedji", "98 06 89 85"):
+            self.assertNotIn(forbidden, ai_res["reply"])
+
+        # 5. Clear result-oriented landing page returns 200 with all required keywords
+        land_html = app_mod.app.test_client().get("/landing").get_data(as_text=True)
+        for tok in ("Ce que vous gagnez concrètement", "WhatsApp", "Anti-Spam", "Mixx by Yas", "Kanban", "War Room", "Marque Blanche"):
+            self.assertIn(tok, land_html)
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -72,10 +72,18 @@ def init_default_rules() -> None:
         )
 
 
-def list_rules() -> List[Dict[str, Any]]:
-    init_default_rules()
+def list_rules(workspace_id: int = 1) -> List[Dict[str, Any]]:
+    ws_id = max(1, int(workspace_id or 1))
+    if ws_id == 1:
+        init_default_rules()
     with db.get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM automation_rules ORDER BY id DESC").fetchall()]
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM automation_rules WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
+            ).fetchall()
+        ]
     for r in rows:
         try:
             r["condition"] = json.loads(r.get("condition_json") or "{}")
@@ -88,7 +96,8 @@ def list_rules() -> List[Dict[str, Any]]:
     return rows
 
 
-def create_rule(data: Dict[str, Any]) -> Dict[str, Any]:
+def create_rule(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     name = (data.get("name") or "").strip()[:120]
     trigger = (data.get("trigger_event") or "").strip()
     action = (data.get("action_type") or "").strip()
@@ -100,24 +109,32 @@ def create_rule(data: Dict[str, Any]) -> Dict[str, Any]:
     with db.get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO automation_rules (name, enabled, trigger_event, condition_json, action_type, action_config_json, runs_count, last_run_at, created_at)
-            VALUES (?, 1, ?, ?, ?, ?, 0, '', ?)
+            INSERT INTO automation_rules (workspace_id, name, enabled, trigger_event, condition_json, action_type, action_config_json, runs_count, last_run_at, created_at)
+            VALUES (?, ?, 1, ?, ?, ?, ?, 0, '', ?)
             """,
-            (name, trigger, json.dumps(cond, ensure_ascii=False), action, json.dumps(act_cfg, ensure_ascii=False), now),
+            (ws_id, name, trigger, json.dumps(cond, ensure_ascii=False), action, json.dumps(act_cfg, ensure_ascii=False), now),
         )
         rid = cur.lastrowid
     return {"ok": True, "id": rid}
 
 
-def toggle_rule(rid: int, enabled: bool) -> Dict[str, Any]:
+def toggle_rule(rid: int, enabled: bool, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
-        conn.execute("UPDATE automation_rules SET enabled = ? WHERE id = ?", (1 if enabled else 0, rid))
+        conn.execute(
+            "UPDATE automation_rules SET enabled = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (1 if enabled else 0, rid, ws_id),
+        )
     return {"ok": True}
 
 
-def delete_rule(rid: int) -> Dict[str, Any]:
+def delete_rule(rid: int, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM automation_rules WHERE id = ?", (rid,))
+        conn.execute(
+            "DELETE FROM automation_rules WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (rid, ws_id),
+        )
     return {"ok": True}
 
 

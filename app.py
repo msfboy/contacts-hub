@@ -742,24 +742,25 @@ def api_wa_autopilot():
 
 @app.route("/api/workflows", methods=["GET", "POST"])
 def api_workflows():
+    ws_id = _active_ws_id()
     if request.method == "POST":
         data = request.get_json(silent=True) or {}
-        res = workflows_engine.create_rule(data)
+        res = workflows_engine.create_rule(data, workspace_id=ws_id)
         if not res.get("ok"):
             return jsonify({"error": res.get("error")}), 400
         return jsonify(res), 201
-    return jsonify({"items": workflows_engine.list_rules()})
+    return jsonify({"items": workflows_engine.list_rules(workspace_id=ws_id)})
 
 
 @app.route("/api/workflows/<int:rid>/toggle", methods=["POST"])
 def api_workflows_toggle(rid: int):
     data = request.get_json(silent=True) or {}
-    return jsonify(workflows_engine.toggle_rule(rid, bool(data.get("enabled"))))
+    return jsonify(workflows_engine.toggle_rule(rid, bool(data.get("enabled")), workspace_id=_active_ws_id()))
 
 
 @app.route("/api/workflows/<int:rid>", methods=["DELETE"])
 def api_workflows_delete(rid: int):
-    return jsonify(workflows_engine.delete_rule(rid))
+    return jsonify(workflows_engine.delete_rule(rid, workspace_id=_active_ws_id()))
 
 
 @app.route("/api/workflows/<int:rid>/run", methods=["POST"])
@@ -2169,12 +2170,41 @@ def api_delete_template(tid: int):
 
 @app.route("/api/smtp", methods=["GET"])
 def api_get_smtp():
+    ws_id = _active_ws_id()
+    http_cfg = campaigns.get_http_mail_config(include_secret=False, workspace_id=ws_id)
+    http_ready = campaigns._http_mail_is_ready(campaigns.get_http_mail_config(include_secret=True, workspace_id=ws_id))
+    if ws_id > 1:
+        raw_ws = db.get_app_setting(f"smtp_cfg_ws_{ws_id}", "")
+        ws_name = (db.get_workspace(ws_id).get("name") or "").strip()
+        if raw_ws:
+            try:
+                d = json.loads(raw_ws)
+                smtp_ready = bool(d.get("host") and d.get("username"))
+                return jsonify({
+                    "configured": bool(smtp_ready or http_ready),
+                    "host": d.get("host") or "smtp.gmail.com",
+                    "port": int(d.get("port") or 587),
+                    "username": d.get("username") or "",
+                    "from_name": d.get("from_name") or ws_name,
+                    "use_tls": bool(d.get("use_tls", True)),
+                    "http_mail": http_cfg,
+                })
+            except Exception:
+                pass
+        return jsonify({
+            "configured": bool(http_ready),
+            "host": "smtp.gmail.com",
+            "port": 587,
+            "username": "",
+            "from_name": ws_name,
+            "use_tls": True,
+            "http_mail": http_cfg,
+        })
     with db.get_conn() as conn:
         row = conn.execute("SELECT host, port, username, from_name, use_tls FROM smtp_config WHERE id = 1").fetchone()
-    http_cfg = campaigns.get_http_mail_config(include_secret=False)
     if not row:
         return jsonify({
-            "configured": bool(campaigns._http_mail_is_ready(campaigns.get_http_mail_config(include_secret=True))),
+            "configured": bool(http_ready),
             "host": "smtp.gmail.com",
             "port": 587,
             "username": campaigns.DEFAULT_FROM_EMAIL,
@@ -2184,7 +2214,6 @@ def api_get_smtp():
         })
     d = dict(row)
     smtp_ready = bool(d["host"] and d["username"])
-    http_ready = campaigns._http_mail_is_ready(campaigns.get_http_mail_config(include_secret=True))
     d["configured"] = bool(smtp_ready or http_ready)
     d["use_tls"] = bool(d["use_tls"])
     d["http_mail"] = http_cfg
@@ -2193,9 +2222,10 @@ def api_get_smtp():
 
 @app.route("/api/smtp", methods=["POST"])
 def api_save_smtp():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     if isinstance(data.get("http_mail"), dict):
-        campaigns.save_http_mail_config(data["http_mail"])
+        campaigns.save_http_mail_config(data["http_mail"], workspace_id=ws_id)
 
     host = (data.get("host") or "").strip()
     port = int(data.get("port") or 587)
@@ -2205,24 +2235,41 @@ def api_save_smtp():
     use_tls = 1 if data.get("use_tls", True) else 0
 
     if host and username or "http_mail" not in data:
-        with db.get_conn() as conn:
-            existing = conn.execute("SELECT password FROM smtp_config WHERE id = 1").fetchone()
-            if not password and existing:
-                enc_password = existing["password"]
-            else:
-                enc_password = db.encrypt_secret(password)
-            conn.execute(
-                """
-                INSERT INTO smtp_config (id, host, port, username, password, from_name, use_tls)
-                VALUES (1, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    host = excluded.host, port = excluded.port,
-                    username = excluded.username, password = excluded.password,
-                    from_name = excluded.from_name, use_tls = excluded.use_tls
-                """,
-                (host, port, username, enc_password, from_name, use_tls),
+        if ws_id > 1:
+            raw_prev = db.get_app_setting(f"smtp_cfg_ws_{ws_id}", "")
+            prev = {}
+            if raw_prev:
+                try:
+                    prev = json.loads(raw_prev)
+                except Exception:
+                    prev = {}
+            enc_password = db.encrypt_secret(password) if password else (prev.get("password") or "")
+            db.set_app_setting(
+                f"smtp_cfg_ws_{ws_id}",
+                json.dumps({
+                    "host": host, "port": port, "username": username,
+                    "password": enc_password, "from_name": from_name, "use_tls": use_tls,
+                }, ensure_ascii=False),
             )
-    return jsonify({"ok": True, "http_mail": campaigns.get_http_mail_config(include_secret=False)})
+        else:
+            with db.get_conn() as conn:
+                existing = conn.execute("SELECT password FROM smtp_config WHERE id = 1").fetchone()
+                if not password and existing:
+                    enc_password = existing["password"]
+                else:
+                    enc_password = db.encrypt_secret(password)
+                conn.execute(
+                    """
+                    INSERT INTO smtp_config (id, host, port, username, password, from_name, use_tls)
+                    VALUES (1, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(id) DO UPDATE SET
+                        host = excluded.host, port = excluded.port,
+                        username = excluded.username, password = excluded.password,
+                        from_name = excluded.from_name, use_tls = excluded.use_tls
+                    """,
+                    (host, port, username, enc_password, from_name, use_tls),
+                )
+    return jsonify({"ok": True, "http_mail": campaigns.get_http_mail_config(include_secret=False, workspace_id=ws_id)})
 
 
 @app.route("/api/smtp/test", methods=["POST"])
@@ -2344,7 +2391,7 @@ def api_emailing_spam_check():
     res = campaigns.analyze_spam_risk(
         subject=data.get("subject") or "",
         body=data.get("body") or "",
-        smtp_acc=campaigns._pick_smtp_account(),
+        smtp_acc=campaigns._pick_smtp_account(workspace_id=_active_ws_id()),
         flyer_filename=flyer_fn,
         flyer_size_kb=flyer_kb,
     )
@@ -2740,11 +2787,13 @@ def api_deliverability():
 
 @app.route("/api/smtp-accounts", methods=["GET"])
 def api_list_smtp_accounts():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
         rows = [
             dict(r)
             for r in conn.execute(
-                "SELECT id, label, host, port, username, from_name, use_tls, daily_limit, sent_today, last_sent_date, enabled FROM smtp_accounts ORDER BY id DESC"
+                "SELECT id, label, host, port, username, from_name, use_tls, daily_limit, sent_today, last_sent_date, enabled FROM smtp_accounts WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC",
+                (ws_id,),
             ).fetchall()
         ]
     return jsonify({"items": rows})
@@ -2766,21 +2815,23 @@ def api_add_smtp_account():
     now = datetime.now().isoformat(timespec="seconds")
     today = datetime.now().strftime("%Y-%m-%d")
     enc_password = db.encrypt_secret(password)
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
         conn.execute(
             """
-            INSERT INTO smtp_accounts (label, host, port, username, password, from_name, use_tls, daily_limit, sent_today, last_sent_date, enabled, created_at)
-            VALUES (?, ?, ?, ?, ?, ?, 1, ?, 0, ?, 1, ?)
+            INSERT INTO smtp_accounts (workspace_id, label, host, port, username, password, from_name, use_tls, daily_limit, sent_today, last_sent_date, enabled, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?, 1, ?)
             """,
-            (label, host, port, username, enc_password, from_name, daily_limit, today, now),
+            (ws_id, label, host, port, username, enc_password, from_name, daily_limit, today, now),
         )
     return jsonify({"ok": True}), 201
 
 
 @app.route("/api/smtp-accounts/<int:aid>", methods=["DELETE"])
 def api_delete_smtp_account(aid: int):
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
-        conn.execute("DELETE FROM smtp_accounts WHERE id = ?", (aid,))
+        conn.execute("DELETE FROM smtp_accounts WHERE id = ? AND COALESCE(workspace_id, 1) = ?", (aid, ws_id))
     return jsonify({"ok": True})
 
 
@@ -3835,14 +3886,14 @@ def webhook_tiktok():
 @app.route("/api/social/conversations", methods=["GET"])
 def api_social_conversations():
     platform = (request.args.get("platform") or "").strip()
-    return jsonify({"items": social_hub.list_social_conversations(platform)})
+    return jsonify({"items": social_hub.list_social_conversations(platform, workspace_id=_active_ws_id())})
 
 
 @app.route("/api/social/messages", methods=["GET"])
 def api_social_messages():
     platform = (request.args.get("platform") or "facebook").strip()
     sender_id = (request.args.get("sender_id") or "").strip()
-    return jsonify({"items": social_hub.list_social_messages(platform, sender_id)})
+    return jsonify({"items": social_hub.list_social_messages(platform, sender_id, workspace_id=_active_ws_id())})
 
 
 @app.route("/api/social/send", methods=["POST"])

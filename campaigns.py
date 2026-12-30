@@ -129,9 +129,11 @@ HTTP_MAIL_PROVIDERS = {"brevo", "gas_webhook", "resend", "sendgrid"}
 DEFAULT_FROM_EMAIL = "micro.optima.workshops@gmail.com"
 
 
-def get_http_mail_config(include_secret: bool = False) -> Dict[str, Any]:
-    """Return Cloud HTTPS Email API config (Port 443, bypasses Railway SMTP port blocks)."""
-    raw = db.get_app_setting("email_http_cfg", "")
+def get_http_mail_config(include_secret: bool = False, workspace_id: int = 1) -> Dict[str, Any]:
+    """Return Cloud HTTPS Email API config scoped strictly to workspace_id."""
+    ws_id = max(1, int(workspace_id or 1))
+    key_name = "email_http_cfg" if ws_id == 1 else f"email_http_cfg_ws_{ws_id}"
+    raw = db.get_app_setting(key_name, "")
     cfg: Dict[str, Any] = {}
     if raw:
         try:
@@ -139,11 +141,13 @@ def get_http_mail_config(include_secret: bool = False) -> Dict[str, Any]:
         except Exception:
             cfg = {}
     api_key = db.decrypt_secret(cfg.get("api_key_enc") or "") if cfg.get("api_key_enc") else ""
+    default_email = DEFAULT_FROM_EMAIL if ws_id == 1 else ""
+    default_name = "MSF GROUP" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "")
     out: Dict[str, Any] = {
         "enabled": bool(cfg.get("enabled", False)),
         "provider": (cfg.get("provider") or "brevo").strip().lower(),
-        "from_email": (cfg.get("from_email") or DEFAULT_FROM_EMAIL).strip(),
-        "from_name": (cfg.get("from_name") or "MSF GROUP").strip(),
+        "from_email": (cfg.get("from_email") or default_email).strip(),
+        "from_name": (cfg.get("from_name") or default_name).strip(),
         "webhook_url": (cfg.get("webhook_url") or "").strip(),
         "secret_configured": bool(api_key),
     }
@@ -154,26 +158,30 @@ def get_http_mail_config(include_secret: bool = False) -> Dict[str, Any]:
     return out
 
 
-def save_http_mail_config(data: Dict[str, Any]) -> Dict[str, Any]:
-    prev = get_http_mail_config(include_secret=True)
+def save_http_mail_config(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    key_name = "email_http_cfg" if ws_id == 1 else f"email_http_cfg_ws_{ws_id}"
+    prev = get_http_mail_config(include_secret=True, workspace_id=ws_id)
     provider = str(data.get("provider") or prev.get("provider") or "brevo").strip().lower()
     if provider not in HTTP_MAIL_PROVIDERS:
         provider = "brevo"
     enabled = bool(data.get("enabled", prev.get("enabled", False)))
-    from_email = str(data.get("from_email") if data.get("from_email") is not None else prev.get("from_email", DEFAULT_FROM_EMAIL)).strip().lower()
-    from_name = str(data.get("from_name") if data.get("from_name") is not None else prev.get("from_name", "MSF GROUP")).strip()
+    default_email = DEFAULT_FROM_EMAIL if ws_id == 1 else ""
+    default_name = "MSF GROUP" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "")
+    from_email = str(data.get("from_email") if data.get("from_email") is not None else prev.get("from_email", default_email)).strip().lower()
+    from_name = str(data.get("from_name") if data.get("from_name") is not None else prev.get("from_name", default_name)).strip()
     webhook_url = str(data.get("webhook_url") if data.get("webhook_url") is not None else prev.get("webhook_url", "")).strip()
     api_key = str(data.get("api_key") or "").strip() or prev.get("api_key", "")
     payload = {
         "enabled": enabled,
         "provider": provider,
-        "from_email": from_email or DEFAULT_FROM_EMAIL,
-        "from_name": from_name or "MSF GROUP",
+        "from_email": from_email or default_email,
+        "from_name": from_name or default_name,
         "webhook_url": webhook_url,
         "api_key_enc": db.encrypt_secret(api_key) if api_key else "",
     }
-    db.set_app_setting("email_http_cfg", json.dumps(payload, ensure_ascii=False))
-    return get_http_mail_config(include_secret=False)
+    db.set_app_setting(key_name, json.dumps(payload, ensure_ascii=False))
+    return get_http_mail_config(include_secret=False, workspace_id=ws_id)
 
 
 def _http_mail_is_ready(cfg: Dict[str, Any]) -> bool:
@@ -186,12 +194,13 @@ def _http_mail_is_ready(cfg: Dict[str, Any]) -> bool:
     return bool((cfg.get("api_key") or "").strip())
 
 
-def _pick_smtp_account(smtp_account_id: Optional[int] = None) -> Optional[Dict[str, Any]]:
+def _pick_smtp_account(smtp_account_id: Optional[int] = None, workspace_id: int = 1) -> Optional[Dict[str, Any]]:
     global _smtp_rr_index
+    ws_id = max(1, int(workspace_id or 1))
     today = datetime.now().strftime("%Y-%m-%d")
 
     if smtp_account_id is None or int(smtp_account_id or 0) <= 0:
-        http_cfg = get_http_mail_config(include_secret=True)
+        http_cfg = get_http_mail_config(include_secret=True, workspace_id=ws_id)
         if _http_mail_is_ready(http_cfg):
             return {
                 "id": -1,
@@ -214,23 +223,34 @@ def _pick_smtp_account(smtp_account_id: Optional[int] = None) -> Optional[Dict[s
         )
         if smtp_account_id is not None and int(smtp_account_id or 0) > 0:
             row = conn.execute(
-                "SELECT * FROM smtp_accounts WHERE id = ? AND enabled = 1",
-                (int(smtp_account_id),),
+                "SELECT * FROM smtp_accounts WHERE id = ? AND enabled = 1 AND COALESCE(workspace_id, 1) = ?",
+                (int(smtp_account_id), ws_id),
             ).fetchone()
             return dict(row) if row else None
         rows = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM smtp_accounts WHERE enabled = 1 AND sent_today < daily_limit ORDER BY id ASC"
+                "SELECT * FROM smtp_accounts WHERE enabled = 1 AND sent_today < daily_limit AND COALESCE(workspace_id, 1) = ? ORDER BY id ASC",
+                (ws_id,),
             ).fetchall()
         ]
         if not rows:
-            # Fallback to single legacy smtp_config if configured
-            legacy = conn.execute("SELECT * FROM smtp_config WHERE id = 1").fetchone()
-            if legacy and legacy["host"] and legacy["username"] and legacy["password"]:
-                d = dict(legacy)
-                d["id"] = 0
-                return d
+            if ws_id == 1:
+                legacy = conn.execute("SELECT * FROM smtp_config WHERE id = 1").fetchone()
+                if legacy and legacy["host"] and legacy["username"] and legacy["password"]:
+                    d = dict(legacy)
+                    d["id"] = 0
+                    return d
+            else:
+                raw_ws = db.get_app_setting(f"smtp_cfg_ws_{ws_id}", "")
+                if raw_ws:
+                    try:
+                        d = json.loads(raw_ws)
+                        if d.get("host") and d.get("username") and d.get("password"):
+                            d["id"] = 0
+                            return d
+                    except Exception:
+                        pass
             return None
 
     with _smtp_lock:
@@ -741,7 +761,7 @@ def send_direct_email(
     if not subj or not body_raw:
         return {"ok": False, "error": "Objet et message requis."}
 
-    smtp_acc = _pick_smtp_account(smtp_account_id=smtp_account_id)
+    smtp_acc = _pick_smtp_account(smtp_account_id=smtp_account_id, workspace_id=int(workspace_id or 1))
     if not smtp_acc:
         return {
             "ok": False,
@@ -885,7 +905,7 @@ def _process_due_sequences_locked(max_batch: int = 10, apply_delay: bool = False
             continue
 
         step = steps[next_step_idx]
-        smtp_acc = _pick_smtp_account()
+        smtp_acc = _pick_smtp_account(workspace_id=int(ws_id if 'ws_id' in locals() else 1))
         if not smtp_acc:
             break  # No available SMTP account under daily limit
 

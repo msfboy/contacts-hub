@@ -5976,6 +5976,57 @@ async function loadIntegrationsHealth() {
 }
 $("refreshHealthGridBtn")?.addEventListener("click", loadIntegrationsHealth);
 
+async function applyClientWhiteLabelGuard() {
+  if (state.isSuperAdmin !== false) return;
+  let bizName = "Votre Entreprise";
+  try {
+    const wsData = await api("/api/workspaces");
+    if (wsData?.current?.name) bizName = wsData.current.name.trim();
+  } catch { }
+  document.title = `${bizName} — CRM, WhatsApp & Pilotage`;
+  if ($("brandName")) $("brandName").textContent = bizName;
+  if ($("mobileBrandTitle")) $("mobileBrandTitle").textContent = bizName;
+
+  // Hide owner-specific presets & shortcuts
+  $("loadMsfPresentationBtn")?.classList.add("hidden");
+  document.querySelectorAll('[data-subtab="evt-scorpion"], a[href="/rejoindre-msf"], a[href="/scorpion/vouchers/print"]').forEach((el) => el.classList.add("hidden"));
+  $("subtab-evt-scorpion")?.classList.add("hidden");
+
+  // Scrub hardcoded owner values & placeholders inside client workspaces
+  document.querySelectorAll("input, textarea").forEach((el) => {
+    const v = el.value || "";
+    if (/MSF'S English|Av[eé]dji|MSF-2026|micro\.optima\.workshops/i.test(v)) {
+      el.value = el.id === "tfOrgName" ? bizName : "";
+    }
+    const ph = el.getAttribute("placeholder") || "";
+    if (/micro\.optima|sylvestre|adelin|msf|av[eé]dji|ago[eè]|@msf_english/i.test(ph)) {
+      el.setAttribute("placeholder", "");
+    }
+  });
+  document.querySelectorAll('option[value="Avédji"], option[value="Agoè"]').forEach((opt) => {
+    opt.textContent = opt.value === "Avédji" ? "Site 1" : "Site 2";
+  });
+  document.querySelectorAll('option[value="transfer_to_agoe"]').forEach((opt) => { opt.textContent = "🚚 Transfert Site 1 → Site 2"; });
+  document.querySelectorAll('option[value="transfer_to_avedji"]').forEach((opt) => { opt.textContent = "🚚 Transfert Site 2 → Site 1"; });
+  document.querySelectorAll("h1, h2, h3, th, .subtitle, .exec-kpi-sub, strong, button").forEach((el) => {
+    if (el.children.length > 0) return;
+    const t = el.textContent || "";
+    if (!/MSF|YAO OSSENTINI|71636346|Av[eé]dji|Ago[eè]/i.test(t)) return;
+    el.textContent = t
+      .replace(/MSF'S English Learning Academy/gi, bizName)
+      .replace(/MSF GROUP/gi, bizName)
+      .replace(/9 profils MSF/gi, "Votre équipe")
+      .replace(/9 membres MSF/gi, "Votre équipe")
+      .replace(/Stock Av[eé]dji/gi, "Stock Site 1")
+      .replace(/Stock Ago[eè]/gi, "Stock Site 2")
+      .replace(/Av[eé]dji\s*\/\s*Ago[eè]/gi, "Site 1 / Site 2")
+      .replace(/Av[eé]dji\s*·\s*Ago[eè]/gi, "Site 1 · Site 2")
+      .replace(/YAO OSSENTINI MAWOUGNA/gi, "votre compte")
+      .replace(/\+22871636346/g, "votre numéro")
+      .replace(/MSF/g, bizName);
+  });
+}
+
 async function ensureWorkspacePaymentQrCard() {
   const adminTab = $("tab-admin");
   if (!adminTab) return;
@@ -6077,6 +6128,7 @@ async function loadAdmin() {
       });
     }
     ensureWorkspacePaymentQrCard();
+    applyClientWhiteLabelGuard();
     loadAdminLicense();
 
     const uTbody = $("usersTbody");
