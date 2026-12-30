@@ -13,23 +13,31 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def get_booking_settings() -> Dict[str, Any]:
+def _bkey(workspace_id: int, key: str) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return key if ws_id == 1 else f"ws_{ws_id}:{key}"
+
+
+def get_booking_settings(workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
-        ws = conn.execute("SELECT * FROM workspaces WHERE id = 1").fetchone()
-        ws_d = dict(ws) if ws else {"name": "MSF'S English Learning Academy", "tagline": "Centre de Formation", "primary_color": "#2563eb"}
-        slots_r = conn.execute("SELECT value FROM app_settings WHERE key = 'booking_slots'").fetchone()
-        loc_r = conn.execute("SELECT value FROM app_settings WHERE key = 'booking_location'").fetchone()
-        topics_r = conn.execute("SELECT value FROM app_settings WHERE key = 'booking_topics'").fetchone()
+        ws = conn.execute("SELECT * FROM workspaces WHERE id = ?", (ws_id,)).fetchone()
+        ws_d = dict(ws) if ws else {"id": ws_id, "name": "MSF'S English Learning Academy" if ws_id == 1 else "Mon Entreprise", "tagline": "Centre de Formation" if ws_id == 1 else "Rendez-vous", "primary_color": "#2563eb"}
+        slots_r = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_bkey(ws_id, "booking_slots"),)).fetchone()
+        loc_r = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_bkey(ws_id, "booking_location"),)).fetchone()
+        topics_r = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_bkey(ws_id, "booking_topics"),)).fetchone()
 
     slots = [s.strip() for s in (slots_r["value"] if slots_r else ",".join(DEFAULT_SLOTS)).split(",") if s.strip()]
-    location = loc_r["value"] if loc_r and loc_r["value"].strip() else "Lomé — Carrefour Adroukpapé, Avedji Limosine"
+    default_loc = "Lomé — Carrefour Adroukpapé, Avedji Limosine" if ws_id == 1 else (ws_d.get("name") or "")
+    default_topics = (
+        "Test de niveau d'anglais gratuit\nEntretien d'inscription\nAudit Formation Entreprise (B2B)\nCoaching IELTS / TOEFL"
+        if ws_id == 1
+        else "Prise de contact & Découverte\nDemande de devis\nRendez-vous client"
+    )
+    location = loc_r["value"] if loc_r and loc_r["value"].strip() else default_loc
     topics = [
         t.strip()
-        for t in (
-            topics_r["value"]
-            if topics_r and topics_r["value"].strip()
-            else "Test de niveau d'anglais gratuit\nEntretien d'inscription\nAudit Formation Entreprise (B2B)\nCoaching IELTS / TOEFL"
-        ).splitlines()
+        for t in (topics_r["value"] if topics_r and topics_r["value"].strip() else default_topics).splitlines()
         if t.strip()
     ]
     return {
@@ -40,25 +48,27 @@ def get_booking_settings() -> Dict[str, Any]:
     }
 
 
-def save_booking_settings(slots_str: str, location: str, topics_str: str) -> Dict[str, Any]:
+def save_booking_settings(slots_str: str, location: str, topics_str: str, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
         for k, v in [
-            ("booking_slots", slots_str.strip()),
-            ("booking_location", location.strip()),
-            ("booking_topics", topics_str.strip()),
+            (_bkey(ws_id, "booking_slots"), slots_str.strip()),
+            (_bkey(ws_id, "booking_location"), location.strip()),
+            (_bkey(ws_id, "booking_topics"), topics_str.strip()),
         ]:
             conn.execute(
                 "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (k, v),
             )
-    return get_booking_settings()
+    return get_booking_settings(ws_id)
 
 
-def get_booked_slots(date_str: str) -> List[str]:
+def get_booked_slots(date_str: str, workspace_id: int = 1) -> List[str]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
         rows = conn.execute(
-            "SELECT appointment_time FROM appointments WHERE appointment_date = ? AND status != 'cancelled'",
-            (date_str,),
+            "SELECT appointment_time FROM appointments WHERE COALESCE(workspace_id, 1) = ? AND appointment_date = ? AND status != 'cancelled'",
+            (ws_id, date_str),
         ).fetchall()
     return [r["appointment_time"] for r in rows]
 
@@ -102,12 +112,12 @@ def create_appointment(data: Dict[str, Any]) -> Dict[str, Any]:
     if parsed_date < datetime.now().date():
         return {"ok": False, "error": "Impossible de réserver une date passée."}
 
-    cfg = get_booking_settings()
+    cfg = get_booking_settings(ws_id)
     allowed_slots = cfg.get("slots") or []
     if allowed_slots and appt_time not in allowed_slots:
         return {"ok": False, "error": f"Créneau horaire invalide : {appt_time}."}
 
-    if appt_time in get_booked_slots(appt_date):
+    if appt_time in get_booked_slots(appt_date, ws_id):
         return {"ok": False, "error": f"Le créneau {appt_time} du {appt_date} est déjà réservé. Choisissez une autre heure."}
 
     booking_ref = f"RDV-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}"
@@ -127,11 +137,15 @@ def create_appointment(data: Dict[str, Any]) -> Dict[str, Any]:
         source_name=f"RDV · {topic}",
         source_ref=booking_ref,
         extra_tag="RDV Test Niveau",
+        workspace_id=ws_id,
     )
 
     try:
         with db.get_conn() as conn:
-            c = conn.execute("SELECT id FROM contacts WHERE email = ?", (crm_email,)).fetchone()
+            c = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (ws_id, crm_email),
+            ).fetchone()
             cid = int(c["id"]) if c else None
             cur = conn.execute(
                 """

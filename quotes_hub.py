@@ -99,26 +99,30 @@ def create_quote(data: Dict[str, Any]) -> Dict[str, Any]:
     cid = data.get("contact_id")
     with db.get_conn() as conn:
         if not cid and client_email:
-            r = conn.execute("SELECT id FROM contacts WHERE email = ?", (client_email,)).fetchone()
+            r = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (ws_id, client_email),
+            ).fetchone()
             if r:
                 cid = int(r["id"])
         if not cid and client_phone:
             cid = wa_client.find_contact_id_by_phone(conn, client_phone)
 
+        access_token = secrets.token_hex(16)
         cur = conn.execute(
             """
             INSERT INTO quotes (
                 quote_num, doc_type, contact_id, client_name, client_company,
                 client_phone, client_email, title, items_json, subtotal,
                 discount, tax_rate, total_amount, currency, valid_until,
-                status, notes, payment_id, workspace_id, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, NULL, ?, ?)
+                status, notes, payment_id, workspace_id, access_token, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'sent', ?, NULL, ?, ?, ?)
             """,
             (
                 quote_num, doc_type, cid, client_name, client_company,
                 client_phone, client_email, title, json.dumps(items, ensure_ascii=False),
                 subtotal, discount, tax_rate, total_amount, currency,
-                valid_until, notes, ws_id, now,
+                valid_until, notes, ws_id, access_token, now,
             ),
         )
         qid = cur.lastrowid
@@ -127,7 +131,7 @@ def create_quote(data: Dict[str, Any]) -> Dict[str, Any]:
                 "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'note', ?, ?)",
                 (cid, f"📄 {doc_type.upper()} {quote_num} créé : {title} ({_fmt_money(total_amount, currency)})", now),
             )
-    return {"ok": True, "id": qid, "quote_num": quote_num, "total_amount": total_amount}
+    return {"ok": True, "id": qid, "quote_num": quote_num, "total_amount": total_amount, "access_token": access_token}
 
 
 def list_quotes(workspace_id: int = 1, search: str = "") -> Dict[str, Any]:

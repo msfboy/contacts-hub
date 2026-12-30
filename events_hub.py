@@ -836,7 +836,10 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
     ticket_code = f"BC-{datetime.now().strftime('%m%d')}-{secrets.token_hex(3).upper()}"
     cid = None
     with db.get_conn() as conn:
-        c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+        c_row = conn.execute(
+            "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+            (ws_id, synth_email),
+        ).fetchone()
         if not c_row and phone:
             cid = wa_client.find_contact_id_by_phone(conn, phone)
         elif c_row:

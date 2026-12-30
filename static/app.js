@@ -416,7 +416,15 @@ function openQrPopup(title, path) {
   win.document.close();
 }
 $("showLandingQrBtn")?.addEventListener("click", () => openQrPopup("Page Vitrine ContactsHub", "/landing"));
-$("showRdvQrBtn")?.addEventListener("click", () => openQrPopup("Prise de RDV / Test Niveau", "/rdv"));
+function clientPublicUrl(path) {
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  if (state.isSuperAdmin === false && state.workspaceSlug) {
+    return `${window.location.origin}/c/${state.workspaceSlug}${clean}`;
+  }
+  return `${window.location.origin}${clean}`;
+}
+
+$("showRdvQrBtn")?.addEventListener("click", () => openQrPopup("Prise de RDV / Test Niveau", clientPublicUrl("/rdv")));
 
 // Click on any tag badge in Contacts table to filter by that tag instantly
 $("contactsTbody")?.addEventListener("click", (e) => {
@@ -5997,6 +6005,7 @@ async function applyClientWhiteLabelGuard() {
     if (wsData?.login_url) wsLoginUrl = wsData.login_url;
   } catch { }
   if (wsSlug) {
+    state.workspaceSlug = wsSlug;
     const adminTab = $("tab-admin");
     if (adminTab && !$("wsPrivateLoginCard")) {
       const card = document.createElement("div");
@@ -6004,13 +6013,22 @@ async function applyClientWhiteLabelGuard() {
       card.className = "card";
       card.style.cssText = "padding:18px;margin-bottom:16px;border-top:4px solid #0f766e;";
       const privateUrl = wsLoginUrl || `${window.location.origin}/app/${wsSlug}/login`;
+      const pubLinks = [
+        ["🛍️ Boutique", `/c/${wsSlug}/catalogue`],
+        ["📅 RDV", `/c/${wsSlug}/rdv`],
+        ["💳 Paiement", `/c/${wsSlug}/payer`],
+        ["⭐ Avis", `/c/${wsSlug}/avis`],
+      ];
       card.innerHTML = `
-        <h3 style="margin:0 0 4px;">🔐 Lien de Connexion Privé de votre Entreprise</h3>
-        <p class="subtitle" style="margin:0 0 10px;">Partagez uniquement ce lien à votre équipe. Vos identifiants sont strictement isolés des autres entreprises.</p>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+        <h3 style="margin:0 0 4px;">🔐 Lien de Connexion Privé &amp; Liens Publics de votre Entreprise</h3>
+        <p class="subtitle" style="margin:0 0 10px;">Partagez le lien de connexion uniquement à votre équipe. Les liens publics ci-dessous affichent automatiquement <strong>votre marque</strong>.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px;">
           <input type="text" id="wsPrivateLoginInput" class="input" readonly value="${esc(privateUrl)}" style="flex:1;min-width:240px;font-family:ui-monospace,monospace;font-size:12.5px;" />
           <button type="button" class="btn btn-primary btn-sm" id="wsPrivateLoginCopyBtn">📋 Copier le lien</button>
           <a href="${esc(privateUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">↗️ Tester</a>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          ${pubLinks.map(([lbl, p]) => `<button type="button" class="btn btn-secondary btn-xs ws-pub-copy-btn" data-url="${esc(window.location.origin + p)}">${lbl} · Copier</button>`).join("")}
         </div>
       `;
       const qrCard = $("wsPaymentQrCard");
@@ -6027,6 +6045,14 @@ async function applyClientWhiteLabelGuard() {
           $("wsPrivateLoginInput")?.select();
           toast("Sélectionnez et copiez le lien.", "info");
         }
+      });
+      card.querySelectorAll(".ws-pub-copy-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          try {
+            await navigator.clipboard.writeText(btn.dataset.url);
+            toast("Lien public de votre entreprise copié !", "success");
+          } catch { }
+        });
       });
     }
   }
@@ -6174,7 +6200,48 @@ async function loadAdmin() {
         el.style.display = "none";
       });
     }
+function ensureChangePasswordCard() {
+  const adminTab = $("tab-admin");
+  if (!adminTab || $("changeMyPwdCard")) return;
+  const card = document.createElement("div");
+  card.id = "changeMyPwdCard";
+  card.className = "card";
+  card.style.cssText = "padding:18px;margin-bottom:16px;border-top:4px solid #334155;";
+  card.innerHTML = `
+    <h3 style="margin:0 0 4px;">🔑 Changer mon mot de passe</h3>
+    <p class="subtitle" style="margin:0 0 10px;">Modifiez votre mot de passe personnel (minimum 6 caractères).</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+      <input type="password" id="myCurPwd" class="input" placeholder="Mot de passe actuel" style="flex:1;min-width:160px;" />
+      <input type="password" id="myNewPwd" class="input" placeholder="Nouveau (min. 6 car.)" style="flex:1;min-width:160px;" />
+      <input type="password" id="myNewPwd2" class="input" placeholder="Confirmer nouveau" style="flex:1;min-width:160px;" />
+      <button type="button" class="btn btn-primary btn-sm" id="saveMyPwdBtn">Enregistrer</button>
+    </div>
+  `;
+  adminTab.prepend(card);
+  $("saveMyPwdBtn")?.addEventListener("click", async () => {
+    const cur = $("myCurPwd")?.value || "";
+    const n1 = $("myNewPwd")?.value || "";
+    const n2 = $("myNewPwd2")?.value || "";
+    if (n1.length < 6) return toast("Le nouveau mot de passe doit contenir au moins 6 caractères.", "error");
+    if (n1 !== n2) return toast("La confirmation ne correspond pas.", "error");
+    try {
+      await api("/api/admin/me/password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_password: cur, new_password: n1 }),
+      });
+      if ($("myCurPwd")) $("myCurPwd").value = "";
+      if ($("myNewPwd")) $("myNewPwd").value = "";
+      if ($("myNewPwd2")) $("myNewPwd2").value = "";
+      toast("✅ Mot de passe mis à jour !", "success");
+    } catch (e) {
+      toast(e.message, "error");
+    }
+  });
+}
+
     ensureWorkspacePaymentQrCard();
+    ensureChangePasswordCard();
     applyClientWhiteLabelGuard();
     loadAdminLicense();
 
@@ -6189,11 +6256,32 @@ async function loadAdmin() {
             <td><strong>${esc(u.username)}</strong></td>
             <td>${esc(u.display_name)}</td>
             <td><span class="badge badge-tag">${esc(u.role)}</span></td>
-            <td class="col-actions"><button class="icon-btn danger del-user-btn" data-id="${u.id}">🗑</button></td>
+            <td class="col-actions" style="white-space:nowrap;">
+              <button class="icon-btn reset-pwd-user-btn" data-id="${u.id}" data-username="${esc(u.username)}" title="Réinitialiser le mot de passe">🔑</button>
+              <button class="icon-btn danger del-user-btn" data-id="${u.id}" title="Supprimer">🗑</button>
+            </td>
           </tr>
         `
         )
         .join("");
+      uTbody.querySelectorAll(".reset-pwd-user-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const uname = btn.dataset.username || "";
+          const np = prompt(`Nouveau mot de passe pour "${uname}" (min. 6 caractères) :`);
+          if (!np) return;
+          if (np.length < 6) return toast("Minimum 6 caractères requis.", "error");
+          try {
+            await api(`/api/admin/users/${btn.dataset.id}/reset-password`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ new_password: np }),
+            });
+            toast(`✅ Mot de passe réinitialisé pour ${uname} !`, "success");
+          } catch (e) {
+            toast(e.message, "error");
+          }
+        });
+      });
       uTbody.querySelectorAll(".del-user-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
           if (!confirm("Supprimer cet utilisateur ?")) return;
@@ -10171,7 +10259,7 @@ async function loadCatalogAdmin() {
 $("refreshCatalogAdminBtn")?.addEventListener("click", loadCatalogAdmin);
 $("refreshCatOrdersBtn")?.addEventListener("click", loadCatalogAdmin);
 $("copyCatalogUrlBtn")?.addEventListener("click", () => {
-  copyRepLinkText(`${window.location.origin}/catalogue`, "Boutique & Catalogue MSF");
+  copyRepLinkText(clientPublicUrl("/catalogue"), "Boutique & Catalogue");
 });
 $("addCatItemBtn")?.addEventListener("click", async () => {
   const title = ($("catItemTitle")?.value || "").trim();
@@ -11740,106 +11828,6 @@ $("codirStrategyForm")?.addEventListener("submit", async (e) => {
 });
 
 $("cdNewPillarBtn")?.addEventListener("click", () => { $("cdPilEditId").value = ""; $("cdPillarForm")?.reset(); $("cdPillarForm")?.classList.toggle("hidden"); });
-$("cdPilCancelBtn")?.addEventListener("click", () => $("cdPillarForm")?.classList.add("hidden"));
-$("cdPillarForm")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const id = ($("cdPilEditId")?.value || "").trim();
-  const payload = {
-    code: ($("cdPilCode")?.value || "S1").trim(),
-    title: ($("cdPilTitle")?.value || "").trim(),
-    owner_name: ($("cdPilOwner")?.value || "").trim(),
-    target_metric: ($("cdPilTarget")?.value || "").trim(),
-    progress: Number($("cdPilProg")?.value || 0),
-    status: ($("cdPilStatus")?.value || "on_track").trim(),
-    description: ($("cdPilDesc")?.value || "").trim(),
-  };
-  try {
-    await api(id ? `/api/codir/pillars/${id}` : "/api/codir/pillars", {
-      method: id ? "PUT" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    toast("Stratégie enregistrée !", "success");
-    $("cdPillarForm")?.classList.add("hidden");
-    loadCodirHub();
-  } catch (err) {
-    toast(err.message, "error");
-  }
-});
-
-$("cdNewKpiBtn")?.addEventListener("click", () => { $("cdKpiEditId").value = ""; $("cdKpiForm")?.reset(); $("cdKpiForm")?.classList.toggle("hidden"); });
-$("cdKpiCancelBtn")?.addEventListener("click", () => $("cdKpiForm")?.classList.add("hidden"));
-$("cdKpiForm")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const id = ($("cdKpiEditId")?.value || "").trim();
-  const payload = {
-    pillar_code: ($("cdKpiPillar")?.value || "GLOBAL").trim(),
-    name: ($("cdKpiName")?.value || "").trim(),
-    auto_metric: ($("cdKpiAuto")?.value || "").trim(),
-    current_value: Number($("cdKpiCur")?.value || 0),
-    target_value: Number($("cdKpiTgt")?.value || 100),
-    unit: ($("cdKpiUnit")?.value || "").trim(),
-    owner_name: ($("cdKpiOwner")?.value || "").trim(),
-  };
-  try {
-    await api(id ? `/api/codir/kpis/${id}` : "/api/codir/kpis", {
-      method: id ? "PUT" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    toast("KPI enregistré !", "success");
-    $("cdKpiForm")?.classList.add("hidden");
-    loadCodirHub();
-  } catch (err) {
-    toast(err.message, "error");
-  }
-});
-
-$("cdNewActionBtn")?.addEventListener("click", () => { $("cdActEditId").value = ""; $("cdActionForm")?.reset(); $("cdActionForm")?.classList.toggle("hidden"); });
-$("cdActCancelBtn")?.addEventListener("click", () => $("cdActionForm")?.classList.add("hidden"));
-$("cdActionForm")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const id = ($("cdActEditId")?.value || "").trim();
-  const payload = {
-    pillar_code: ($("cdActPillar")?.value || "S1").trim(),
-    title: ($("cdActTitle")?.value || "").trim(),
-    owner_name: ($("cdActOwner")?.value || "").trim(),
-    priority: ($("cdActPrio")?.value || "high").trim(),
-    due_date: ($("cdActDue")?.value || "").trim(),
-    status: ($("cdActStatus")?.value || "todo").trim(),
-    progress: Number($("cdActProg")?.value || 0),
-    notes: ($("cdActNotes")?.value || "").trim(),
-  };
-  try {
-    await api(id ? `/api/codir/actions/${id}` : "/api/codir/actions", {
-      method: id ? "PUT" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    toast("Action enregistrée !", "success");
-    $("cdActionForm")?.classList.add("hidden");
-    loadCodirHub();
-  } catch (err) {
-    toast(err.message, "error");
-  }
-});
-
-$("cdNewSeatBtn")?.addEventListener("click", () => { $("cdSeatEditId").value = ""; $("cdSeatForm")?.reset(); $("cdSeatForm")?.classList.toggle("hidden"); });
-$("cdSeatCancelBtn")?.addEventListener("click", () => $("cdSeatForm")?.classList.add("hidden"));
-$("cdSeatForm")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const id = ($("cdSeatEditId")?.value || "").trim();
-  const payload = {
-    display_name: ($("cdSeatName")?.value || "").trim(),
-    job_title: ($("cdSeatTitle")?.value || "").trim(),
-    department: ($("cdSeatDept")?.value || "Direction").trim(),
-    linked_username: ($("cdSeatUser")?.value || "").trim(),
-    suit_color: ($("cdSeatSuit")?.value || "#006e89").trim(),
-    skin_tone: ($("cdSeatSkin")?.value || "#8d5524").trim(),
-    is_chair: !!$("cdSeatChair")?.checked,
-  };
-  try {
-    await api(id ? `/api/codir/seats/${id}` : "/api/codir/seats", {
       method: id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
@@ -14790,7 +14778,7 @@ $("copyAuditUrlBtn")?.addEventListener("click", () => {
   toast("Lien Diagnostic Express B2B copié !", "success");
 });
 $("copyAvisUrlBtn")?.addEventListener("click", () => {
-  navigator.clipboard.writeText(`${window.location.origin}/avis`);
+  navigator.clipboard.writeText(clientPublicUrl("/avis"));
   toast("Lien Avis & NPS copié !", "success");
 });
 $("cvPortalForm")?.addEventListener("submit", async (ev) => {

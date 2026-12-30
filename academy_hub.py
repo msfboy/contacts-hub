@@ -323,7 +323,10 @@ def enroll_student(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
 
         cid = data.get("contact_id")
         if not cid and email:
-            r = conn.execute("SELECT id FROM contacts WHERE email = ?", (email,)).fetchone()
+            r = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (ws_id, email),
+            ).fetchone()
             if r:
                 cid = int(r["id"])
         if not cid and phone:

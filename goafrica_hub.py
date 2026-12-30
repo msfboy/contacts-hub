@@ -1029,7 +1029,10 @@ def sync_directory_to_crm(
         total_inserted += int(res.get("inserted", 0))
         total_updated += int(res.get("updated", 0))
         with db.get_conn() as conn:
-            c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (email,)).fetchone()
+            c_row = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (ws_id, email),
+            ).fetchone()
             if c_row:
                 cid = int(c_row["id"])
                 conn.execute(

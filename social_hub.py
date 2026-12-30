@@ -116,10 +116,14 @@ def _upsert_social_lead(
         source_name=detail,
         source_ref=campaign or platform,
         extra_tag=tag_final,
+        workspace_id=workspace_id,
     )
 
     with db.get_conn() as conn:
-        row = conn.execute("SELECT id FROM contacts WHERE email = ?", (email_clean,)).fetchone()
+        row = conn.execute(
+            "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+            (workspace_id, email_clean),
+        ).fetchone()
         cid = int(row["id"]) if row else None
         if cid:
             conn.execute(

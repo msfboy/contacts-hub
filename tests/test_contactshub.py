@@ -5881,6 +5881,281 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_68_pack_securite_totale_contacts_audit_public_links_pwd_tokens_webhooks(self):
+        import sqlite3, tempfile
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        alpha = app_mod.app.test_client()
+        beta = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m)
+            return {"X-CSRF-Token": m.group(1)}
+
+        def _form_csrf(html):
+            m = re.search(r'name="csrf_token" value="([^"]+)"', html)
+            return m.group(1) if m else ""
+
+        app_mod._set_setting("auth_enabled", "0")
+        csrf_o = _csrf_for(owner)
+
+        # Ensure owner account on WS#1 exists
+        with app_mod.db.get_conn() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (username, display_name, role, password_hash, workspace_id, created_at) "
+                "VALUES ('owner_t68', 'Super Owner', 'admin', ?, 1, '2026-12-30T00:00:00')",
+                (app_mod._hash_password("OwnerPass123!"),),
+            )
+
+        k_alpha = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Alpha T68", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+        k_beta = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Beta T68", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+
+        # Both clients sign up with username="admin"
+        r_a = alpha.post(
+            "/api/signup",
+            json={
+                "license_key": k_alpha,
+                "company_name": "Cabinet Alpha T68",
+                "full_name": "Admin Alpha",
+                "username": "admin",
+                "password": "AlphaPass123!",
+            },
+        )
+        r_b = beta.post(
+            "/api/signup",
+            json={
+                "license_key": k_beta,
+                "company_name": "Boutique Beta T68",
+                "full_name": "Admin Beta",
+                "username": "admin",
+                "password": "BetaPass123!",
+            },
+        )
+        self.assertEqual(r_a.status_code, 201)
+        self.assertEqual(r_b.status_code, 201)
+        a_ws_id = r_a.get_json()["workspace"]["id"]
+        a_slug = r_a.get_json()["workspace"]["slug"]
+        b_ws_id = r_b.get_json()["workspace"]["id"]
+        b_slug = r_b.get_json()["workspace"]["slug"]
+        csrf_a = _csrf_for(alpha)
+        csrf_b = _csrf_for(beta)
+
+        # 1. Contacts isolation: EXACT same email imported into WS#1, Alpha, and Beta independently!
+        shared_em = "shared.prospect.t68@example.com"
+        app_mod.db.upsert_contacts(
+            [{"email": shared_em, "full_name": "Owner Copy", "company": "MSF"}],
+            source_type="manual", source_name="test", extra_tag="MSF-TAG", workspace_id=1,
+        )
+        app_mod.db.upsert_contacts(
+            [{"email": shared_em, "full_name": "Alpha Copy", "company": "Alpha"}],
+            source_type="manual", source_name="test", extra_tag="ALPHA-TAG", workspace_id=a_ws_id,
+        )
+        app_mod.db.upsert_contacts(
+            [{"email": shared_em, "full_name": "Beta Copy", "company": "Beta"}],
+            source_type="manual", source_name="test", extra_tag="BETA-TAG", workspace_id=b_ws_id,
+        )
+        with app_mod.db.get_conn() as conn:
+            rows = conn.execute(
+                "SELECT workspace_id, full_name, tags FROM contacts WHERE email = ? ORDER BY workspace_id",
+                (shared_em,),
+            ).fetchall()
+            self.assertEqual(len(rows), 3)
+            self.assertEqual(rows[0]["full_name"], "Owner Copy")
+            self.assertEqual(rows[1]["full_name"], "Alpha Copy")
+            self.assertEqual(rows[2]["full_name"], "Beta Copy")
+
+        # 1b. Legacy contacts table migration (email TEXT UNIQUE -> UNIQUE(workspace_id, email))
+        with tempfile.TemporaryDirectory() as td:
+            legacy_db = os.path.join(td, "legacy_contacts.db")
+            lc = sqlite3.connect(legacy_db)
+            lc.row_factory = sqlite3.Row
+            lc.execute(
+                """
+                CREATE TABLE contacts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT UNIQUE NOT NULL,
+                    first_name TEXT DEFAULT '',
+                    last_name TEXT DEFAULT '',
+                    full_name TEXT DEFAULT '',
+                    phone TEXT DEFAULT '',
+                    company TEXT DEFAULT '',
+                    role TEXT DEFAULT '',
+                    tags TEXT DEFAULT '',
+                    source_type TEXT DEFAULT 'manual',
+                    source_detail TEXT DEFAULT '',
+                    notes TEXT DEFAULT '',
+                    status TEXT DEFAULT 'new',
+                    email_type TEXT DEFAULT 'unknown',
+                    mx_status TEXT DEFAULT 'unchecked',
+                    last_contacted_at TEXT DEFAULT '',
+                    workspace_id INTEGER DEFAULT 1,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )
+                """
+            )
+            lc.execute(
+                "INSERT INTO contacts (id, email, full_name, workspace_id, created_at, updated_at) "
+                "VALUES (7, 'dup@test.tg', 'WS1 Row', 1, '2026-01-01', '2026-01-01')"
+            )
+            lc.commit()
+            lc.close()
+            orig_db_path = app_mod.db.DB_PATH
+            try:
+                app_mod.db.DB_PATH = legacy_db
+                app_mod.db.init_db()
+                with app_mod.db.get_conn() as cm:
+                    cm.execute(
+                        "INSERT INTO contacts (email, full_name, workspace_id, created_at, updated_at) "
+                        "VALUES ('dup@test.tg', 'WS2 Row', 2, '2026-01-02', '2026-01-02')"
+                    )
+                    m_rows = cm.execute("SELECT id, email, workspace_id FROM contacts ORDER BY workspace_id").fetchall()
+                    self.assertEqual(len(m_rows), 2)
+                    self.assertEqual((m_rows[0]["id"], m_rows[0]["workspace_id"]), (7, 1))
+                    self.assertEqual(m_rows[1]["workspace_id"], 2)
+            finally:
+                app_mod.db.DB_PATH = orig_db_path
+
+        # 2. Audit logs isolation even when both clients share username "admin"
+        with app_mod.app.test_request_context():
+            app_mod._log_audit("secret_beta_action", "BETA-ONLY-DETAIL", workspace_id=b_ws_id)
+            app_mod._log_audit("alpha_own_action", "ALPHA-ONLY-DETAIL", workspace_id=a_ws_id)
+        aud_a = alpha.get("/api/admin/status").get_json()["audits"]
+        a_details = " ".join(x.get("detail", "") for x in aud_a)
+        self.assertIn("ALPHA-ONLY-DETAIL", a_details)
+        self.assertNotIn("BETA-ONLY-DETAIL", a_details)
+
+        # 3. Public client shortcuts /c/<slug>/<subpath> and ?ws=<slug>
+        anon = app_mod.app.test_client()
+        r_short = anon.get(f"/c/{a_slug}/catalogue")
+        self.assertEqual(r_short.status_code, 302)
+        self.assertIn(f"/catalogue?ws={a_slug}", r_short.headers.get("Location", ""))
+        cat_html = anon.get(f"/catalogue?ws={a_slug}").get_data(as_text=True)
+        self.assertIn("Cabinet Alpha T68", cat_html)
+        self.assertEqual(anon.get("/c/inconnu-xyz-999/catalogue").status_code, 404)
+
+        # 4. Self-service password change & admin password reset (strict cross-tenant guard)
+        self.assertEqual(
+            alpha.post(
+                "/api/admin/me/password",
+                headers=csrf_a,
+                json={"current_password": "WRONG", "new_password": "NewAlphaPass123!"},
+            ).status_code,
+            400,
+        )
+        self.assertEqual(
+            alpha.post(
+                "/api/admin/me/password",
+                headers=csrf_a,
+                json={"current_password": "AlphaPass123!", "new_password": "NewAlphaPass123!"},
+            ).status_code,
+            200,
+        )
+        alpha.get("/logout")
+        r_relogin = alpha.post(
+            f"/app/{a_slug}/login",
+            data={"username": "admin", "password": "NewAlphaPass123!", "csrf_token": _form_csrf(alpha.get(f"/app/{a_slug}/login").get_data(as_text=True))},
+        )
+        self.assertEqual(r_relogin.status_code, 302)
+        csrf_a = _csrf_for(alpha)
+
+        # Alpha cannot reset Beta's admin password (403)
+        beta_uid = beta.get("/api/admin/status").get_json()["users"][0]["id"]
+        self.assertEqual(
+            alpha.post(
+                f"/api/admin/users/{beta_uid}/reset-password",
+                headers=csrf_a,
+                json={"new_password": "HackedPass123!"},
+            ).status_code,
+            403,
+        )
+
+        # Owner Super-Admin CAN reset Beta's password (200)
+        owner.post(
+            "/login",
+            data={"username": "owner_t68", "password": "OwnerPass123!", "csrf_token": _form_csrf(owner.get("/login").get_data(as_text=True))},
+        )
+        csrf_o = _csrf_for(owner)
+        self.assertEqual(
+            owner.post(
+                f"/api/admin/users/{beta_uid}/reset-password",
+                headers=csrf_o,
+                json={"new_password": "OwnerResetPass123!"},
+            ).status_code,
+            200,
+        )
+
+        # 5. Protected /quote/<id> & /receipt/<id> (unguessable ?t= token required for external viewers)
+        q_res = alpha.post(
+            "/api/quotes",
+            headers=csrf_a,
+            json={
+                "client_name": "Prospect Devis",
+                "title": "Pack Audit Alpha",
+                "items": [{"label": "Audit", "qty": 1, "unit_price": 50000}],
+            },
+        ).get_json()
+        qid = q_res["id"]
+        qtok = q_res["access_token"]
+        self.assertTrue(len(qtok) >= 16)
+        self.assertEqual(anon.get(f"/quote/{qid}").status_code, 403)
+        self.assertEqual(beta.get(f"/quote/{qid}").status_code, 403)
+        self.assertEqual(anon.get(f"/quote/{qid}?t={qtok}").status_code, 200)
+
+        pay_res = app_mod.payments_hub.create_payment({
+            "student_name": "Client Recu Alpha",
+            "course_name": "Conseil Alpha",
+            "total_fee": 25000,
+            "amount_paid": 25000,
+            "workspace_id": a_ws_id,
+        })
+        pid = pay_res["id"]
+        ptok = pay_res["access_token"]
+        self.assertEqual(anon.get(f"/receipt/{pid}").status_code, 403)
+        self.assertEqual(beta.get(f"/receipt/{pid}").status_code, 403)
+        self.assertEqual(anon.get(f"/receipt/{pid}?t={ptok}").status_code, 200)
+
+        # 6. Per-workspace closing settings & webhooks isolation
+        alpha.post(
+            "/api/closing/settings",
+            headers=csrf_a,
+            json={"business_name": "Alpha Biz Custom", "booking_url": "https://alpha.tg/rdv", "payment_url": "https://alpha.tg/pay"},
+        )
+        owner_close = owner.get("/api/closing/settings").get_json()
+        alpha_close = alpha.get("/api/closing/settings").get_json()
+        self.assertEqual(alpha_close["business_name"], "Alpha Biz Custom")
+        self.assertNotEqual(owner_close["business_name"], "Alpha Biz Custom")
+
+        wh_owner = owner.get("/api/webhooks/info").get_json()["token"]
+        wh_alpha = alpha.get("/api/webhooks/info").get_json()["token"]
+        self.assertNotEqual(wh_owner, wh_alpha)
+
+        wh_em = "webhook.alpha.only@example.com"
+        r_wh = anon.post(
+            "/api/webhooks/contacts",
+            headers={"X-API-Key": wh_alpha},
+            json={"email": wh_em, "full_name": "Lead Webhook Alpha"},
+        )
+        self.assertEqual(r_wh.status_code, 201)
+        with app_mod.db.get_conn() as conn:
+            wrow = conn.execute("SELECT workspace_id FROM contacts WHERE email = ?", (wh_em,)).fetchall()
+            self.assertEqual(len(wrow), 1)
+            self.assertEqual(wrow[0]["workspace_id"], a_ws_id)
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

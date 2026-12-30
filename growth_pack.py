@@ -316,7 +316,10 @@ def submit_placement_test(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
     now = _now()
     cid = None
     with db.get_conn() as conn:
-        c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+        c_row = conn.execute(
+            "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+            (ws_id, synth_email),
+        ).fetchone()
         cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone)
         if cid:
             if rep_username:
@@ -397,7 +400,10 @@ def issue_certificate(workspace_id: int, data: Dict[str, Any], public_base_url: 
         if phone:
             cid = wa_client.find_contact_id_by_phone(conn, phone)
         if not cid and email:
-            c = conn.execute("SELECT id FROM contacts WHERE email = ?", (email,)).fetchone()
+            c = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (ws_id, email),
+            ).fetchone()
             cid = int(c["id"]) if c else None
         conn.execute(
             """

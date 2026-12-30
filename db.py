@@ -873,7 +873,7 @@ def init_db() -> None:
             """
             CREATE TABLE IF NOT EXISTS contacts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                email TEXT UNIQUE NOT NULL,
+                email TEXT NOT NULL,
                 first_name TEXT DEFAULT '',
                 last_name TEXT DEFAULT '',
                 full_name TEXT DEFAULT '',
@@ -888,8 +888,19 @@ def init_db() -> None:
                 email_type TEXT DEFAULT 'unknown',
                 mx_status TEXT DEFAULT 'unchecked',
                 last_contacted_at TEXT DEFAULT '',
+                lead_score INTEGER DEFAULT 0,
+                website TEXT DEFAULT '',
+                country TEXT DEFAULT '',
+                industry TEXT DEFAULT '',
+                company_desc TEXT DEFAULT '',
+                deal_value REAL DEFAULT 0,
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                assigned_to TEXT DEFAULT '',
+                referral_code TEXT DEFAULT '',
+                referred_by TEXT DEFAULT '',
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                UNIQUE(workspace_id, email)
             )
             """
         )
@@ -918,6 +929,71 @@ def init_db() -> None:
                 conn.execute(f"ALTER TABLE contacts ADD COLUMN {col} {ddl}")
         conn.execute("UPDATE contacts SET workspace_id = 1 WHERE workspace_id IS NULL")
         conn.execute("UPDATE contacts SET deal_value = 0 WHERE deal_value IS NULL")
+
+        # Rebuild contacts table if legacy schema enforced global UNIQUE(email) instead of UNIQUE(workspace_id, email)
+        _c_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='contacts'"
+        ).fetchone()
+        _c_sql_norm = " ".join((_c_sql_row["sql"] or "").upper().split()) if _c_sql_row else ""
+        if "EMAIL TEXT UNIQUE" in _c_sql_norm or (
+            "UNIQUE(EMAIL)" in _c_sql_norm and "WORKSPACE_ID, EMAIL" not in _c_sql_norm
+        ):
+            _old_cols = {r["name"] for r in conn.execute("PRAGMA table_info(contacts)").fetchall()}
+            conn.execute("ALTER TABLE contacts RENAME TO contacts_legacy_mt")
+            conn.execute(
+                """
+                CREATE TABLE contacts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT NOT NULL,
+                    first_name TEXT DEFAULT '',
+                    last_name TEXT DEFAULT '',
+                    full_name TEXT DEFAULT '',
+                    phone TEXT DEFAULT '',
+                    company TEXT DEFAULT '',
+                    role TEXT DEFAULT '',
+                    tags TEXT DEFAULT '',
+                    source_type TEXT DEFAULT 'manual',
+                    source_detail TEXT DEFAULT '',
+                    notes TEXT DEFAULT '',
+                    status TEXT DEFAULT 'new',
+                    email_type TEXT DEFAULT 'unknown',
+                    mx_status TEXT DEFAULT 'unchecked',
+                    last_contacted_at TEXT DEFAULT '',
+                    lead_score INTEGER DEFAULT 0,
+                    website TEXT DEFAULT '',
+                    country TEXT DEFAULT '',
+                    industry TEXT DEFAULT '',
+                    company_desc TEXT DEFAULT '',
+                    deal_value REAL DEFAULT 0,
+                    workspace_id INTEGER NOT NULL DEFAULT 1,
+                    assigned_to TEXT DEFAULT '',
+                    referral_code TEXT DEFAULT '',
+                    referred_by TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    UNIQUE(workspace_id, email)
+                )
+                """
+            )
+            _all_c_cols = [
+                "id", "email", "first_name", "last_name", "full_name", "phone",
+                "company", "role", "tags", "source_type", "source_detail", "notes",
+                "status", "email_type", "mx_status", "last_contacted_at", "lead_score",
+                "website", "country", "industry", "company_desc", "deal_value",
+                "workspace_id", "assigned_to", "referral_code", "referred_by",
+                "created_at", "updated_at",
+            ]
+            _copy_cols = [c for c in _all_c_cols if c in _old_cols]
+            _sel_exprs = [
+                "COALESCE(workspace_id, 1)" if c == "workspace_id" else c
+                for c in _copy_cols
+            ]
+            conn.execute(
+                f"INSERT OR IGNORE INTO contacts ({', '.join(_copy_cols)}) "
+                f"SELECT {', '.join(_sel_exprs)} FROM contacts_legacy_mt"
+            )
+            conn.execute("DROP TABLE contacts_legacy_mt")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_contacts_ws_email ON contacts(workspace_id, email)")
 
         conn.execute(
             """
@@ -1163,6 +1239,7 @@ def init_db() -> None:
                 username TEXT DEFAULT 'local',
                 action TEXT NOT NULL,
                 detail TEXT DEFAULT '',
+                workspace_id INTEGER DEFAULT 1,
                 created_at TEXT NOT NULL
             )
             """
@@ -3526,6 +3603,27 @@ def init_db() -> None:
             conn.execute("DROP TABLE users_legacy_mt")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_users_ws_username ON users(workspace_id, username)")
 
+        # Safe migration: audit_logs.workspace_id for strict per-tenant audit isolation
+        al_cols = {r["name"] for r in conn.execute("PRAGMA table_info(audit_logs)").fetchall()}
+        if "workspace_id" not in al_cols:
+            conn.execute("ALTER TABLE audit_logs ADD COLUMN workspace_id INTEGER DEFAULT 1")
+            conn.execute("UPDATE audit_logs SET workspace_id = 1 WHERE workspace_id IS NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_audit_logs_ws ON audit_logs(workspace_id, id)")
+
+        # Safe migration: unguessable access_token on quotes & student_payments (anti-IDOR)
+        for _sec_tbl in ("quotes", "student_payments"):
+            _st_cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({_sec_tbl})").fetchall()}
+            if "access_token" not in _st_cols:
+                conn.execute(f"ALTER TABLE {_sec_tbl} ADD COLUMN access_token TEXT DEFAULT ''")
+            _empty_rows = conn.execute(
+                f"SELECT id FROM {_sec_tbl} WHERE COALESCE(access_token, '') = ''"
+            ).fetchall()
+            for _er in _empty_rows:
+                conn.execute(
+                    f"UPDATE {_sec_tbl} SET access_token = ? WHERE id = ?",
+                    (secrets.token_hex(16), _er["id"]),
+                )
+
         co_cols = {r["name"] for r in conn.execute("PRAGMA table_info(catalog_orders)").fetchall()}
         for col, ddl in (
             ("voucher_code", "TEXT DEFAULT ''"),
@@ -4367,7 +4465,8 @@ def upsert_contacts(
             email_type = classify_email(email)
 
             existing = conn.execute(
-                "SELECT * FROM contacts WHERE email = ?", (email,)
+                "SELECT * FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (workspace_id, email),
             ).fetchone()
 
             if existing is None:

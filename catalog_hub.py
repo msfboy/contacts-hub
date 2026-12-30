@@ -995,7 +995,10 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
     now = _now()
     cid = None
     with db.get_conn() as conn:
-        c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+        c_row = conn.execute(
+            "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+            (ws_id, synth_email),
+        ).fetchone()
         if not c_row and phone:
             cid = wa_client.find_contact_id_by_phone(conn, phone)
         elif c_row:
@@ -1433,7 +1436,10 @@ def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int 
     )
 
     with db.get_conn() as conn:
-        c_row = conn.execute("SELECT id FROM contacts WHERE email = ?", (synth_email,)).fetchone()
+        c_row = conn.execute(
+            "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+            (ws_id, synth_email),
+        ).fetchone()
         cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone)
         if cid:
             if rep:

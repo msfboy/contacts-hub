@@ -16,7 +16,7 @@ import time
 import unicodedata
 from collections import defaultdict, deque
 from datetime import datetime, timedelta
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 import openpyxl
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, session, url_for
@@ -83,11 +83,56 @@ def _set_setting(key: str, value: str) -> None:
         )
 
 
+def _get_ws_setting(ws_id: int, key: str, default: str = "") -> str:
+    w = max(1, int(ws_id or 1))
+    return _get_setting(key if w == 1 else f"ws_{w}:{key}", default)
+
+
+def _set_ws_setting(ws_id: int, key: str, value: str) -> None:
+    w = max(1, int(ws_id or 1))
+    _set_setting(key if w == 1 else f"ws_{w}:{key}", value)
+
+
+def _resolve_ws_param(raw: str) -> Optional[int]:
+    r = (raw or "").strip()
+    if not r:
+        return None
+    if r.isdigit():
+        return max(1, int(r))
+    w = db.get_workspace_by_slug(r)
+    return int(w["id"]) if w else None
+
+
 def _active_ws_id() -> int:
     try:
-        return int(session.get("workspace_id") or request.args.get("ws") or 1)
+        if session.get("workspace_id"):
+            return max(1, int(session.get("workspace_id")))
+        resolved = _resolve_ws_param(request.args.get("ws") or "")
+        return resolved if resolved else 1
     except Exception:
         return 1
+
+
+def _public_ws_id() -> int:
+    try:
+        raw = request.args.get("ws") or request.form.get("ws") or ""
+        resolved = _resolve_ws_param(raw)
+        if resolved:
+            return resolved
+    except Exception:
+        pass
+    return _active_ws_id()
+
+
+def _can_view_protected_doc(doc_ws_id: int, expected_token: str) -> bool:
+    provided = (request.args.get("t") or request.args.get("token") or "").strip()
+    if expected_token and provided and hmac.compare_digest(provided, expected_token):
+        return True
+    if session.get("user_id") and (_is_super_admin() or _active_ws_id() == int(doc_ws_id or 1)):
+        return True
+    if _get_setting("auth_enabled", "0") != "1" and int(doc_ws_id or 1) == 1:
+        return True
+    return False
 
 
 def _public_base_url(workspace_id: int = 1) -> str:
@@ -112,14 +157,18 @@ def _verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(dk, expected)
 
 
-def _log_audit(action: str, detail: str = "") -> None:
+def _log_audit(action: str, detail: str = "", workspace_id: Optional[int] = None) -> None:
     user = session.get("username") or "local"
     now = datetime.now().isoformat(timespec="seconds")
     try:
+        ws_id = int(workspace_id) if workspace_id is not None else _active_ws_id()
+    except Exception:
+        ws_id = 1
+    try:
         with db.get_conn() as conn:
             conn.execute(
-                "INSERT INTO audit_logs (username, action, detail, created_at) VALUES (?, ?, ?, ?)",
-                (user, action, detail[:300], now),
+                "INSERT INTO audit_logs (username, action, detail, workspace_id, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user, action, detail[:300], max(1, ws_id), now),
             )
     except Exception:
         pass
@@ -169,6 +218,7 @@ PUBLIC_PREFIXES = (
     "/license",
     "/uploads/",
     "/app/",
+    "/c/",
     "/login",
     "/logout",
     "/static/",
@@ -393,7 +443,8 @@ def _enforce_security_and_auth():
             return redirect(url_for("license_page"))
 
     is_admin_route = (
-        any(path.startswith(p) for p in ADMIN_ONLY_PREFIXES) and path != "/api/admin/status"
+        any(path.startswith(p) for p in ADMIN_ONLY_PREFIXES)
+        and path not in ("/api/admin/status", "/api/admin/me/password")
     ) or path in ("/api/webhooks/info", "/api/webhooks/regenerate", "/api/backup/download", "/api/backup/gdrive")
     if is_admin_route and session.get("role") != "admin":
         return jsonify({"error": "Accès réservé aux administrateurs."}), 403
@@ -766,6 +817,44 @@ def workspace_slug_login_page(slug: str):
         f"/app/{ws['slug']}/login",
         is_owner_portal=(int(ws["id"]) == 1),
     )
+
+
+_PUBLIC_CLIENT_SUBPATHS = {
+    "catalogue",
+    "boutique",
+    "rdv",
+    "payer",
+    "avis",
+    "test-niveau",
+    "cba/rejoindre",
+    "cba/prospect",
+    "espace-apprenant",
+    "pointage-equipe",
+    "audit-entreprise",
+}
+
+
+@app.route("/c/<slug>/<path:subpath>", methods=["GET"])
+def public_client_shortcut(slug: str, subpath: str):
+    clean_sub = (subpath or "").strip("/")
+    ws = db.get_workspace_by_slug(slug)
+    if not ws or clean_sub not in _PUBLIC_CLIENT_SUBPATHS:
+        return (
+            render_template(
+                "login.html",
+                workspace=None,
+                base_url=_public_base_url(1),
+                login_action="/login",
+                is_client_portal=True,
+                not_found=True,
+                error=None,
+            ),
+            404,
+        )
+    from urllib.parse import urlencode as _urlencode
+    params = request.args.to_dict(flat=True)
+    params["ws"] = ws["slug"]
+    return redirect(f"/{clean_sub}?{_urlencode(params)}")
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -2679,16 +2768,40 @@ def api_imports():
 # ---------------- CONNECTORS: IMAP, OCR & WEBHOOKS ----------------
 
 
-def _get_webhook_token() -> str:
+def _get_webhook_token(workspace_id: Optional[int] = None) -> str:
+    ws_id = max(1, int(workspace_id if workspace_id is not None else _active_ws_id()))
+    skey = "webhook_token" if ws_id == 1 else f"ws_{ws_id}:webhook_token"
     with db.get_conn() as conn:
-        row = conn.execute("SELECT value FROM app_settings WHERE key = 'webhook_token'").fetchone()
-        if row:
+        row = conn.execute("SELECT value FROM app_settings WHERE key = ?", (skey,)).fetchone()
+        if row and row["value"]:
             return row["value"]
         tok = "ch_" + secrets.token_hex(16)
         conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('webhook_token', ?)", (tok,)
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (skey, tok),
         )
         return tok
+
+
+def _resolve_webhook_workspace(provided_token: str) -> Optional[int]:
+    if not provided_token:
+        return None
+    with db.get_conn() as conn:
+        rows = conn.execute(
+            "SELECT key, value FROM app_settings WHERE key = 'webhook_token' OR key LIKE 'ws_%:webhook_token'"
+        ).fetchall()
+    for r in rows:
+        val = r["value"] or ""
+        if val and hmac.compare_digest(provided_token, val):
+            k = r["key"] or ""
+            if k == "webhook_token":
+                return 1
+            if k.startswith("ws_") and k.endswith(":webhook_token"):
+                try:
+                    return max(1, int(k[3:-14]))
+                except ValueError:
+                    continue
+    return None
 
 
 @app.route("/api/connectors/imap/import", methods=["POST"])
@@ -2774,27 +2887,30 @@ def api_connector_ocr():
 
 @app.route("/api/webhooks/info", methods=["GET"])
 def api_webhook_info():
-    token = _get_webhook_token()
+    ws_id = _active_ws_id()
+    token = _get_webhook_token(ws_id)
     url = f"{request.host_url.rstrip('/')}/api/webhooks/contacts"
-    return jsonify({"url": url, "token": token})
+    return jsonify({"url": url, "token": token, "workspace_id": ws_id})
 
 
 @app.route("/api/webhooks/regenerate", methods=["POST"])
 def api_webhook_regenerate():
+    ws_id = _active_ws_id()
+    skey = "webhook_token" if ws_id == 1 else f"ws_{ws_id}:webhook_token"
     tok = "ch_" + secrets.token_hex(16)
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('webhook_token', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (tok,),
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (skey, tok),
         )
-    return jsonify({"token": tok})
+    return jsonify({"token": tok, "workspace_id": ws_id})
 
 
 @app.route("/api/webhooks/contacts", methods=["POST"])
 def api_webhook_receive():
-    expected = _get_webhook_token()
     provided = request.headers.get("X-API-Key") or request.args.get("token") or ""
-    if not expected or not provided or not hmac.compare_digest(provided, expected):
+    wh_ws_id = _resolve_webhook_workspace(provided)
+    if wh_ws_id is None:
         return jsonify({"error": "Clé API invalide (header X-API-Key ou ?token= requis)."}), 401
 
     data = request.get_json(force=True, silent=True) or {}
@@ -2819,6 +2935,7 @@ def api_webhook_receive():
         source_name=source_name,
         source_ref="webhook",
         extra_tag=tag,
+        workspace_id=wh_ws_id,
     )
     return jsonify(summary), 201
 
@@ -3465,8 +3582,8 @@ def api_admin_status():
                 audits = [
                     dict(r)
                     for r in conn.execute(
-                        "SELECT * FROM audit_logs WHERE username = ? ORDER BY id DESC LIMIT 60",
-                        (session.get("username") or "",),
+                        "SELECT * FROM audit_logs WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT 60",
+                        (ws_id,),
                     ).fetchall()
                 ]
     ws_cur = db.get_workspace(ws_id)
@@ -3536,6 +3653,43 @@ def api_admin_del_user(uid: int):
         conn.execute("DELETE FROM users WHERE id = ?", (uid,))
     _log_audit("user_delete", f"Utilisateur #{uid} supprimé")
     return jsonify({"ok": True})
+
+
+@app.route("/api/admin/me/password", methods=["POST"])
+def api_admin_change_my_password():
+    uid = session.get("user_id")
+    if not uid:
+        return jsonify({"error": "Authentification requise."}), 401
+    data = request.get_json(force=True, silent=True) or {}
+    cur_pwd = data.get("current_password") or ""
+    new_pwd = data.get("new_password") or ""
+    if len(new_pwd) < 6:
+        return jsonify({"error": "Le nouveau mot de passe doit contenir au moins 6 caractères."}), 400
+    with db.get_conn() as conn:
+        u = conn.execute("SELECT id, username, workspace_id, password_hash FROM users WHERE id = ?", (int(uid),)).fetchone()
+        if not u or not _verify_password(cur_pwd, u["password_hash"]):
+            return jsonify({"error": "Mot de passe actuel incorrect."}), 400
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (_hash_password(new_pwd), int(uid)))
+    _log_audit("password_change", f"Mot de passe modifié par {u['username']}", workspace_id=int(u["workspace_id"] or 1))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/users/<int:uid>/reset-password", methods=["POST"])
+def api_admin_reset_user_password(uid: int):
+    data = request.get_json(force=True, silent=True) or {}
+    new_pwd = data.get("new_password") or ""
+    if len(new_pwd) < 6:
+        return jsonify({"error": "Le nouveau mot de passe doit contenir au moins 6 caractères."}), 400
+    with db.get_conn() as conn:
+        target = conn.execute("SELECT id, username, workspace_id FROM users WHERE id = ?", (int(uid),)).fetchone()
+        if not target:
+            return jsonify({"error": "Utilisateur introuvable."}), 404
+        target_ws = int(target["workspace_id"] or 1)
+        if not _is_super_admin() and target_ws != _active_ws_id():
+            return jsonify({"error": "Action non autorisée sur un autre espace."}), 403
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (_hash_password(new_pwd), int(uid)))
+    _log_audit("password_reset", f"Mot de passe réinitialisé pour {target['username']} (WS#{target_ws})", workspace_id=target_ws)
+    return jsonify({"ok": True, "username": target["username"]})
 
 
 @app.route("/api/admin/auth-toggle", methods=["POST"])
@@ -4275,12 +4429,17 @@ def view_payment_receipt(pid: int):
     data = payments_hub.get_receipt_data(pid)
     if not data:
         return "Reçu introuvable", 404
+    pay = data.get("payment") or {}
+    if not _can_view_protected_doc(int(pay.get("workspace_id") or 1), pay.get("access_token") or ""):
+        return "Lien de reçu sécurisé requis (jeton manquant ou invalide).", 403
     return render_template("receipt.html", **data)
 
 
 @app.route("/api/payments/<int:pid>/send-whatsapp", methods=["POST"])
 def api_payment_send_wa(pid: int):
-    url = f"{request.host_url.rstrip('/')}/receipt/{pid}"
+    data = payments_hub.get_receipt_data(pid)
+    tok = ((data or {}).get("payment") or {}).get("access_token") or ""
+    url = f"{request.host_url.rstrip('/')}/receipt/{pid}" + (f"?t={tok}" if tok else "")
     res = payments_hub.send_receipt_via_whatsapp(pid, url)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -4468,7 +4627,8 @@ def api_ai_summarize_wa():
 
 @app.route("/rdv", methods=["GET", "POST"])
 def public_booking_page():
-    cfg = booking_hub.get_booking_settings()
+    ws_id = _public_ws_id()
+    cfg = booking_hub.get_booking_settings(ws_id)
     today = datetime.now().strftime("%Y-%m-%d")
     rep_code = (request.args.get("rep") or request.form.get("rep") or "").strip()[:60]
     if request.method == "POST":
@@ -4495,6 +4655,7 @@ def public_booking_page():
             "appointment_time": request.form.get("appointment_time"),
             "notes": request.form.get("notes"),
             "rep": rep_code,
+            "workspace_id": ws_id,
         })
         if not res.get("ok"):
             return render_template(
@@ -4541,22 +4702,26 @@ def public_booking_page():
 
 @app.route("/api/booking/slots", methods=["GET"])
 def api_booking_slots():
+    ws_id = _public_ws_id()
     d = (request.args.get("date") or datetime.now().strftime("%Y-%m-%d")).strip()
-    return jsonify({"date": d, "booked": booking_hub.get_booked_slots(d)})
+    return jsonify({"date": d, "booked": booking_hub.get_booked_slots(d, ws_id)})
 
 
 @app.route("/api/booking/settings", methods=["GET", "POST"])
 def api_booking_settings():
+    ws_id = _active_ws_id()
     if request.method == "POST":
         data = request.get_json(force=True, silent=True) or {}
         cfg = booking_hub.save_booking_settings(
             data.get("slots") or "",
             data.get("location") or "",
             data.get("topics") or "",
+            workspace_id=ws_id,
         )
-        cfg["public_url"] = f"{request.host_url.rstrip('/')}/rdv"
+        ws_slug = (cfg.get("workspace") or {}).get("slug") or ""
+        cfg["public_url"] = f"{request.host_url.rstrip('/')}/c/{ws_slug}/rdv" if ws_id > 1 and ws_slug else f"{request.host_url.rstrip('/')}/rdv"
         return jsonify(cfg)
-    cfg = booking_hub.get_booking_settings()
+    cfg = booking_hub.get_booking_settings(ws_id)
     cfg["public_url"] = f"{request.host_url.rstrip('/')}/rdv"
     return jsonify(cfg)
 
@@ -5043,11 +5208,15 @@ def public_capture_form(slug: str):
                 source_name=form["title"],
                 source_ref=form["slug"],
                 extra_tag=form["tag"],
+                workspace_id=form_ws_id,
             )
             now = datetime.now().isoformat(timespec="seconds")
             with db.get_conn() as conn:
                 conn.execute("UPDATE lead_forms SET submissions_count = submissions_count + 1 WHERE id = ?", (form["id"],))
-                c = conn.execute("SELECT id FROM contacts WHERE email = ?", (email_addr,)).fetchone()
+                c = conn.execute(
+                    "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                    (form_ws_id, email_addr),
+                ).fetchone()
                 cid = c["id"] if c else None
                 _apply_form_rep(
                     conn,
@@ -5130,11 +5299,15 @@ def public_capture_form(slug: str):
             source_name=form["title"],
             source_ref=form["slug"],
             extra_tag=form["tag"],
+            workspace_id=form_ws_id,
         )
         now = datetime.now().isoformat(timespec="seconds")
         with db.get_conn() as conn:
             conn.execute("UPDATE lead_forms SET submissions_count = submissions_count + 1 WHERE id = ?", (form["id"],))
-            c = conn.execute("SELECT id FROM contacts WHERE email = ?", (email_addr,)).fetchone()
+            c = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (form_ws_id, email_addr),
+            ).fetchone()
             cid = c["id"] if c else None
             _apply_form_rep(conn, cid, now, f"🔥 Inscrit via la page : {form['title']}")
             conn.execute(
@@ -5195,43 +5368,48 @@ def api_prospecting_import():
 
 @app.route("/api/closing/settings", methods=["GET"])
 def api_get_closing():
+    ws_id = _active_ws_id()
+    default_biz = "Mon Centre de Formation en Anglais" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "Mon Entreprise")
     return jsonify({
-        "business_name": _get_setting("business_name", "Mon Centre de Formation en Anglais"),
-        "booking_url": _get_setting("booking_url", ""),
-        "payment_url": _get_setting("payment_url", ""),
+        "business_name": _get_ws_setting(ws_id, "business_name", default_biz),
+        "booking_url": _get_ws_setting(ws_id, "booking_url", ""),
+        "payment_url": _get_ws_setting(ws_id, "payment_url", ""),
         "payment_webhook_url": f"{request.host_url.rstrip('/')}/api/webhooks/payment",
-        "webhook_token": _get_webhook_token(),
+        "webhook_token": _get_webhook_token(ws_id),
     })
 
 
 @app.route("/api/closing/settings", methods=["POST"])
 def api_save_closing():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
-    _set_setting("business_name", (data.get("business_name") or "").strip())
-    _set_setting("booking_url", (data.get("booking_url") or "").strip())
-    _set_setting("payment_url", (data.get("payment_url") or "").strip())
+    _set_ws_setting(ws_id, "business_name", (data.get("business_name") or "").strip())
+    _set_ws_setting(ws_id, "booking_url", (data.get("booking_url") or "").strip())
+    _set_ws_setting(ws_id, "payment_url", (data.get("payment_url") or "").strip())
     return jsonify({"ok": True})
 
 
 @app.route("/api/closing/generate-copy", methods=["POST"])
 def api_generate_copy():
+    ws_id = _active_ws_id()
+    default_biz = "Mon Centre de Formation en Anglais" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "Mon Entreprise")
     data = request.get_json(force=True, silent=True) or {}
     res = prospecting.generate_sales_copy(
         offer_type=data.get("offer_type") or "b2b_english",
         channel=data.get("channel") or "email",
         tone=data.get("tone") or "pro",
-        business_name=_get_setting("business_name", "Mon Centre de Formation en Anglais"),
-        booking_url=_get_setting("booking_url", ""),
-        payment_url=_get_setting("payment_url", ""),
+        business_name=_get_ws_setting(ws_id, "business_name", default_biz),
+        booking_url=_get_ws_setting(ws_id, "booking_url", ""),
+        payment_url=_get_ws_setting(ws_id, "payment_url", ""),
     )
     return jsonify(res)
 
 
 @app.route("/api/webhooks/payment", methods=["POST"])
 def api_webhook_payment():
-    expected = _get_webhook_token()
     provided = request.headers.get("X-API-Key") or request.args.get("token") or ""
-    if not expected or not provided or not hmac.compare_digest(provided, expected):
+    wh_ws_id = _resolve_webhook_workspace(provided)
+    if wh_ws_id is None:
         return jsonify({"error": "Clé API invalide."}), 401
     data = request.get_json(force=True, silent=True) or {}
     em = (data.get("email") or "").strip().lower()
@@ -5250,10 +5428,14 @@ def api_webhook_payment():
         source_type="payment",
         source_name="Paiement confirmé",
         extra_tag="Client Payant",
+        workspace_id=wh_ws_id,
     )
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
-        c = conn.execute("SELECT id FROM contacts WHERE email = ?", (em,)).fetchone()
+        c = conn.execute(
+            "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+            (wh_ws_id, em),
+        ).fetchone()
         if c:
             conn.execute(
                 "UPDATE contacts SET status = 'client', lead_score = 100, updated_at = ? WHERE id = ?",
@@ -5278,10 +5460,11 @@ def api_webhook_payment():
             "payment_method": data.get("payment_method") or "Webhook",
             "payment_ref": data.get("payment_ref") or data.get("transaction_id") or "",
             "notes": f"Webhook ({currency})",
+            "workspace_id": wh_ws_id,
         })
         if pay_res.get("duplicate"):
             return jsonify({"ok": True, "duplicate": True, "receipt_num": pay_res.get("receipt_num")}), 200
-    _log_audit("payment_received", f"Client {em} ({amount} {currency})")
+    _log_audit("payment_received", f"Client {em} ({amount} {currency})", workspace_id=wh_ws_id)
     return jsonify({"ok": True, "client": em}), 201
 
 
@@ -5310,6 +5493,9 @@ def public_quote_view(qid: int):
     data = quotes_hub.get_quote_data(qid)
     if not data:
         return "Devis introuvable", 404
+    q = data.get("quote") or {}
+    if not _can_view_protected_doc(int(q.get("workspace_id") or 1), q.get("access_token") or ""):
+        return "Lien de devis sécurisé requis (jeton manquant ou invalide).", 403
     return render_template(
         "quote.html",
         quote=data["quote"],
@@ -5334,8 +5520,10 @@ def api_convert_quote(qid: int):
 
 @app.route("/api/quotes/<int:qid>/send-wa", methods=["POST"])
 def api_send_quote_wa(qid: int):
+    data = quotes_hub.get_quote_data(qid)
+    tok = ((data or {}).get("quote") or {}).get("access_token") or ""
     base = _public_base_url(_active_ws_id())
-    quote_url = f"{base}/quote/{qid}"
+    quote_url = f"{base}/quote/{qid}" + (f"?t={tok}" if tok else "")
     res = quotes_hub.send_quote_via_whatsapp(qid, quote_url=quote_url)
     if not res.get("ok"):
         return jsonify(res), 400
@@ -6145,7 +6333,7 @@ def legal_terms_page():
 @app.route("/catalogue", methods=["GET"])
 @app.route("/boutique", methods=["GET"])
 def public_catalog_page():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     ws = db.get_workspace(ws_id)
     rep_code = (request.args.get("rep") or "").strip()[:60]
     items = catalog_hub.list_items(ws_id, active_only=True)
@@ -6157,7 +6345,7 @@ def api_catalog_order():
     if not _check_rate_limit("cat_order", max_hits=20, window_sec=60):
         return jsonify({"ok": False, "error": "Trop de commandes envoyées."}), 429
     data = request.get_json(force=True, silent=True) or {}
-    res = catalog_hub.create_order(data, workspace_id=_active_ws_id())
+    res = catalog_hub.create_order(data, workspace_id=_public_ws_id())
     if not res.get("ok"):
         return jsonify(res), 400
     return jsonify(res), 201
@@ -6457,7 +6645,7 @@ def api_catalog_validate_voucher():
 
 @app.route("/test-niveau", methods=["GET", "POST"])
 def public_placement_test():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     ws = db.get_workspace(ws_id)
     rep_code = (request.args.get("rep") or request.form.get("rep") or "").strip()[:60]
     if request.method == "POST":
@@ -7039,7 +7227,7 @@ def api_pilotage_copilot():
 
 @app.route("/cba/rejoindre", methods=["GET"])
 def public_cba_register():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     base = _public_base_url(ws_id)
     ws = db.get_workspace(ws_id)
     cfg = cba_hub.get_cba_settings(ws_id)
@@ -7058,7 +7246,7 @@ def public_cba_register():
 def api_cba_apply():
     if not _check_rate_limit(f"cba_apply:{request.remote_addr}", 15, 300):
         return jsonify({"ok": False, "error": "Trop de candidatures envoyées. Réessayez dans quelques minutes."}), 429
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     res = cba_hub.apply_ambassador(data, workspace_id=ws_id, public_base_url=_public_base_url(ws_id))
     if not res.get("ok"):
@@ -7087,7 +7275,7 @@ def public_cba_charter(token: str):
 
 @app.route("/cba/prospect", methods=["GET"])
 def public_cba_prospect_form():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     code = (request.args.get("code") or request.args.get("rep") or "").strip().upper()
     ws = db.get_workspace(ws_id)
     cfg = cba_hub.get_cba_settings(ws_id)
@@ -7106,7 +7294,7 @@ def api_cba_prospect():
     if not _check_rate_limit(f"cba_prosp:{request.remote_addr}", 30, 300):
         return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez plus tard."}), 429
     data = request.get_json(force=True, silent=True) or {}
-    res = cba_hub.register_cba_prospect(data, workspace_id=_active_ws_id())
+    res = cba_hub.register_cba_prospect(data, workspace_id=_public_ws_id())
     if not res.get("ok"):
         return jsonify(res), 409 if res.get("conflict") else 400
     _log_audit("cba_prospect", f"{res['item']['prospect_code']} -> {res['item']['ambassador_code']}")
@@ -7753,7 +7941,7 @@ def api_academy_mark_attendance(sid: int):
 
 @app.route("/espace-apprenant", methods=["GET"])
 def public_student_portal_page():
-    ws = db.get_workspace(_active_ws_id())
+    ws = db.get_workspace(_public_ws_id())
     return render_template("student_portal.html", workspace=ws)
 
 
@@ -7830,7 +8018,7 @@ def public_instructor_mark_attendance(cohort_code: str):
 
 @app.route("/pointage-equipe", methods=["GET"])
 def public_team_checkin_page():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     cfg = governance_hub.get_governance_settings(ws_id)
     return render_template("team_checkin.html", workspace=db.get_workspace(ws_id), cutoff=cfg["late_cutoff_time"])
 
@@ -7970,7 +8158,7 @@ def api_governance_send_codir_digest():
 
 @app.route("/audit-entreprise", methods=["GET"])
 def public_b2b_audit_page():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     return render_template(
         "audit_entreprise.html",
         workspace=db.get_workspace(ws_id),
@@ -7987,7 +8175,7 @@ def public_b2b_audit_page():
 def api_public_b2b_audit_submit():
     if not _check_rate_limit("b2b_audit", max_hits=20, window_sec=60):
         return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     res = client_value_hub.submit_b2b_audit(ws_id, data, public_base_url=_public_base_url(ws_id))
     if not res.get("ok"):
@@ -8027,7 +8215,7 @@ def public_parent_bulletin_page(token: str):
 
 @app.route("/avis", methods=["GET"])
 def public_nps_feedback_page():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     return render_template(
         "nps_feedback.html",
         workspace=db.get_workspace(ws_id),
@@ -8041,7 +8229,7 @@ def public_nps_feedback_page():
 def api_public_nps_feedback_submit():
     if not _check_rate_limit("nps_feedback", max_hits=20, window_sec=60):
         return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     res = client_value_hub.submit_client_review(ws_id, data)
     if not res.get("ok"):
@@ -8238,7 +8426,7 @@ def api_commerce_suite_census_create_quote(cid: int):
 
 @app.route("/payer", methods=["GET"])
 def public_payment_qr_page():
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     return render_template(
         "pay_qr_public.html",
         workspace=db.get_workspace(ws_id),
@@ -8254,7 +8442,7 @@ def public_payment_qr_page():
 def api_public_payment_declare():
     if not _check_rate_limit("pay_qr_declare", max_hits=20, window_sec=60):
         return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
-    ws_id = _active_ws_id()
+    ws_id = _public_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     payer_name = (data.get("payer_name") or "").strip()[:120]
     payer_phone = (data.get("payer_phone") or "").strip()[:40]

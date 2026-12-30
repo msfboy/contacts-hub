@@ -77,24 +77,28 @@ def create_payment(data: Dict[str, Any]) -> Dict[str, Any]:
                 return {"ok": False, "error": f"Référence de paiement déjà enregistrée (reçu {dup['receipt_num']}).", "duplicate": True, "receipt_num": dup["receipt_num"]}
 
         if not cid and student_email:
-            r = conn.execute("SELECT id FROM contacts WHERE email = ?", (student_email,)).fetchone()
+            r = conn.execute(
+                "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
+                (ws_id, student_email),
+            ).fetchone()
             if r:
                 cid = int(r["id"])
         if not cid and student_phone:
             cid = wa_client.find_contact_id_by_phone(conn, student_phone)
 
+        access_token = secrets.token_hex(16)
         cur = conn.execute(
             """
             INSERT INTO student_payments (
                 receipt_num, contact_id, student_name, student_phone, student_email,
                 course_name, total_fee, amount_paid, payment_method, payment_ref,
-                notes, rep_username, order_ref, workspace_id, paid_at, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                notes, rep_username, order_ref, workspace_id, access_token, paid_at, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 receipt_num, cid, student_name, student_phone, student_email,
                 course_name, total_fee, amount_paid, method, ref,
-                notes, rep_username, order_ref, ws_id, paid_at, now,
+                notes, rep_username, order_ref, ws_id, access_token, paid_at, now,
             ),
         )
         pid = cur.lastrowid
@@ -140,7 +144,7 @@ def create_payment(data: Dict[str, Any]) -> Dict[str, Any]:
     except Exception:
         pass
 
-    return {"ok": True, "id": pid, "receipt_num": receipt_num}
+    return {"ok": True, "id": pid, "receipt_num": receipt_num, "access_token": access_token}
 
 
 def _student_course_key(r: Dict[str, Any]) -> str:
