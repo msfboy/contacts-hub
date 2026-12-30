@@ -11918,12 +11918,128 @@ $("codirStrategyForm")?.addEventListener("submit", async (e) => {
   }
 });
 
-$("cdNewPillarBtn")?.addEventListener("click", () => { $("cdPilEditId").value = ""; $("cdPillarForm")?.reset(); $("cdPillarForm")?.classList.toggle("hidden"); });
+$("cdNewPillarBtn")?.addEventListener("click", () => {
+  if ($("cdPilEditId")) $("cdPilEditId").value = "";
+  $("cdPillarForm")?.reset();
+  $("cdPillarForm")?.classList.toggle("hidden");
+});
+$("cdPilCancelBtn")?.addEventListener("click", () => $("cdPillarForm")?.classList.add("hidden"));
+$("cdPillarForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdPilEditId")?.value || "").trim();
+  const payload = {
+    code: ($("cdPilCode")?.value || "S1").trim(),
+    title: ($("cdPilTitle")?.value || "").trim(),
+    owner_name: ($("cdPilOwner")?.value || "").trim(),
+    target_metric: ($("cdPilTarget")?.value || "").trim(),
+    progress: Number($("cdPilProg")?.value || 0),
+    status: $("cdPilStatus")?.value || "on_track",
+    description: ($("cdPilDesc")?.value || "").trim(),
+  };
+  try {
+    await api(id ? `/api/codir/pillars/${id}` : "/api/codir/pillars", {
       method: id ? "PUT" : "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    toast("Membre ajouté autour de la table 3D !", "success");
+    toast(id ? "Stratégie mise à jour !" : "Stratégie ajoutée !", "success");
+    $("cdPillarForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+
+$("cdNewKpiBtn")?.addEventListener("click", () => {
+  if ($("cdKpiEditId")) $("cdKpiEditId").value = "";
+  $("cdKpiForm")?.reset();
+  $("cdKpiForm")?.classList.toggle("hidden");
+});
+$("cdKpiCancelBtn")?.addEventListener("click", () => $("cdKpiForm")?.classList.add("hidden"));
+$("cdKpiForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdKpiEditId")?.value || "").trim();
+  const payload = {
+    pillar_code: ($("cdKpiPillar")?.value || "GLOBAL").trim(),
+    name: ($("cdKpiName")?.value || "").trim(),
+    auto_metric: $("cdKpiAuto")?.value || "",
+    current_value: Number($("cdKpiCur")?.value || 0),
+    target_value: Number($("cdKpiTgt")?.value || 100),
+    unit: ($("cdKpiUnit")?.value || "").trim(),
+    owner_name: ($("cdKpiOwner")?.value || "").trim(),
+  };
+  try {
+    await api(id ? `/api/codir/kpis/${id}` : "/api/codir/kpis", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast(id ? "KPI mis à jour !" : "KPI ajouté !", "success");
+    $("cdKpiForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+
+$("cdNewActionBtn")?.addEventListener("click", () => {
+  if ($("cdActEditId")) $("cdActEditId").value = "";
+  $("cdActionForm")?.reset();
+  $("cdActionForm")?.classList.toggle("hidden");
+});
+$("cdActCancelBtn")?.addEventListener("click", () => $("cdActionForm")?.classList.add("hidden"));
+$("cdActionForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdActEditId")?.value || "").trim();
+  const payload = {
+    pillar_code: ($("cdActPillar")?.value || "S1").trim(),
+    title: ($("cdActTitle")?.value || "").trim(),
+    owner_name: ($("cdActOwner")?.value || "").trim(),
+    priority: $("cdActPrio")?.value || "high",
+    due_date: ($("cdActDue")?.value || "").trim(),
+    status: $("cdActStatus")?.value || "todo",
+    progress: Number($("cdActProg")?.value || 0),
+    notes: ($("cdActNotes")?.value || "").trim(),
+  };
+  try {
+    await api(id ? `/api/codir/actions/${id}` : "/api/codir/actions", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast(id ? "Action mise à jour !" : "Action ajoutée !", "success");
+    $("cdActionForm")?.classList.add("hidden");
+    loadCodirHub();
+  } catch (err) {
+    toast(err.message, "error");
+  }
+});
+
+$("cdNewSeatBtn")?.addEventListener("click", () => {
+  if ($("cdSeatEditId")) $("cdSeatEditId").value = "";
+  $("cdSeatForm")?.reset();
+  $("cdSeatForm")?.classList.toggle("hidden");
+});
+$("cdSeatCancelBtn")?.addEventListener("click", () => $("cdSeatForm")?.classList.add("hidden"));
+$("cdSeatForm")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = ($("cdSeatEditId")?.value || "").trim();
+  const payload = {
+    display_name: ($("cdSeatName")?.value || "").trim(),
+    job_title: ($("cdSeatTitle")?.value || "").trim(),
+    department: ($("cdSeatDept")?.value || "Direction").trim(),
+    linked_username: ($("cdSeatUser")?.value || "").trim(),
+    suit_color: $("cdSeatSuit")?.value || "#006e89",
+    skin_tone: $("cdSeatSkin")?.value || "#8d5524",
+    is_chair: !!$("cdSeatChair")?.checked,
+  };
+  try {
+    await api(id ? `/api/codir/seats/${id}` : "/api/codir/seats", {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    toast(id ? "Membre mis à jour !" : "Membre ajouté autour de la table 3D !", "success");
     $("cdSeatForm")?.classList.add("hidden");
     loadCodirHub();
   } catch (err) {
