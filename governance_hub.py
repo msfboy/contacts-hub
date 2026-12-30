@@ -311,7 +311,7 @@ def create_approval_request(workspace_id: int, data: Dict[str, Any]) -> Dict[str
                 f"Validez en 1 clic dans Gouvernance & SOP."
             )
             for d in dirs:
-                wa_client.send_message(phone=d["phone"], text=alert)
+                wa_client.send_message(phone=d["phone"], text=alert, workspace_id=ws_id)
         except Exception:
             pass
 
@@ -775,7 +775,7 @@ def dispatch_weekly_codir_digest(workspace_id: int = 1, force: bool = False) -> 
     em_sent = 0
     for d in directors:
         if (d.get("phone") or "").strip():
-            wr = wa_client.send_message(phone=d["phone"], text=msg["whatsapp"])
+            wr = wa_client.send_message(phone=d["phone"], text=msg["whatsapp"], workspace_id=ws_id)
             if wr.get("ok"):
                 wa_sent += 1
         if (d.get("email") or "").strip():

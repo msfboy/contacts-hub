@@ -326,7 +326,7 @@ def check_wa_watchdog(workspace_id: int = 1, force_alert: bool = False) -> Dict[
 
     ws_id = int(workspace_id or 1)
     cfg = get_autonomy_config(ws_id)
-    st = wa_client.bridge_get("/status", timeout=3.0) or {}
+    st = wa_client.bridge_get("/status", timeout=3.0, workspace_id=ws_id) or {}
     state = (st.get("state") or "offline").strip().lower()
     connected = state == "connected"
 
@@ -1263,7 +1263,7 @@ def get_autonomy_dashboard(workspace_id: int = 1, month_ym: Optional[str] = None
     backups = list_local_backups()
     unpaid_list = payments_hub.list_unpaid_balances(workspace_id=ws_id)
     unpaid_total = sum(float(u.get("remaining_balance") or 0) for u in unpaid_list)
-    wa_st = wa_client.bridge_get("/status", timeout=1.5) if wa_client.is_bridge_alive() else {"state": "offline"}
+    wa_st = wa_client.bridge_get("/status", timeout=1.5, workspace_id=ws_id) if wa_client.is_bridge_alive(ws_id) else {"state": "offline"}
 
     return {
         "ok": True,

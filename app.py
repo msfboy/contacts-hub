@@ -691,7 +691,7 @@ def api_admin_license_deliver_whatsapp(lic_id: int):
         f"🚀 *{action_label} :*\n{action_url}{login_block}\n\n"
         f"Conservez bien ce message (1 clé = 1 espace entreprise isolé)."
     )
-    wa_res = wa_client.send_message(phone=phone, text=wa_text, timeout=15.0)
+    wa_res = wa_client.send_message(phone=phone, text=wa_text, timeout=15.0, workspace_id=1)
     if not wa_res.get("ok"):
         from urllib.parse import quote as _url_quote
         fallback_url = f"https://wa.me/{digits}?text={_url_quote(wa_text)}"
@@ -2516,7 +2516,7 @@ def api_test_smtp():
     ws_id = _active_ws_id()
     to_email = (data.get("to_email") or "").strip().lower()
     if not to_email:
-        http_cfg = campaigns.get_http_mail_config(include_secret=False)
+        http_cfg = campaigns.get_http_mail_config(include_secret=False, workspace_id=ws_id)
         to_email = (http_cfg.get("from_email") or "").strip().lower()
     if not to_email:
         with db.get_conn() as conn:
@@ -2705,7 +2705,7 @@ def api_send_campaign():
     if not subject or not body:
         return jsonify({"error": "Objet et message requis."}), 400
 
-    cfg_acc = campaigns._pick_smtp_account()
+    cfg_acc = campaigns._pick_smtp_account(workspace_id=ws_id)
     if not cfg_acc:
         return jsonify({"error": "Configurez d'abord votre envoi email (HTTPS Cloud ou SMTP)."}), 400
 
@@ -4758,7 +4758,7 @@ def api_ai_suggest_wa():
     cid = data.get("contact_id")
     name = (data.get("contact_name") or "").strip()
     goal = (data.get("goal") or "repondre").strip()
-    msgs = wa_client.list_messages(phone=phone, jid=jid, contact_id=int(cid) if cid else None)
+    msgs = wa_client.list_messages(phone=phone, jid=jid, contact_id=int(cid) if cid else None, workspace_id=ws_id)
     ws_slug = (db.get_workspace(ws_id).get("slug") or "").strip()
     booking_url = f"{_public_base_url(ws_id)}/c/{ws_slug}/rdv" if ws_id > 1 and ws_slug else f"{_public_base_url(ws_id)}/rdv"
     res = ai_assistant.suggest_reply(contact_name=name, messages=msgs, goal=goal, booking_url=booking_url, workspace_id=ws_id)
@@ -5532,6 +5532,7 @@ def api_prospecting_import():
         source_name="Prospection Web B2B",
         source_ref="b2b_web",
         extra_tag=tag,
+        workspace_id=_active_ws_id(),
     )
     enrichment.run_auto_enrichment(workspace_id=_active_ws_id())
     return jsonify(summary), 201
@@ -5943,7 +5944,7 @@ def api_crm_team_send_kit(username: str):
     if channel in ("whatsapp", "both"):
         if not phone:
             return jsonify({"ok": False, "error": "Numéro WhatsApp du collaborateur requis pour l'envoi interne."}), 400
-        wa_res = wa_client.bridge_post("/send", {"phone": phone, "text": wa_text}, timeout=12.0)
+        wa_res = wa_client.bridge_post("/send", {"phone": phone, "text": wa_text}, timeout=12.0, workspace_id=ws_id)
         out["whatsapp"] = wa_res
         if not wa_res.get("ok"):
             return jsonify({"ok": False, "error": wa_res.get("error") or "WhatsApp interne non connecté (connectez le QR dans WhatsApp Interne).", **out}), 400
@@ -6449,18 +6450,18 @@ def api_booking_ics(booking_ref: str):
 @app.route("/api/admin/integrations-health", methods=["GET"])
 def api_admin_integrations_health():
     ws_id = _active_ws_id()
-    wa_st = wa_client.bridge_get("/status", timeout=1.5) if wa_client.is_bridge_alive() else {}
+    wa_st = wa_client.bridge_get("/status", timeout=1.5, workspace_id=ws_id) if wa_client.is_bridge_alive(ws_id) else {}
     wa_ok = (wa_st.get("state") == "connected")
     gd_st = gdrive_client.check_status(workspace_id=ws_id)
     gd_ok = bool(gd_st.get("connected"))
-    ai_cfg = ai_assistant.get_ai_config()
+    ai_cfg = ai_assistant.get_ai_config(workspace_id=ws_id)
     gw_cfg = payments_hub.get_gateway_config(ws_id, include_secrets=False)
-    lic_st = licensing.get_current_license_status()
+    lic_st = licensing.get_workspace_license_status(ws_id)
 
     with db.get_conn() as conn:
-        smtp_row = conn.execute("SELECT host, username FROM smtp_config WHERE id = 1").fetchone()
-        smtp_cnt = int(conn.execute("SELECT COUNT(*) FROM smtp_accounts WHERE enabled = 1").fetchone()[0] or 0)
-    http_cfg_full = campaigns.get_http_mail_config(include_secret=True)
+        smtp_row = conn.execute("SELECT host, username FROM smtp_config WHERE id = 1").fetchone() if ws_id == 1 else None
+        smtp_cnt = int(conn.execute("SELECT COUNT(*) FROM smtp_accounts WHERE enabled = 1 AND COALESCE(workspace_id, 1) = ?", (ws_id,)).fetchone()[0] or 0)
+    http_cfg_full = campaigns.get_http_mail_config(include_secret=True, workspace_id=ws_id)
     http_ok = campaigns._http_mail_is_ready(http_cfg_full)
     smtp_ok = bool(http_ok or (smtp_row and smtp_row["host"] and smtp_row["username"]) or smtp_cnt > 0)
     smtp_detail = (
@@ -8699,7 +8700,7 @@ def api_public_payment_declare():
         note_line += f" · Réf. {pay_ref}"
 
     with db.get_conn() as conn:
-        cid = wa_client.find_contact_id_by_phone(conn, norm_phone)
+        cid = wa_client.find_contact_id_by_phone(conn, norm_phone, workspace_id=ws_id)
         if cid:
             cur_row = conn.execute("SELECT notes, tags FROM contacts WHERE id = ?", (cid,)).fetchone()
             old_notes = (cur_row["notes"] or "").strip() if cur_row else ""

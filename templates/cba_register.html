@@ -7,10 +7,10 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="Campus Business Ambassadors (CBA 500) — Job Étudiant · {{ workspace.name }}" />
   <meta property="og:description" content="Formation commerciale offerte (2 jours) · Commissions 1 000 à 5 000 FCFA / vente · Candidature 100 % gratuite à Lomé. Recevez votre Code CBA instantanément !" />
-  <meta property="og:image" content="{{ base_url }}/static/flyers/cba-ambassadors.jpg" />
+  {% if not workspace or workspace.id == 1 %}<meta property="og:image" content="{{ base_url }}/static/flyers/cba-ambassadors.jpg" />{% endif %}
   <meta property="og:url" content="{{ base_url }}/cba/rejoindre" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:image" content="{{ base_url }}/static/flyers/cba-ambassadors.jpg" />
+  {% if not workspace or workspace.id == 1 %}<meta name="twitter:image" content="{{ base_url }}/static/flyers/cba-ambassadors.jpg" />{% endif %}
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -83,14 +83,14 @@
           {% endif %}
           <div>
             <div class="pill">🌐 Programme Campus Business Ambassadors (CBA 500) · Lomé</div>
-            <h1>Devenez Ambassadeur Officiel MSF GROUP</h1>
+            <h1>Devenez Ambassadeur Officiel {{ workspace.name or 'notre organisation' }}</h1>
           </div>
         </div>
         <p>Learn. Innovate. Transform. — Rejoignez le plus grand réseau commercial étudiant &amp; pro à Lomé. Inscription gratuite, code personnel instantané, formation offerte et commissions sur ventes validées.</p>
       </div>
-      <a href="{{ base_url }}/static/flyers/cba-ambassadors.jpg" target="_blank" rel="noopener" title="Voir l'affiche officielle CBA 500" style="display:block;flex-shrink:0;">
-        <img src="{{ base_url }}/static/flyers/cba-ambassadors.jpg" alt="Affiche officielle Programme CBA 500 MSF GROUP" style="width:136px;height:auto;border-radius:12px;border:2px solid rgba(250,204,21,0.75);box-shadow:0 12px 28px rgba(0,0,0,0.3);display:block;" />
-      </a>
+      {% if not workspace or workspace.id == 1 %}<a href="{{ base_url }}/static/flyers/cba-ambassadors.jpg" target="_blank" rel="noopener" title="Voir l'affiche officielle CBA 500" style="display:block;flex-shrink:0;">
+        <img src="{{ base_url }}/static/flyers/cba-ambassadors.jpg" alt="Affiche officielle Programme CBA 500 {{ workspace.name or 'notre organisation' }}" style="width:136px;height:auto;border-radius:12px;border:2px solid rgba(250,204,21,0.75);box-shadow:0 12px 28px rgba(0,0,0,0.3);display:block;" />
+      </a>{% endif %}
     </div>
 
     <div class="perks">
@@ -187,17 +187,17 @@
             <input id="cSkills" placeholder="Ex: Aisance orale, réseaux étudiants, création de contenu" />
           </div>
           <div class="full">
-            <label class="f">Votre motivation pour rejoindre MSF GROUP *</label>
-            <textarea id="cMotiv" rows="2" required placeholder="Expliquez en 2 phrases pourquoi vous souhaitez représenter MSF GROUP…"></textarea>
+            <label class="f">Votre motivation pour rejoindre {{ workspace.name or 'notre organisation' }} *</label>
+            <textarea id="cMotiv" rows="2" required placeholder="Expliquez en 2 phrases pourquoi vous souhaitez représenter {{ workspace.name or 'notre organisation' }}…"></textarea>
           </div>
         </div>
 
         <div class="charter-box">
           <strong>📜 Charte d'Engagement CBA (Extrait — Section 5 du Manuel)</strong>
           <ul>
-            <li>Représenter MSF GROUP avec professionnalisme et communiquer uniquement les tarifs officiels.</li>
+            <li>Représenter {{ workspace.name or 'notre organisation' }} avec professionnalisme et communiquer uniquement les tarifs officiels.</li>
             <li>Ne jamais promettre de diplôme ou emploi non confirmé, ni harceler un prospect après refus.</li>
-            <li><strong>Ne jamais encaisser les frais sur un compte personnel</strong> : tout paiement passe par les liens ou la caisse MSF GROUP.</li>
+            <li><strong>Ne jamais encaisser les frais sur un compte personnel</strong> : tout paiement passe par les liens ou la caisse {{ workspace.name or 'notre organisation' }}.</li>
             <li>Ne jamais exiger d'argent pour recruter d'autres membres (rémunération uniquement sur ventes validées).</li>
           </ul>
         </div>

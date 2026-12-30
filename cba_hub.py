@@ -414,9 +414,9 @@ def apply_ambassador(data: Dict[str, Any], workspace_id: int = 1, public_base_ur
     )
 
     wa_sent = False
-    if wa_client.is_bridge_alive():
+    if wa_client.is_bridge_alive(ws_id):
         try:
-            r_wa = wa_client.bridge_post("/send", {"phone": wa_client.format_plus_phone(phone), "text": welcome_msg})
+            r_wa = wa_client.bridge_post("/send", {"phone": wa_client.format_plus_phone(phone), "text": welcome_msg}, workspace_id=ws_id)
             wa_sent = bool(r_wa.get("ok"))
         except Exception:
             pass
@@ -827,7 +827,7 @@ def validate_prospect_payment(workspace_id: int, pid: int, data: Dict[str, Any])
             (pr["ambassador_code"].upper(), ws_id),
         ).fetchone()
 
-    if amb_row and amb_row["phone"] and wa_client.is_bridge_alive():
+    if amb_row and amb_row["phone"] and wa_client.is_bridge_alive(ws_id):
         try:
             wa_client.bridge_post(
                 "/send",
@@ -839,6 +839,7 @@ def validate_prospect_payment(workspace_id: int, pid: int, data: Dict[str, Any])
                         f"💰 Commission validée : *{int(comm_amt)} FCFA* !"
                     ),
                 },
+                workspace_id=ws_id,
             )
         except Exception:
             pass

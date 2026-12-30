@@ -729,7 +729,7 @@ def send_winback_whatsapp(kind: str, item_id: int, workspace_id: int = 1) -> Dic
                 )
     if not phone:
         return {"ok": False, "error": "Aucun numéro WhatsApp renseigné pour ce contact."}
-    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0)
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0, workspace_id=max(1, int(ws_id)))
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
     return {"ok": True}

@@ -503,7 +503,14 @@ def _run_broadcast_worker(
 
 def resume_broadcast(bid: int, workspace_id: Optional[int] = None) -> Dict[str, Any]:
     """Resume a stopped or interrupted broadcast for remaining 'pending' recipients."""
-    st = wa_client.bridge_get("/status", timeout=3.0)
+    with db.get_conn() as conn:
+        _b_chk = conn.execute("SELECT workspace_id FROM wa_broadcasts WHERE id = ?", (int(bid),)).fetchone()
+    if not _b_chk:
+        return {"ok": False, "error": "Diffusion introuvable."}
+    b_ws = max(1, int(_b_chk["workspace_id"] or 1))
+    if workspace_id is not None and b_ws != max(1, int(workspace_id)):
+        return {"ok": False, "error": "Diffusion introuvable."}
+    st = wa_client.bridge_get("/status", timeout=3.0, workspace_id=b_ws)
     if st.get("state") != "connected":
         return {"ok": False, "error": "WhatsApp n'est pas connecté. Scannez d'abord le QR Code."}
 

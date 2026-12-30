@@ -114,7 +114,7 @@
             {% endif %}
           </select>
           <div style="margin-top:8px;font-size:12px;">
-            <label><input type="checkbox" id="ppConsent" required checked /> Le prospect a donné son accord pour être recontacté par MSF GROUP.</label>
+            <label><input type="checkbox" id="ppConsent" required checked /> Le prospect a donné son accord pour être recontacté par {{ workspace.name or 'notre organisation' }}.</label>
           </div>
           <div id="ppMsg" style="font-size:12.5px;margin-top:6px;"></div>
           <button type="submit" class="btn btn-gold" style="width:100%;margin-top:10px;">✅ Enregistrer le prospect</button>

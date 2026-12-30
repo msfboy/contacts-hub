@@ -834,7 +834,7 @@ def submit_daily_report(member_id: int, data: Dict[str, Any], report_date: Optio
                     f"🏦 Total encaissé déclaré : *{total_caisse:,.0f} F*"
                 ).replace(",", " ")
                 for dir_m in directors:
-                    wa_client.send_message(phone=dir_m["phone"], text=alert, log_activity=False)
+                    wa_client.send_message(phone=dir_m["phone"], text=alert, log_activity=False, workspace_id=ws_id)
             except Exception:
                 pass
 
@@ -1082,7 +1082,7 @@ def dispatch_member_message(
 
     if want_wa:
         try:
-            wr = wa_client.send_message(phone=member["phone"], text=msg["whatsapp"], log_activity=False)
+            wr = wa_client.send_message(phone=member["phone"], text=msg["whatsapp"], log_activity=False, workspace_id=ws_id)
             wa_status = "sent" if wr.get("ok") else "failed"
             if not wr.get("ok"):
                 errors.append(f"WA: {wr.get('error') or 'erreur'}")

@@ -239,7 +239,7 @@
 
     {% if summary.total_remaining > 0 %}
     <div class="card">
-      {% set qr_compact = false %}{% set qr_amount = summary.total_remaining %}{% set qr_label = 'Solde Client MSF GROUP' %}
+      {% set qr_compact = false %}{% set qr_amount = summary.total_remaining %}{% set qr_label = 'Solde Client' %}
       {% include '_payment_qr_box.html' %}
     </div>
     {% endif %}

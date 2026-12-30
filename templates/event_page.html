@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{ event.title }} — MSF GROUP</title>
+  <title>{{ event.title }} — {{ workspace.name or 'Événement' }}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -148,7 +148,7 @@
   {% set pro_price = event.pro_price or 25000 %}
   <div class="wrap">
     <header class="hero">
-      <div class="pill">🚀 MSF GROUP · {{ event.event_time }} · {{ event.seats_left }} places restantes</div>
+      <div class="pill">🚀 {{ workspace.name or 'Événement' }} · {{ event.event_time }} · {{ event.seats_left }} places restantes</div>
       <h1>{{ event.title }}</h1>
       <p>{{ event.subtitle }}</p>
       <div class="meta-bar">

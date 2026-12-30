@@ -158,7 +158,7 @@
     <div class="verified-pill">✅ Certificat Officiel Authentifié · {{ cert.certificate_code }}</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
       <a href="{{ linkedin_url }}" target="_blank" rel="noopener" class="print-btn" style="background:#0a66c2;text-decoration:none;">💼 Ajouter à LinkedIn</a>
-      <a href="https://wa.me/?text={{ ('Je viens d’obtenir mon certificat officiel MSF GROUP : ' ~ (cert.course_name or cert.cohort_title) ~ ' (' ~ cert.certificate_code ~ '). Vérifiable ici : ' ~ verify_url) | urlencode }}" target="_blank" rel="noopener" class="print-btn" style="background:#16a34a;text-decoration:none;">💬 Partager WhatsApp</a>
+      <a href="https://wa.me/?text={{ ('Je viens d’obtenir mon certificat officiel ' ~ (workspace.name or 'officiel') ~ ' : ' ~ (cert.course_name or cert.cohort_title) ~ ' (' ~ cert.certificate_code ~ '). Vérifiable ici : ' ~ verify_url) | urlencode }}" target="_blank" rel="noopener" class="print-btn" style="background:#16a34a;text-decoration:none;">💬 Partager WhatsApp</a>
       <a href="/avis?name={{ cert.student_name | urlencode }}&program={{ (cert.course_name or cert.cohort_title) | urlencode }}&ref={{ cert.certificate_code | urlencode }}" class="print-btn" style="background:#006e89;text-decoration:none;">⭐ Donner mon avis</a>
       <button type="button" class="print-btn" onclick="window.print()">🖨️ Télécharger / Imprimer PDF</button>
     </div>
@@ -205,7 +205,7 @@
 
       <div class="footer-sign">
         <div class="sign-block">
-          <div style="font-style:italic;color:#006e89;font-family:Georgia,serif;font-size:18px;">MSF GROUP</div>
+          <div style="font-style:italic;color:#006e89;font-family:Georgia,serif;font-size:18px;">{{ workspace.name or 'Direction' }}</div>
           <div class="sign-line">La Direction Générale</div>
           <div class="sign-role">Sylvestre · Fondateur</div>
         </div>

@@ -320,7 +320,7 @@ def submit_placement_test(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
             "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
             (ws_id, synth_email),
         ).fetchone()
-        cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone)
+        cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
         if cid:
             if rep_username:
                 conn.execute(
@@ -345,8 +345,8 @@ def submit_placement_test(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
         tid = cur.lastrowid
 
     try:
-        if wa_client.is_bridge_alive():
-            st = wa_client.bridge_get("/status", timeout=2.0)
+        if wa_client.is_bridge_alive(ws_id):
+            st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
             if st.get("state") == "connected":
                 msg = (
                     f"🧠 *VOTRE BILAN DE NIVEAU — MSF GROUP*\n"
@@ -356,7 +356,7 @@ def submit_placement_test(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
                     f"• Parcours recommandé : *{recommended}*\n\n"
                     f"📍 Passez à notre Masterclass Samedi 8h30 à Avédji Limousine (Wi-Fi offert) pour démarrer !"
                 )
-                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
+                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0, workspace_id=ws_id)
     except Exception:
         pass
 
@@ -398,7 +398,7 @@ def issue_certificate(workspace_id: int, data: Dict[str, Any], public_base_url: 
     with db.get_conn() as conn:
         cid = None
         if phone:
-            cid = wa_client.find_contact_id_by_phone(conn, phone)
+            cid = wa_client.find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
         if not cid and email:
             c = conn.execute(
                 "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
@@ -430,8 +430,8 @@ def issue_certificate(workspace_id: int, data: Dict[str, Any], public_base_url: 
 
     if phone:
         try:
-            if wa_client.is_bridge_alive():
-                st = wa_client.bridge_get("/status", timeout=2.0)
+            if wa_client.is_bridge_alive(ws_id):
+                st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
                 if st.get("state") == "connected":
                     wa_client.bridge_post(
                         "/send",
@@ -447,6 +447,7 @@ def issue_certificate(workspace_id: int, data: Dict[str, Any], public_base_url: 
                             ),
                         },
                         timeout=10.0,
+                        workspace_id=ws_id,
                     )
         except Exception:
             pass
@@ -687,7 +688,7 @@ def send_weekly_director_brief(workspace_id: int = 1) -> Dict[str, Any]:
     email_ok = False
     wa_phone = cfg.get("director_wa") or ""
     if wa_phone:
-        res_wa = wa_client.bridge_post("/send", {"phone": wa_phone, "text": msg}, timeout=12.0)
+        res_wa = wa_client.bridge_post("/send", {"phone": wa_phone, "text": msg}, timeout=12.0, workspace_id=ws_id)
         wa_ok = bool(res_wa.get("ok"))
 
     dir_email = cfg.get("director_email") or ""
@@ -747,6 +748,7 @@ def run_scheduled_autopilot_tick(workspace_id: int = 1) -> None:
                     "/send",
                     {"phone": r["phone"], "text": f"Bonjour {first} 👋 Rappel : la *Masterclass Anglais & IA* de MSF GROUP démarre demain *Samedi à 8h30* à Avédji Limousine (100m Léo 2000, Wi-Fi + Pass Data offerts sur place). À demain !"},
                     timeout=8.0,
+                    workspace_id=ws_id,
                 )
             stored["last_sat_remind_date"] = today
             changed = True

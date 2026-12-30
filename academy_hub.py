@@ -330,7 +330,7 @@ def enroll_student(workspace_id: int, data: Dict[str, Any]) -> Dict[str, Any]:
             if r:
                 cid = int(r["id"])
         if not cid and phone:
-            cid = wa_client.find_contact_id_by_phone(conn, phone)
+            cid = wa_client.find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
 
         now = _now()
         try:
@@ -592,7 +592,7 @@ def issue_certificate(
                 f"• Télécharger / Imprimer en PDF :\n{cert_url}\n\n"
                 f"Bravo pour votre parcours !"
             )
-            wr = wa_client.send_message(phone=enr["student_phone"], text=msg)
+            wr = wa_client.send_message(phone=enr["student_phone"], text=msg, workspace_id=ws_id)
             wa_sent = bool(wr.get("ok"))
         if enr.get("student_email") and "@" in enr["student_email"]:
             import campaigns

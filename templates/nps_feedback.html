@@ -97,7 +97,7 @@
           {% endfor %}
         </div>
 
-        <div style="font-size:12.5px;font-weight:700;">Recommanderiez-vous MSF GROUP à un proche ou collègue ? (0 à 10)</div>
+        <div style="font-size:12.5px;font-weight:700;">Recommanderiez-vous {{ workspace.name or 'notre organisation' }} à un proche ou collègue ? (0 à 10)</div>
         <div class="nps-grid" id="npsRow">
           {% for n in range(0, 11) %}
             <button type="button" class="nps-btn {% if n == 9 %}active{% endif %}" data-nps="{{ n }}">{{ n }}</button>
@@ -133,7 +133,7 @@
 
         <label style="display:flex;align-items:flex-start;gap:8px;font-size:12.5px;color:#334155;margin-bottom:14px;cursor:pointer;">
           <input type="checkbox" id="avConsent" checked style="margin-top:2px;" />
-          <span>J'autorise MSF GROUP à partager mon témoignage (prénom &amp; programme) si ma note est de 4 ou 5 étoiles.</span>
+          <span>J'autorise {{ workspace.name or 'notre organisation' }} à partager mon témoignage (prénom &amp; programme) si ma note est de 4 ou 5 étoiles.</span>
         </label>
 
         <button type="submit" class="btn-submit" id="avSubmitBtn">Envoyer mon avis</button>
@@ -142,17 +142,17 @@
       <div id="avPromoterBox" class="result-box">
         <div style="font-size:44px;">🎉</div>
         <h2 style="margin:6px 0 8px;">Merci infiniment pour votre confiance !</h2>
-        <p style="font-size:14px;color:#334155;line-height:1.55;">Votre retour motive toute l'équipe MSF GROUP. Envie de faire profiter vos proches ou de gagner des commissions en recommandant nos programmes ?</p>
+        <p style="font-size:14px;color:#334155;line-height:1.55;">Votre retour motive toute l'équipe {{ workspace.name or 'de notre organisation' }}. Envie de faire profiter vos proches ou de gagner des commissions en recommandant nos programmes ?</p>
         <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;">
           <a href="/cba/rejoindre" class="btn-cta btn-gold">🤝 Rejoindre le Programme Ambassadeur CBA</a>
-          <a href="https://wa.me/?text={{ 'Je recommande MSF GROUP pour leurs formations Anglais Pro, IA et accompagnement Kids ! Découvrez : https://web-production-c827d2f7.up.railway.app/catalogue' | urlencode }}" target="_blank" rel="noopener" class="btn-cta btn-wa">💬 Recommander sur WhatsApp</a>
+          <a href="https://wa.me/?text={{ ('Je recommande ' ~ (workspace.name or 'notre organisation') ~ ' !') | urlencode }}" target="_blank" rel="noopener" class="btn-cta btn-wa">💬 Recommander sur WhatsApp</a>
         </div>
       </div>
 
       <div id="avAlertBox" class="result-box">
         <div style="font-size:44px;">🤝</div>
         <h2 style="margin:6px 0 8px;">Merci pour votre franchise</h2>
-        <p style="font-size:14px;color:#334155;line-height:1.55;">Votre retour a été transmis en <strong>priorité directe à la Direction MSF GROUP</strong>. Un responsable reviendra vers vous très rapidement pour trouver une solution concrète.</p>
+        <p style="font-size:14px;color:#334155;line-height:1.55;">Votre retour a été transmis en <strong>priorité directe à la Direction {{ workspace.name or '' }}</strong>. Un responsable reviendra vers vous très rapidement pour trouver une solution concrète.</p>
       </div>
     </div>
   </div>

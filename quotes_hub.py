@@ -106,7 +106,7 @@ def create_quote(data: Dict[str, Any]) -> Dict[str, Any]:
             if r:
                 cid = int(r["id"])
         if not cid and client_phone:
-            cid = wa_client.find_contact_id_by_phone(conn, client_phone)
+            cid = wa_client.find_contact_id_by_phone(conn, client_phone, workspace_id=ws_id)
 
         access_token = secrets.token_hex(16)
         cur = conn.execute(
@@ -258,7 +258,7 @@ def send_quote_via_whatsapp(qid: int, quote_url: str = "") -> Dict[str, Any]:
     if data.get("online_payment_url"):
         lines.append(f"\n💳 Régler en ligne directement :\n{data['online_payment_url']}")
     lines.append("\nRestons à votre disposition pour toute question ! 🙏")
-    res = wa_client.bridge_post("/send", {"phone": phone, "text": "\n".join(lines)}, timeout=15.0)
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": "\n".join(lines)}, timeout=15.0, workspace_id=max(1, int(q.get("workspace_id") or 1)))
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
     return {"ok": True}

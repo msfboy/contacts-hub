@@ -716,7 +716,7 @@ def send_daily_brief_whatsapp(workspace_id: int = 1, phone_override: str = "") -
     for rec in (b.get("recommendations") or [])[:4]:
         lines.append(f"• {rec}")
 
-    res = wa_client.bridge_post("/send", {"phone": phone, "text": "\n".join(lines)}, timeout=15.0)
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": "\n".join(lines)}, timeout=15.0, workspace_id=workspace_id)
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
     return {"ok": True, "phone": phone}

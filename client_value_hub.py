@@ -402,7 +402,7 @@ def _find_or_create_b2b_contact(
         if r:
             cid = int(r["id"])
     if cid is None and norm_phone:
-        cid = wa_client.find_contact_id_by_phone(conn, norm_phone)
+        cid = wa_client.find_contact_id_by_phone(conn, norm_phone, workspace_id=workspace_id)
 
     new_tags = ["Audit B2B Gratuit", "B2B Premium"]
     if sector_label:
@@ -1058,11 +1058,14 @@ def submit_client_review(workspace_id: int, payload: Dict[str, Any]) -> Dict[str
     with db.get_conn() as conn:
         cid = None
         if reviewer_email:
-            r = conn.execute("SELECT id FROM contacts WHERE LOWER(email) = ?", (reviewer_email,)).fetchone()
+            r = conn.execute(
+                "SELECT id FROM contacts WHERE LOWER(email) = ? AND COALESCE(workspace_id, 1) = ?",
+                (reviewer_email, ws_id),
+            ).fetchone()
             if r:
                 cid = int(r["id"])
         if cid is None and reviewer_phone:
-            cid = wa_client.find_contact_id_by_phone(conn, reviewer_phone)
+            cid = wa_client.find_contact_id_by_phone(conn, reviewer_phone, workspace_id=ws_id)
 
         cur = conn.execute(
             """

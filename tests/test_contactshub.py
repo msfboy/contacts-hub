@@ -6488,6 +6488,120 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_71_zero_wa_email_cross_workspace_bleed(self):
+        from unittest.mock import patch
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        cli = app_mod.app.test_client()
+
+        def _csrf_for(c):
+            html = c.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m)
+            return {"X-CSRF-Token": m.group(1)}
+
+        app_mod._RATE_BUCKETS.clear()
+        app_mod._set_setting("auth_enabled", "0")
+        csrf_o = _csrf_for(owner)
+
+        k_cli = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client T71", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+        r_up = cli.post(
+            "/api/signup",
+            json={"license_key": k_cli, "company_name": "Agence Horizon T71", "full_name": "Patron T71", "username": "admin", "password": "ClientPass123!"},
+        )
+        self.assertEqual(r_up.status_code, 201)
+        ws_id = r_up.get_json()["workspace"]["id"]
+        ws_slug = r_up.get_json()["workspace"]["slug"]
+        csrf_c = _csrf_for(cli)
+
+        # 1. Track workspace_id passed to WA & email helpers from client routes
+        wa_calls = []
+        em_calls = []
+
+        def _fake_alive(workspace_id=1):
+            wa_calls.append(("alive", workspace_id))
+            return True
+
+        def _fake_get(path, timeout=2.0, workspace_id=1):
+            wa_calls.append(("get", workspace_id, path))
+            return {"state": "connected"}
+
+        def _fake_post(path, payload=None, timeout=12.0, workspace_id=1):
+            wa_calls.append(("post", workspace_id, path))
+            return {"ok": True}
+
+        def _fake_email(**kwargs):
+            em_calls.append(kwargs.get("workspace_id"))
+            return {"ok": True}
+
+        q_res = cli.post(
+            "/api/quotes",
+            headers=csrf_c,
+            json={"client_name": "Prospect Q71", "client_phone": "+22890112233", "title": "Offre Horizon", "items": [{"label": "Pack", "qty": 1, "unit_price": 10000}]},
+        ).get_json()
+        p_res = cli.post(
+            "/api/payments",
+            headers=csrf_c,
+            json={"student_name": "Client P71", "student_phone": "+22890112244", "course_name": "Pack", "total_fee": 10000, "amount_paid": 10000},
+        ).get_json()
+        item_res = cli.post(
+            "/api/catalog/items",
+            headers=csrf_c,
+            json={"title": "Guide Horizon", "category": "livre", "item_format": "ebook", "price": 5000},
+        ).get_json()
+        item_id_71 = item_res.get("id") or (item_res.get("item") or {}).get("id")
+        ord_res = cli.post(
+            f"/api/catalog/order?ws={ws_slug}",
+            json={"item_id": item_id_71, "customer_name": "Acheteur O71", "customer_phone": "+22890112255", "customer_email": "o71@horizon.tg"},
+        ).get_json()
+        ord_id_71 = ord_res.get("order_id") or ord_res.get("id") or (ord_res.get("order") or {}).get("id")
+
+        with patch("wa_client.is_bridge_alive", side_effect=_fake_alive), \
+             patch("wa_client.bridge_get", side_effect=_fake_get), \
+             patch("wa_client.bridge_post", side_effect=_fake_post), \
+             patch("campaigns.send_direct_email", side_effect=_fake_email):
+            cli.get("/api/admin/integrations-health")
+            cli.post(f"/api/quotes/{q_res['id']}/send-wa", headers=csrf_c)
+            cli.post(f"/api/payments/{p_res['id']}/send-whatsapp", headers=csrf_c)
+            cli.post(f"/api/catalog/orders/{ord_id_71}/confirm-payment", headers=csrf_c)
+
+        # EVERY WA and email call triggered by client MUST use client's ws_id (NEVER 1)
+        self.assertTrue(len(wa_calls) >= 4, f"Too few WA calls: {wa_calls}")
+        for call in wa_calls:
+            self.assertEqual(call[1], ws_id, f"Cross-workspace WA leak: {call}")
+        self.assertTrue(len(em_calls) >= 1, f"Missing email call: {em_calls}")
+        for wid in em_calls:
+            self.assertEqual(wid, ws_id, f"Cross-workspace email leak: {wid}")
+
+        # 2. Prospecting import writes strictly to client workspace
+        r_pi = cli.post(
+            "/api/prospecting/import",
+            headers=csrf_c,
+            json={"prospects": [{"email": "crawl.t71@horizon.tg", "full_name": "Crawled T71"}], "tag": "WEB-71"},
+        )
+        self.assertEqual(r_pi.status_code, 201)
+        with app_mod.db.get_conn() as conn:
+            self.assertEqual(
+                conn.execute("SELECT workspace_id FROM contacts WHERE email = 'crawl.t71@horizon.tg'").fetchone()["workspace_id"],
+                ws_id,
+            )
+
+        # 3. Public pages /avis and /cba/rejoindre render client brand with zero MSF GROUP / cba-ambassadors.jpg
+        anon = app_mod.app.test_client()
+        for pub in (f"/avis?ws={ws_slug}", f"/cba/rejoindre?ws={ws_slug}"):
+            html = anon.get(pub).get_data(as_text=True)
+            self.assertIn("Agence Horizon T71", html, pub)
+            self.assertNotIn("MSF GROUP", html, pub)
+            self.assertNotIn("cba-ambassadors.jpg", html, pub)
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

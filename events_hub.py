@@ -841,7 +841,7 @@ def register_attendee(slug: str, data: Dict[str, Any]) -> Dict[str, Any]:
             (ws_id, synth_email),
         ).fetchone()
         if not c_row and phone:
-            cid = wa_client.find_contact_id_by_phone(conn, phone)
+            cid = wa_client.find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
         elif c_row:
             cid = int(c_row["id"])
 
@@ -968,7 +968,7 @@ def confirm_registration_payment(reg_id: int, payment_ref: str = "") -> Dict[str
             f"Présentez votre QR Code à l'entrée. À très vite ! 🚀"
         ).replace(",", " ")
         try:
-            wa_client.bridge_post("/send", {"phone": reg["phone"], "text": msg}, timeout=10.0)
+            wa_client.bridge_post("/send", {"phone": reg["phone"], "text": msg}, timeout=10.0, workspace_id=max(1, int(ev.get("workspace_id") or 1)))
         except Exception:
             pass
 
@@ -1084,7 +1084,7 @@ def remind_pending_registrations(event_id: int, public_base_url: str = "") -> Di
             + (f"• Votre pass QR Code : {ticket_url}\n\n" if ticket_url else "\n")
             + f"Validez votre règlement dès maintenant pour confirmer définitivement votre place ({ev.get('event_time')}) ! 🚀"
         )
-        res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0)
+        res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0, workspace_id=max(1, int(ev.get("workspace_id") or 1)))
         if res.get("ok"):
             sent += 1
         else:
@@ -1125,7 +1125,7 @@ def remind_confirmed_j1(event_id: int, public_base_url: str = "") -> Dict[str, A
             + (f"\n🔗 Affichez votre QR Code d'entrée ici :\n{ticket_url}\n" if ticket_url else "")
             + "\nPensez à venir avec votre ordinateur/smartphone si possible. À demain ! 🚀"
         )
-        res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0)
+        res = wa_client.bridge_post("/send", {"phone": r["phone"], "text": msg}, timeout=10.0, workspace_id=max(1, int(ev.get("workspace_id") or 1)))
         if res.get("ok"):
             sent += 1
         else:

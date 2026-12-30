@@ -530,7 +530,7 @@ def dispatch_codir_minute(workspace_id: int, mid: int, channel: str = "both") ->
 
     codir_st = codir_hub.get_codir_state(ws_id, "")
     ch = (channel or "both").strip().lower()
-    wa_alive = wa_client.is_bridge_alive() if ch in ("whatsapp", "both") else False
+    wa_alive = wa_client.is_bridge_alive(ws_id) if ch in ("whatsapp", "both") else False
     sent_wa = 0
     sent_email = 0
     briefs = []
@@ -559,7 +559,7 @@ def dispatch_codir_minute(workspace_id: int, mid: int, channel: str = "both") ->
 
         if wa_alive and phone and ch in ("whatsapp", "both"):
             try:
-                res = wa_client.bridge_post("/send", {"phone": wa_client.format_plus_phone(phone), "text": msg}, timeout=12.0)
+                res = wa_client.bridge_post("/send", {"phone": wa_client.format_plus_phone(phone), "text": msg}, timeout=12.0, workspace_id=ws_id)
                 if res.get("ok"):
                     sent_wa += 1
                     wa_ok = True

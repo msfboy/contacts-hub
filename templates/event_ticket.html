@@ -118,7 +118,7 @@
         {% if registration.company %}<div class="kv"><span>Organisation / École</span><strong>{{ registration.company }}</strong></div>{% endif %}
         <div class="kv"><span>Dates &amp; Lieu</span><strong>{{ event.event_time }}</strong><br/>{{ event.location }}</div>
         <div class="kv"><span>Formule / Tarif</span><strong style="color:#006e89;">{{ tier_full }} · {{ "{:,.0f}".format(t_price).replace(",", " ") }} {{ event.currency }}</strong></div>
-        <div class="kv"><span>Livrables Inclus</span>{{ 'App Exclusive MSF Group OFFERTE · Plan 2027 · Pack Carrière FR/EN · Attestation' if 'bootcamp-express-2027' in (event.slug or '') else 'Assistant IA configuré · CV anglais IA · Attestation MSF GROUP' }}</div>
+        <div class="kv"><span>Livrables Inclus</span>{{ 'App Exclusive OFFERTE · Plan 2027 · Pack Carrière FR/EN · Attestation' if 'bootcamp-express-2027' in (event.slug or '') else ('Assistant IA configuré · CV anglais IA · Attestation ' ~ (workspace.name or '')) }}</div>
       </div>
       <div class="qr-box">
         <img src="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={{ registration.ticket_code | urlencode }}" alt="QR Code {{ registration.ticket_code }}" />
@@ -143,7 +143,7 @@
         Invitez vos collègues, étudiants et amis à rejoindre le Bootcamp IA &amp; Anglais (Samedis 12 &amp; 19 Déc.) :
       </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <a class="btn btn-green" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text={{ ('🚀 Je me suis inscrit(e) au ' ~ event.title ~ ' (Samedis 12 & 19 Déc. à Avédji Limousine, Lomé) ! Étudiants 10 000 F / Pros 25 000 F. Assistant IA + CV en anglais + Attestation MSF GROUP inclus. Réserve ta place ici : ' ~ invite_url) | urlencode }}">📲 Poster / Inviter sur WhatsApp</a>
+        <a class="btn btn-green" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text={{ ('🚀 Je me suis inscrit(e) au ' ~ event.title ~ ' ! ' ~ (workspace.name or 'Événement') ~ ' — Réserve ta place ici : ' ~ invite_url) | urlencode }}">📲 Poster / Inviter sur WhatsApp</a>
         <button class="btn btn-ghost" onclick="navigator.clipboard.writeText('{{ invite_url }}');this.textContent='✅ Lien copié !';">📋 Copier mon lien Bootcamp</button>
       </div>
     </div>

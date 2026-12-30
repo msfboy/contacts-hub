@@ -84,7 +84,7 @@ def create_payment(data: Dict[str, Any]) -> Dict[str, Any]:
             if r:
                 cid = int(r["id"])
         if not cid and student_phone:
-            cid = wa_client.find_contact_id_by_phone(conn, student_phone)
+            cid = wa_client.find_contact_id_by_phone(conn, student_phone, workspace_id=ws_id)
 
         access_token = secrets.token_hex(16)
         cur = conn.execute(
@@ -344,7 +344,7 @@ def send_receipt_via_whatsapp(pid: int, receipt_url: str) -> Dict[str, Any]:
         f"{rem_line}\n\n"
         f"Merci pour votre confiance ! 🙏"
     )
-    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0)
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0, workspace_id=max(1, int(p.get("workspace_id") or 1)))
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté. Scannez le QR Code d'abord."}
     return {"ok": True}
@@ -403,7 +403,7 @@ def send_unpaid_reminder_wa(
         f"• Moyens acceptés : TMoney, Flooz, Espèces ou Virement.{pay_line}\n"
         f"Dès réception de votre règlement, nous vous transmettrons immédiatement votre reçu officiel signé ici sur WhatsApp. Merci ! 🙏"
     )
-    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0)
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0, workspace_id=max(1, int(p.get("workspace_id") or 1)))
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
     return {"ok": True}
@@ -769,7 +769,7 @@ def _send_auto_gateway_receipt(ws_id: int, pay_res: Dict[str, Any], student_name
                 f"• Canal : {method} (Réf: {tx_ref})\n\n"
                 f"Votre règlement a été enregistré automatiquement 24/7. 🙏"
             )
-            wa_client.send_message(phone=student_phone, text=msg)
+            wa_client.send_message(phone=student_phone, text=msg, workspace_id=ws_id)
         if student_email and "@" in student_email:
             import campaigns
             body_html = (

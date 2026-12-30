@@ -58,7 +58,7 @@
     <div class="summary-bar">
       <div>
         <div style="font-size:11.5px;text-transform:uppercase;color:#b45309;font-weight:800;">Détails de votre règlement</div>
-        <strong style="font-size:16px;color:var(--navy);">{{ prefill_label or 'Prestation MSF GROUP' }}</strong>
+        <strong style="font-size:16px;color:var(--navy);">{{ prefill_label or 'Prestation {{ workspace.name or '' }}' }}</strong>
         {% if prefill_ref %}<span style="font-size:12px;color:#475569;"> · Réf. <code>{{ prefill_ref }}</code></span>{% endif %}
       </div>
       {% if prefill_amount %}
@@ -109,7 +109,7 @@
 
     <div class="card no-print">
       <h2 style="margin:0 0 6px;font-family:'Plus Jakarta Sans',sans-serif;font-size:20px;color:var(--navy);">✅ Confirmer mon paiement</h2>
-      <p style="margin:0 0 14px;font-size:13.5px;color:#475569;">Une fois le scan effectué, déclarez votre règlement ici afin que l'équipe MSF GROUP valide votre commande et émette votre reçu officiel.</p>
+      <p style="margin:0 0 14px;font-size:13.5px;color:#475569;">Une fois le scan effectué, déclarez votre règlement ici afin que l'équipe {{ workspace.name or '' }} valide votre commande et émette votre reçu officiel.</p>
 
       <div id="payOkBox" class="ok-box"></div>
 

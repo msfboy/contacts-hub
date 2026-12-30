@@ -475,7 +475,7 @@ def submit_census_entry(workspace_id: int, payload: Dict[str, Any], public_base_
             if r:
                 cid = int(r["id"])
         if cid is None and owner_phone:
-            cid = wa_client.find_contact_id_by_phone(conn, owner_phone)
+            cid = wa_client.find_contact_id_by_phone(conn, owner_phone, workspace_id=ws_id)
 
         new_tags = [
             "Mini-App Commerce",

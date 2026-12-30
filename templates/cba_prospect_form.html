@@ -37,7 +37,7 @@
         <div id="cbLogoFallback" class="logo-fallback">MSF</div>
       {% endif %}
       <div style="flex:1;min-width:210px;">
-        <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">Réseau Commercial CBA · MSF GROUP</div>
+        <div style="font-size:11.5px;color:#facc15;font-weight:700;text-transform:uppercase;">Réseau Commercial · {{ workspace.name or 'Espace Entreprise' }}</div>
         <h1 style="margin:4px 0;font-size:21px;">Enregistrement Prospect Qualifié</h1>
         <p style="margin:0;font-size:13px;color:#e0f2fe;">Transmettez un prospect au service officiel des inscriptions avec attribution automatique à l'ambassadeur référent.</p>
       </div>
@@ -79,7 +79,7 @@
         <input id="pNext" placeholder="Ex: Appeler ce soir pour test de niveau gratuit" />
 
         <div style="margin-top:12px;font-size:12.5px;">
-          <label><input type="checkbox" id="pConsent" required /> Je confirme que le prospect a accepté de recevoir des informations officielles de MSF GROUP. *</label>
+          <label><input type="checkbox" id="pConsent" required /> Je confirme que le prospect a accepté de recevoir des informations officielles de {{ workspace.name or 'notre organisation' }}. *</label>
         </div>
         <div id="pRes" style="margin-top:10px;font-size:13px;"></div>
         <button type="submit" class="btn-gold">🚀 Transmettre au Service Inscriptions</button>

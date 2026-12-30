@@ -62,10 +62,10 @@
 
       <h2 style="font-size:15px;margin-top:18px;">📜 Engagements de la Charte CBA</h2>
       <ul>
-        <li>Représenter MSF GROUP avec professionnalisme et communiquer uniquement les informations et tarifs officiellement validés.</li>
+        <li>Représenter {{ workspace.name or 'la Direction' }} avec professionnalisme et communiquer uniquement les informations et tarifs officiellement validés.</li>
         <li>Ne jamais promettre de diplôme, d'emploi ou de certification non confirmée par la Direction.</li>
         <li>Respecter la liberté des prospects et cesser immédiatement toute relance en cas de refus.</li>
-        <li>Ne jamais encaisser les frais de formation sur un compte personnel (tous les paiements passent par MSF GROUP).</li>
+        <li>Ne jamais encaisser les frais de formation sur un compte personnel (tous les paiements passent par {{ workspace.name or 'la Direction' }}).</li>
         <li>Ne jamais exiger de frais de recrutement (la rémunération repose exclusivement sur les inscriptions payées et validées).</li>
       </ul>
 
@@ -76,7 +76,7 @@
           <span style="font-size:11.5px;color:#64748b;">Signé numériquement le {{ (ambassador.charter_signed_at or '')[:16] }}</span>
         </div>
         <div class="sign-box">
-          <strong>Validation Direction Commerciale MSF GROUP :</strong><br/><br/>
+          <strong>Validation Direction Commerciale {{ workspace.name or 'la Direction' }} :</strong><br/><br/>
           <span>Enregistré automatiquement dans ContactsHub ({{ workspace.name }})</span>
         </div>
       </div>

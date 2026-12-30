@@ -217,10 +217,11 @@ def _execute_rule_action(rule: Dict[str, Any], act_cfg: Dict[str, Any], context:
         msg = _render(act_cfg["message"], context)
         phone = str(context["phone"])
 
-        def _bg_send(p=phone, text=msg):
+        wf_ws = max(1, int(rule.get("workspace_id") or context.get("workspace_id") or 1))
+        def _bg_send(p=phone, text=msg, wid=wf_ws):
             try:
-                if wa_client.is_bridge_alive():
-                    wa_client.bridge_post("/send", {"phone": p, "text": text}, timeout=12.0)
+                if wa_client.is_bridge_alive(wid):
+                    wa_client.bridge_post("/send", {"phone": p, "text": text}, timeout=12.0, workspace_id=wid)
             except Exception:
                 pass
 

@@ -475,6 +475,7 @@ def handle_incoming_wa_message(
                     jid=jid,
                     contact_id=cid,
                     log_activity=True,
+                    workspace_id=int(workspace_id or 1),
                 )
             except Exception:
                 pass
@@ -539,6 +540,7 @@ def approve_wa_agent_draft(log_id: int, edited_reply: Optional[str] = None) -> D
         jid=r.get("jid") or "",
         contact_id=r.get("contact_id"),
         log_activity=True,
+        workspace_id=int(r.get("workspace_id") or 1),
     )
     if not send_res.get("ok"):
         return {"ok": False, "error": send_res.get("error") or "Échec d'envoi WhatsApp."}

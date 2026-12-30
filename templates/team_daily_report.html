@@ -35,7 +35,7 @@
 <body>
   <div class="wrap">
     <div class="hero">
-      {% if workspace.logo_url %}<img src="{{ workspace.logo_url }}" alt="MSF GROUP" />{% endif %}
+      {% if workspace.logo_url %}<img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'Logo' }}" />{% endif %}
       <div>
         <div class="kicker">{{ workspace.name or 'MSF GROUP' }} · CLÔTURE 18h00</div>
         <h1>Rapport Quotidien — {{ member.full_name }}</h1>
@@ -146,7 +146,7 @@
         const j = await res.json();
         if (!res.ok || !j.ok) throw new Error(j.error || "Erreur d'enregistrement");
         banner.className = "status-banner ok";
-        banner.textContent = "✅ Merci ! Votre rapport d'activité du jour a bien été enregistré pour la Direction MSF GROUP.";
+        banner.textContent = "✅ Merci ! Votre rapport d'activité du jour a bien été enregistré pour la Direction {{ workspace.name or '' }}.";
       } catch (err) {
         banner.className = "status-banner err";
         banner.textContent = "❌ " + err.message;

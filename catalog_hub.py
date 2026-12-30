@@ -1000,7 +1000,7 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
             (ws_id, synth_email),
         ).fetchone()
         if not c_row and phone:
-            cid = wa_client.find_contact_id_by_phone(conn, phone)
+            cid = wa_client.find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
         elif c_row:
             cid = int(c_row["id"])
 
@@ -1061,8 +1061,8 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
         checkout_url = ""
 
     try:
-        if wa_client.is_bridge_alive():
-            st = wa_client.bridge_get("/status", timeout=2.0)
+        if wa_client.is_bridge_alive(ws_id):
+            st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
             if st.get("state") == "connected":
                 pay_line = f"\n💳 Lien de paiement instantané : {checkout_url}\n" if checkout_url else "\n"
                 msg = (
@@ -1075,7 +1075,7 @@ def create_order(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
                     + pay_line
                     + "Dès confirmation du règlement, votre livraison / accès est débloqué automatiquement !"
                 ).replace(",", " ")
-                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
+                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0, workspace_id=ws_id)
     except Exception:
         pass
 
@@ -1194,11 +1194,15 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
             dl_url = f"{pub_base}/catalogue/download/{dl_token}" if pub_base.startswith("http") else f"/catalogue/download/{dl_token}"
 
     # Best-effort internal WhatsApp + Direct Email delivery
+    ord_ws = max(1, int(order.get("workspace_id") or 1))
+    ord_ws_obj = db.get_workspace(ord_ws)
+    ord_brand = (ord_ws_obj.get("name") or "MSF GROUP").strip()
     if order.get("customer_phone"):
         try:
-            if wa_client.is_bridge_alive():
+            if wa_client.is_bridge_alive(ord_ws):
+                pickup_lbl = "Avédji Limousine" if ord_ws == 1 else ord_brand
                 extra = f"\n📥 *Téléchargez votre E-Book ici :*\n{dl_url}" if dl_url else (
-                    f"\n📦 *Livraison / Retrait :* Avédji Limousine (ou adresse : {order.get('delivery_address') or 'Lomé'})"
+                    f"\n📦 *Livraison / Retrait :* {pickup_lbl} (ou adresse : {order.get('delivery_address') or 'Lomé'})"
                     if order["item_format"] == "physical_book"
                     else "\n🎓 Notre équipe vous accueille au centre ou en ligne pour démarrer !"
                 )
@@ -1208,13 +1212,14 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
                     f"• Article : *{order['item_title']}*\n"
                     f"• Montant réglé : *{int(order['total_amount']):,} FCFA*{extra}"
                 ).replace(",", " ")
-                wa_client.bridge_post("/send", {"phone": order["customer_phone"], "text": msg}, timeout=10.0)
+                wa_client.bridge_post("/send", {"phone": order["customer_phone"], "text": msg}, timeout=10.0, workspace_id=ord_ws)
         except Exception:
             pass
 
     if order.get("customer_email") and "@" in order["customer_email"]:
         try:
             extra_mail = f"<p>📥 <strong>Téléchargez votre E-Book :</strong> <a href=\"{dl_url}\">{dl_url}</a></p>" if dl_url else ""
+            foot_lbl = "MSF GROUP (Avédji Limousine, Lomé)" if ord_ws == 1 else ord_brand
             campaigns.send_direct_email(
                 to_email=order["customer_email"],
                 subject=f"Confirmation & Livraison — {order['item_title']} ({order['order_ref']})",
@@ -1222,10 +1227,10 @@ def confirm_order_payment(order_id: int, payment_ref: str = "", base_url: str = 
                     f"<p>Bonjour <strong>{order['customer_name']}</strong>,</p>"
                     f"<p>Votre paiement pour <strong>{order['item_title']}</strong> (Réf. {order['order_ref']}) est bien confirmé ✅.</p>"
                     f"{extra_mail}"
-                    f"<p>Merci pour votre confiance — MSF GROUP (Avédji Limousine, Lomé).</p>"
+                    f"<p>Merci pour votre confiance — {foot_lbl}.</p>"
                 ),
                 to_name=order["customer_name"],
-                workspace_id=ws_id,
+                workspace_id=ord_ws,
                 contact_id=order.get("contact_id"),
             )
         except Exception:
@@ -1259,14 +1264,16 @@ def mark_order_delivered(order_id: int, base_url: str = "") -> Dict[str, Any]:
                 (order["contact_id"], f"📦 Livraison/Retrait effectué — {order['order_ref']} ({order['item_title']})", now),
             )
     if order.get("customer_phone"):
+        ord_ws_d = max(1, int(order.get("workspace_id") or 1))
+        ord_brand_d = (db.get_workspace(ord_ws_d).get("name") or "MSF GROUP").strip()
         try:
-            if wa_client.is_bridge_alive():
+            if wa_client.is_bridge_alive(ord_ws_d):
                 msg = (
                     f"📦 *COMMANDE LIVRÉE — {order['order_ref']}*\n"
                     f"Merci {order['customer_name']} ! Votre commande *{order['item_title']}* a bien été remise.\n"
-                    f"Excellente lecture & réussite avec MSF GROUP ! 🚀"
+                    f"Excellente continuation avec {ord_brand_d} ! 🚀"
                 )
-                wa_client.bridge_post("/send", {"phone": order["customer_phone"], "text": msg}, timeout=10.0)
+                wa_client.bridge_post("/send", {"phone": order["customer_phone"], "text": msg}, timeout=10.0, workspace_id=ord_ws_d)
         except Exception:
             pass
     return {"ok": True, "order_ref": order["order_ref"], "status": "delivered"}
@@ -1440,7 +1447,7 @@ def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int 
             "SELECT id FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND email = ?",
             (ws_id, synth_email),
         ).fetchone()
-        cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone)
+        cid = int(c_row["id"]) if c_row else wa_client.find_contact_id_by_phone(conn, phone, workspace_id=ws_id)
         if cid:
             if rep:
                 conn.execute(
@@ -1466,8 +1473,8 @@ def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int 
 
     # Step 1 Anti-Fraude Happy Quinn: zero data money transferred remotely — only free Mini-Guide & center invitation
     try:
-        if wa_client.is_bridge_alive():
-            st = wa_client.bridge_get("/status", timeout=2.0)
+        if wa_client.is_bridge_alive(ws_id):
+            st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
             if st.get("state") == "connected":
                 msg = (
                     f"👑 *BON PRIVILÈGE 15 000 FCFA ACTIVÉ — {raw_code}*\n"
@@ -1477,7 +1484,7 @@ def claim_voucher(code_or_channel: str, data: Dict[str, Any], workspace_id: int 
                     f"en vue des sessions du *11 Janvier 2027* ou lors de votre bilan gratuit !\n"
                     f"⏳ Valable jusqu'au *{updated['expires_at']}*."
                 )
-                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0)
+                wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0, workspace_id=ws_id)
     except Exception:
         pass
 
@@ -1677,7 +1684,7 @@ def send_scorpion_followup(
         phone = (c.get("phone") or "").strip()
         if not phone:
             return {"ok": False, "error": "Ce contact n'a pas de numéro WhatsApp."}
-        res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=12.0)
+        res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=12.0, workspace_id=max(1, int(workspace_id or 1)))
         if not res.get("ok"):
             return {"ok": False, "error": res.get("error") or "WhatsApp interne non connecté."}
     else:
