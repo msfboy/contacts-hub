@@ -180,8 +180,10 @@
           <div style="font-size:12.5px;color:#cbd5e1;margin-top:2px;">Nous vous présentons une feuille de route chiffrée + démonstration de notre Portail DRH.</div>
         </div>
         <div class="cta-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a href="/rdv" class="btn btn-gold">📅 Réserver un créneau</a>
+          <a href="{% if workspace and workspace.id != 1 %}/c/{{ workspace.slug }}/rdv{% else %}/rdv{% endif %}" class="btn btn-gold">📅 Réserver un créneau</a>
+          {% if not workspace or workspace.id == 1 %}
           <a href="https://wa.me/22878261096?text={{ ('Bonjour MSF GROUP, je viens de compléter le Diagnostic Express B2B ' ~ audit.audit_code ~ ' pour ' ~ audit.company_name ~ ' (Score ' ~ audit.overall_score ~ '/100). Je souhaite planifier la restitution.') | urlencode }}" target="_blank" rel="noopener" class="btn btn-primary">💬 WhatsApp Direction</a>
+          {% endif %}
         </div>
       </div>
     </div>

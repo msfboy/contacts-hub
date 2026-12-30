@@ -73,15 +73,16 @@ def get_booked_slots(date_str: str, workspace_id: int = 1) -> List[str]:
     return [r["appointment_time"] for r in rows]
 
 
-def _send_wa_async(phone: str, text: str) -> None:
+def _send_wa_async(phone: str, text: str, workspace_id: int = 1) -> None:
+    ws_id = max(1, int(workspace_id or 1))
     def _bg():
         try:
-            if not wa_client.is_bridge_alive():
+            if not wa_client.is_bridge_alive(ws_id):
                 return
-            st = wa_client.bridge_get("/status", timeout=2.0)
+            st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
             if st.get("state") != "connected":
                 return
-            wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=12.0)
+            wa_client.bridge_post("/send", {"phone": phone, "text": text}, timeout=12.0, workspace_id=ws_id)
         except Exception:
             pass
 
@@ -212,16 +213,20 @@ def create_appointment(data: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "id": aid, "booking_ref": booking_ref}
 
 
-def list_appointments(status: str = "") -> List[Dict[str, Any]]:
+def list_appointments(status: str = "", workspace_id: Optional[int] = None) -> List[Dict[str, Any]]:
+    ws_and = " AND COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_where = " WHERE COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_p = (max(1, int(workspace_id)),) if workspace_id is not None else ()
     with db.get_conn() as conn:
         if status:
             rows = conn.execute(
-                "SELECT * FROM appointments WHERE status = ? ORDER BY appointment_date DESC, appointment_time DESC LIMIT 200",
-                (status,),
+                f"SELECT * FROM appointments WHERE status = ?{ws_and} ORDER BY appointment_date DESC, appointment_time DESC LIMIT 200",
+                (status, *ws_p),
             ).fetchall()
         else:
             rows = conn.execute(
-                "SELECT * FROM appointments ORDER BY appointment_date DESC, appointment_time DESC LIMIT 200"
+                f"SELECT * FROM appointments{ws_where} ORDER BY appointment_date DESC, appointment_time DESC LIMIT 200",
+                ws_p,
             ).fetchall()
         return [dict(r) for r in rows]
 
@@ -240,8 +245,9 @@ def send_appointment_reminder_wa(aid: int) -> Dict[str, Any]:
     if not row:
         return {"ok": False, "error": "Rendez-vous introuvable."}
     a = dict(row)
-    cfg = get_booking_settings()
-    ws_name = cfg["workspace"].get("name") or "MSF'S English Learning Academy"
+    a_ws_id = max(1, int(a.get("workspace_id") or 1))
+    cfg = get_booking_settings(a_ws_id)
+    ws_name = cfg["workspace"].get("name") or ("MSF'S English Learning Academy" if a_ws_id == 1 else "Notre entreprise")
     first = (a["full_name"] or "").split(" ")[0]
     msg = (
         f"Bonjour {first} 👋\n"
@@ -251,20 +257,14 @@ def send_appointment_reminder_wa(aid: int) -> Dict[str, Any]:
         f"• Mode : {a['mode']}" + (f"\n• Lieu : {cfg['location']}" if "présentiel" in (a["mode"] or "").lower() else "") + "\n\n"
         f"Merci de nous confirmer votre présence en répondant simplement *OUI* 👍"
     )
-    res = wa_client.bridge_post("/send", {"phone": a["phone"], "text": msg}, timeout=15.0)
+    res = wa_client.bridge_post("/send", {"phone": a["phone"], "text": msg}, timeout=15.0, workspace_id=a_ws_id)
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
     return {"ok": True}
 
 
 def process_due_appointment_reminders() -> Dict[str, Any]:
-    """Automatically send J-1 and H-2 WhatsApp reminders for upcoming confirmed appointments."""
-    if not wa_client.is_bridge_alive():
-        return {"checked": 0, "sent_j1": 0, "sent_h2": 0}
-    st = wa_client.bridge_get("/status", timeout=2.0)
-    if st.get("state") != "connected":
-        return {"checked": 0, "sent_j1": 0, "sent_h2": 0}
-
+    """Automatically send J-1 and H-2 WhatsApp reminders for upcoming confirmed appointments (per-workspace)."""
     now = datetime.now()
     today_str = now.strftime("%Y-%m-%d")
     tomorrow_str = (now + timedelta(days=1)).strftime("%Y-%m-%d")
@@ -283,6 +283,21 @@ def process_due_appointment_reminders() -> Dict[str, Any]:
                 (today_str, tomorrow_str),
             ).fetchall()
         ]
+    ws_ready: Dict[int, bool] = {}
+    filtered_rows = []
+    for a in rows:
+        wid = max(1, int(a.get("workspace_id") or 1))
+        if wid not in ws_ready:
+            ok = False
+            try:
+                if wa_client.is_bridge_alive(wid):
+                    ok = wa_client.bridge_get("/status", timeout=2.0, workspace_id=wid).get("state") == "connected"
+            except Exception:
+                ok = False
+            ws_ready[wid] = ok
+        if ws_ready[wid]:
+            filtered_rows.append(a)
+    rows = filtered_rows
 
     for a in rows:
         if not a.get("phone"):

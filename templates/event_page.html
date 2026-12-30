@@ -283,7 +283,7 @@
                   <option value="{{ m.value }}">{{ m.label }}</option>
                 {% endfor %}
               {% else %}
-                <option value="En salle (Avédji)">🏫 En salle — Avédji Limousine (Face M. Thé), Lomé</option>
+                <option value="En salle (Avédji)">{% if not workspace or workspace.id == 1 %}🏫 En salle — Avédji Limousine (Face M. Thé), Lomé{% else %}🏫 En présentiel{% endif %}</option>
                 <option value="En ligne">💻 En ligne — Accès direct &amp; interactif</option>
               {% endif %}
             </select>
@@ -308,7 +308,10 @@
             <div id="evtQrMixx">
               <div style="font-size:11.5px;font-weight:800;color:#003B73;margin-bottom:6px;">📲 Scannez pour régler par Mixx by Yas (TMoney)</div>
               <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
-              <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">YAO OSSENTINI MAWOUGNA · <code>+22871636346</code></div>
+              {% set eqr = get_payment_qr(workspace.id if workspace else 1) %}
+            {% if eqr and (eqr.mixx_holder or eqr.mixx_alias) %}
+            <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">{{ eqr.mixx_holder or workspace.name }}{% if eqr.mixx_alias %} · <code>{{ eqr.mixx_alias }}</code>{% endif %}</div>
+            {% endif %}
             </div>
             <div id="evtQrFlooz" style="display:none;">
               <div style="font-size:11.5px;font-weight:800;color:#0B5D3B;margin-bottom:6px;">📲 Scannez pour régler par Flooz (Moov Money)</div>

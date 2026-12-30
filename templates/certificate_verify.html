@@ -24,7 +24,7 @@
   <div class="card ok">
     <div style="font-size:44px;">✅</div>
     <h1 style="margin:8px 0 4px;font-size:22px;color:#006e89;">Certificat Authentique Vérifié</h1>
-    <p style="color:#476273;font-size:13px;margin:0 0 18px;">Émis officiellement par {{ workspace.name or 'MSF GROUP' }} (Avédji Limousine, Lomé)</p>
+    <p style="color:#476273;font-size:13px;margin:0 0 18px;">Émis officiellement par {{ workspace.name or 'notre organisation' }}{% if not workspace or workspace.id == 1 %} (Avédji Limousine, Lomé){% endif %}</p>
     <div style="text-align:left;background:#f4fbfe;border:1px solid #cde9f6;padding:16px;border-radius:12px;font-size:14px;line-height:1.7;color:#02283d;">
       <div><strong>N° Certificat :</strong> <code>{{ cert.cert_code }}</code></div>
       <div><strong>Titulaire :</strong> {{ cert.student_name }}</div>

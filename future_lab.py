@@ -43,15 +43,24 @@ def _rep_suffix(rep_username: str) -> str:
 # ==============================================================================
 
 
-def get_wa_agent_config() -> Dict[str, Any]:
+def _wa_ag_key(workspace_id: int, key: str) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return key if ws_id == 1 else f"ws_{ws_id}:{key}"
+
+
+def get_wa_agent_config(workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    base_keys = ("wa_autopilot_enabled", "wa_agent_mode", "wa_agent_rep", "wa_agent_hours", "wa_autopilot_escalation")
+    mapped = {_wa_ag_key(ws_id, k): k for k in base_keys}
     with db.get_conn() as conn:
-        rows = {
+        raw_rows = {
             r["key"]: r["value"]
             for r in conn.execute(
-                "SELECT key, value FROM app_settings WHERE key IN "
-                "('wa_autopilot_enabled', 'wa_agent_mode', 'wa_agent_rep', 'wa_agent_hours', 'wa_autopilot_escalation')"
+                f"SELECT key, value FROM app_settings WHERE key IN ({','.join('?' for _ in mapped)})",
+                tuple(mapped.keys()),
             ).fetchall()
         }
+    rows = {mapped[k]: v for k, v in raw_rows.items() if k in mapped}
     mode = (rows.get("wa_agent_mode") or "copilot").strip().lower()
     if mode not in ("copilot", "autopilot"):
         mode = "copilot"
@@ -73,7 +82,9 @@ def save_wa_agent_config(
     rep_username: str = "",
     hours: str = "24_7",
     escalation_keywords: str = "",
+    workspace_id: int = 1,
 ) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     m_clean = (mode or "copilot").strip().lower()
     if m_clean not in ("copilot", "autopilot"):
         m_clean = "copilot"
@@ -82,11 +93,11 @@ def save_wa_agent_config(
         h_clean = "24_7"
     kw_clean = (escalation_keywords or DEFAULT_WA_ESCALATION_WORDS).strip()[:500]
     pairs = [
-        ("wa_autopilot_enabled", "1" if enabled else "0"),
-        ("wa_agent_mode", m_clean),
-        ("wa_agent_rep", (rep_username or "").strip()[:60]),
-        ("wa_agent_hours", h_clean),
-        ("wa_autopilot_escalation", kw_clean),
+        (_wa_ag_key(ws_id, "wa_autopilot_enabled"), "1" if enabled else "0"),
+        (_wa_ag_key(ws_id, "wa_agent_mode"), m_clean),
+        (_wa_ag_key(ws_id, "wa_agent_rep"), (rep_username or "").strip()[:60]),
+        (_wa_ag_key(ws_id, "wa_agent_hours"), h_clean),
+        (_wa_ag_key(ws_id, "wa_autopilot_escalation"), kw_clean),
     ]
     with db.get_conn() as conn:
         for k, v in pairs:
@@ -95,7 +106,7 @@ def save_wa_agent_config(
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (k, v),
             )
-    return get_wa_agent_config()
+    return get_wa_agent_config(workspace_id=ws_id)
 
 
 def _live_offer_context(workspace_id: int = 1, rep_username: str = "") -> Dict[str, Any]:

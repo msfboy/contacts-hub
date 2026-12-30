@@ -17,8 +17,36 @@ def _now() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def get_channel_config(platform: str, include_secret: bool = False) -> Dict[str, Any]:
+def get_channel_config(platform: str, include_secret: bool = False, workspace_id: int = 1) -> Dict[str, Any]:
     platform = platform.lower().strip()
+    ws_id = max(1, int(workspace_id or 1))
+    if ws_id > 1:
+        skey = f"social_ch_ws_{ws_id}_{platform}"
+        raw = db.get_app_setting(skey, "")
+        d: Dict[str, Any] = {}
+        if raw:
+            try:
+                d = json.loads(raw)
+            except Exception:
+                d = {}
+        if not d.get("verify_token"):
+            d = {
+                "platform": platform,
+                "page_id": "",
+                "page_name": "",
+                "access_token": "",
+                "verify_token": f"ch_{platform}_{ws_id}_{secrets.token_hex(6)}",
+                "lead_tag": "Facebook Ads" if platform == "facebook" else "TikTok Leads",
+                "bio_url": "",
+                "auto_welcome_wa": 1,
+                "updated_at": _now(),
+            }
+            db.set_app_setting(skey, json.dumps(d, ensure_ascii=False))
+        raw_token = db.decrypt_secret(d.get("access_token") or "")
+        d["has_token"] = bool(raw_token)
+        d["access_token"] = raw_token if include_secret else (("•" * 10 + raw_token[-4:]) if len(raw_token) > 6 else ("•" * len(raw_token) if raw_token else ""))
+        return d
+
     with db.get_conn() as conn:
         row = conn.execute("SELECT * FROM social_channels WHERE platform = ?", (platform,)).fetchone()
         if not row:
@@ -43,9 +71,10 @@ def get_channel_config(platform: str, include_secret: bool = False) -> Dict[str,
         return d
 
 
-def save_channel_config(platform: str, data: Dict[str, Any]) -> Dict[str, Any]:
+def save_channel_config(platform: str, data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
     platform = platform.lower().strip()
-    existing = get_channel_config(platform, include_secret=True)
+    ws_id = max(1, int(workspace_id or 1))
+    existing = get_channel_config(platform, include_secret=True, workspace_id=ws_id)
     token_in = (data.get("access_token") or "").strip()
     if token_in and not token_in.startswith("•"):
         enc_token = db.encrypt_secret(token_in)
@@ -59,6 +88,21 @@ def save_channel_config(platform: str, data: Dict[str, Any]) -> Dict[str, Any]:
     bio_url = (data.get("bio_url") if "bio_url" in data else existing.get("bio_url") or "").strip()
     auto_wa = 1 if data.get("auto_welcome_wa", existing.get("auto_welcome_wa", 1)) else 0
     now = _now()
+
+    if ws_id > 1:
+        payload = {
+            "platform": platform,
+            "page_id": page_id,
+            "page_name": page_name,
+            "access_token": enc_token,
+            "verify_token": verify_token,
+            "lead_tag": lead_tag,
+            "bio_url": bio_url,
+            "auto_welcome_wa": auto_wa,
+            "updated_at": now,
+        }
+        db.set_app_setting(f"social_ch_ws_{ws_id}_{platform}", json.dumps(payload, ensure_ascii=False))
+        return get_channel_config(platform, include_secret=False, workspace_id=ws_id)
 
     with db.get_conn() as conn:
         conn.execute(
@@ -77,7 +121,7 @@ def save_channel_config(platform: str, data: Dict[str, Any]) -> Dict[str, Any]:
             """,
             (platform, page_id, page_name, enc_token, verify_token, lead_tag, bio_url, auto_wa, now),
         )
-    return get_channel_config(platform, include_secret=False)
+    return get_channel_config(platform, include_secret=False, workspace_id=ws_id)
 
 
 def _upsert_social_lead(
@@ -267,8 +311,9 @@ def process_tiktok_webhook(payload: Dict[str, Any]) -> Dict[str, Any]:
     return {"ok": True, "leads_saved": saved}
 
 
-def send_facebook_messenger_reply(sender_id: str, text: str) -> Dict[str, Any]:
-    cfg = get_channel_config("facebook", include_secret=True)
+def send_facebook_messenger_reply(sender_id: str, text: str, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
+    cfg = get_channel_config("facebook", include_secret=True, workspace_id=ws_id)
     token = cfg.get("access_token") or ""
     if not token:
         return {"ok": False, "error": "Page Access Token Facebook non configuré."}
@@ -289,10 +334,10 @@ def send_facebook_messenger_reply(sender_id: str, text: str) -> Dict[str, Any]:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO social_messages
-                (platform, external_id, sender_id, sender_name, from_me, body, sent_at, created_at)
-                VALUES ('facebook', ?, ?, 'Moi', 1, ?, ?, ?)
+                (platform, external_id, sender_id, sender_name, from_me, body, workspace_id, sent_at, created_at)
+                VALUES ('facebook', ?, ?, 'Moi', 1, ?, ?, ?, ?)
                 """,
-                (ext_id, sender_id, text, now, now),
+                (ext_id, sender_id, text, ws_id, now, now),
             )
         return {"ok": True, "message_id": ext_id}
     except Exception as exc:
@@ -345,20 +390,21 @@ def list_social_messages(platform: str, sender_id: str, workspace_id: int = 1) -
         return [dict(r) for r in rows]
 
 
-def convert_social_sender_to_crm(platform: str, sender_id: str, phone: str = "", email: str = "", full_name: str = "") -> Dict[str, Any]:
+def convert_social_sender_to_crm(platform: str, sender_id: str, phone: str = "", email: str = "", full_name: str = "", workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
         row = conn.execute(
-            "SELECT sender_name FROM social_messages WHERE platform = ? AND sender_id = ? AND sender_name != '' LIMIT 1",
-            (platform, sender_id),
+            "SELECT sender_name FROM social_messages WHERE platform = ? AND sender_id = ? AND COALESCE(workspace_id, 1) = ? AND sender_name != '' LIMIT 1",
+            (platform, sender_id, ws_id),
         ).fetchone()
     name = (full_name or (row["sender_name"] if row else "") or f"{platform}_{sender_id}").strip()
     synth_email = (email or "").strip().lower() or f"{platform}.{sender_id}@social.local"
-    cid = _upsert_social_lead(platform, name, synth_email, phone, campaign="Messenger DM", trigger_wa=False)
+    cid = _upsert_social_lead(platform, name, synth_email, phone, campaign="Messenger DM", workspace_id=ws_id, trigger_wa=False)
     if cid:
         with db.get_conn() as conn:
             conn.execute(
-                "UPDATE social_messages SET contact_id = ? WHERE platform = ? AND sender_id = ?",
-                (cid, platform, sender_id),
+                "UPDATE social_messages SET contact_id = ? WHERE platform = ? AND sender_id = ? AND COALESCE(workspace_id, 1) = ?",
+                (cid, platform, sender_id, ws_id),
             )
     return {"ok": bool(cid), "contact_id": cid}
 

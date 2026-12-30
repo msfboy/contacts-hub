@@ -217,19 +217,27 @@ def _format_date_fr(date_str: str) -> str:
         return date_str
 
 
+def _to_skey(workspace_id: int, key: str) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return key if ws_id == 1 else f"ws_{ws_id}:{key}"
+
+
 def get_schedule_config(workspace_id: int = 1) -> Dict[str, Any]:
-    keys = (
+    ws_id = max(1, int(workspace_id or 1))
+    base_keys = (
         "team_ops_enabled", "team_ops_morning_time", "team_ops_evening_time",
         "team_ops_recap_time", "team_ops_active_days", "team_ops_tz_offset",
     )
+    mapped = {_to_skey(ws_id, k): k for k in base_keys}
     with db.get_conn() as conn:
-        rows = {
+        raw_rows = {
             r["key"]: r["value"]
             for r in conn.execute(
-                f"SELECT key, value FROM app_settings WHERE key IN ({','.join('?' for _ in keys)})",
-                keys,
+                f"SELECT key, value FROM app_settings WHERE key IN ({','.join('?' for _ in mapped)})",
+                tuple(mapped.keys()),
             ).fetchall()
         }
+    rows = {mapped[k]: v for k, v in raw_rows.items() if k in mapped}
     return {
         "enabled": rows.get("team_ops_enabled") == "1",
         "morning_time": rows.get("team_ops_morning_time") or "07:45",
@@ -240,7 +248,8 @@ def get_schedule_config(workspace_id: int = 1) -> Dict[str, Any]:
     }
 
 
-def save_schedule_config(data: Dict[str, Any]) -> Dict[str, Any]:
+def save_schedule_config(data: Dict[str, Any], workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     def _clean_hhmm(v: str, default: str) -> str:
         s = (v or "").strip()
         if len(s) == 5 and s[2] == ":" and s[:2].isdigit() and s[3:].isdigit():
@@ -258,12 +267,12 @@ def save_schedule_config(data: Dict[str, Any]) -> Dict[str, Any]:
         tz_off = 0
 
     pairs = [
-        ("team_ops_enabled", "1" if data.get("enabled") else "0"),
-        ("team_ops_morning_time", _clean_hhmm(data.get("morning_time"), "07:45")),
-        ("team_ops_evening_time", _clean_hhmm(data.get("evening_time"), "17:45")),
-        ("team_ops_recap_time", _clean_hhmm(data.get("recap_time"), "18:30")),
-        ("team_ops_active_days", ",".join(days_raw)),
-        ("team_ops_tz_offset", str(tz_off)),
+        (_to_skey(ws_id, "team_ops_enabled"), "1" if data.get("enabled") else "0"),
+        (_to_skey(ws_id, "team_ops_morning_time"), _clean_hhmm(data.get("morning_time"), "07:45")),
+        (_to_skey(ws_id, "team_ops_evening_time"), _clean_hhmm(data.get("evening_time"), "17:45")),
+        (_to_skey(ws_id, "team_ops_recap_time"), _clean_hhmm(data.get("recap_time"), "18:30")),
+        (_to_skey(ws_id, "team_ops_active_days"), ",".join(days_raw)),
+        (_to_skey(ws_id, "team_ops_tz_offset"), str(tz_off)),
     ]
     with db.get_conn() as conn:
         for k, v in pairs:
@@ -272,7 +281,7 @@ def save_schedule_config(data: Dict[str, Any]) -> Dict[str, Any]:
                 "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
                 (k, v),
             )
-    return get_schedule_config()
+    return get_schedule_config(ws_id)
 
 
 def _parse_tasks_json(raw: str) -> List[Dict[str, Any]]:

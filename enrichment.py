@@ -351,16 +351,18 @@ def _fetch_domain_meta(domain: str) -> Dict[str, str]:
     return {"title": title, "desc": desc, "industry": industry, "website": url}
 
 
-def run_web_enrichment(limit_domains: int = 40) -> Dict[str, Any]:
+def run_web_enrichment(limit_domains: int = 40, workspace_id: Optional[int] = None) -> Dict[str, Any]:
+    ws_and = " AND COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_p = (max(1, int(workspace_id)),) if workspace_id is not None else ()
     with db.get_conn() as conn:
         rows = conn.execute(
-            """
+            f"""
             SELECT DISTINCT LOWER(SUBSTR(email, INSTR(email, '@') + 1)) AS dom
             FROM contacts
-            WHERE email_type = 'pro' AND (industry = '' OR company_desc = '')
+            WHERE email_type = 'pro' AND (industry = '' OR company_desc = ''){ws_and}
             LIMIT ?
             """,
-            (limit_domains,),
+            list(ws_p) + [limit_domains],
         ).fetchall()
     domains = [
         r["dom"]
@@ -394,7 +396,7 @@ def run_web_enrichment(limit_domains: int = 40) -> Dict[str, Any]:
                     industry = CASE WHEN industry = '' THEN ? ELSE industry END,
                     company_desc = CASE WHEN company_desc = '' THEN ? ELSE company_desc END,
                     updated_at = ?
-                WHERE email_type = 'pro' AND LOWER(email) LIKE ?
+                WHERE email_type = 'pro' AND LOWER(email) LIKE ?{ws_and}
                 """,
                 (
                     meta.get("website", ""),
@@ -402,6 +404,7 @@ def run_web_enrichment(limit_domains: int = 40) -> Dict[str, Any]:
                     meta.get("desc") or meta.get("title") or "",
                     now,
                     f"%@{dom}",
+                    *ws_p,
                 ),
             )
             contacts_updated += cur.rowcount

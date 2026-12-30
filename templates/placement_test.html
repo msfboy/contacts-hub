@@ -44,7 +44,7 @@
       <span class="pill">🧠 AIMANT PROSPECTION EXPRESS · 5 MINUTES · GRATUIT</span>
       <h1>Test de Niveau Anglais &amp; IA — {{ workspace.name or 'MSF GROUP' }}</h1>
       <p style="color:#476273;font-size:13.5px;margin:0 0 16px;">
-        Découvrez immédiatement votre niveau d'anglais (A1 → C1), votre profil IA/Numérique et le parcours idéal à Avédji Limousine.
+        {% if not workspace or workspace.id == 1 %}Découvrez immédiatement votre niveau d'anglais (A1 → C1), votre profil IA/Numérique et le parcours idéal à Avédji Limousine.{% else %}Découvrez immédiatement votre niveau et le parcours le plus adapté avec {{ workspace.name }}.{% endif %}
         {% if rep_code %}<br/><strong style="color:#006e89;">🤝 Conseiller : {{ rep_code }}</strong>{% endif %}
       </p>
 

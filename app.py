@@ -1451,7 +1451,7 @@ def api_enrich_auto():
 def api_enrich_web():
     data = request.get_json(silent=True) or {}
     limit_domains = min(100, max(5, int(data.get("limit_domains", 40))))
-    res = enrichment.run_web_enrichment(limit_domains=limit_domains)
+    res = enrichment.run_web_enrichment(limit_domains=limit_domains, workspace_id=_active_ws_id())
     return jsonify(res)
 
 
@@ -1471,24 +1471,24 @@ def api_verify_mx():
     data = request.get_json(silent=True) or {}
     ids = data.get("ids") or None
     limit = min(1000, int(data.get("limit", 500)))
-    res = services.verify_contacts_mx(contact_ids=ids, limit=limit)
+    res = services.verify_contacts_mx(contact_ids=ids, limit=limit, workspace_id=_active_ws_id())
     return jsonify(res)
 
 
 @app.route("/api/quality/reclassify", methods=["POST"])
 def api_reclassify():
-    updated = db.reclassify_all_contacts()
+    updated = db.reclassify_all_contacts(workspace_id=_active_ws_id())
     return jsonify({"updated": updated})
 
 
 @app.route("/api/quality/duplicates", methods=["GET"])
 def api_duplicates():
-    return jsonify({"groups": db.find_duplicate_groups()})
+    return jsonify({"groups": db.find_duplicate_groups(workspace_id=_active_ws_id())})
 
 
 @app.route("/api/quality/health", methods=["GET"])
 def api_quality_health():
-    return jsonify(db.get_quality_health())
+    return jsonify(db.get_quality_health(workspace_id=_active_ws_id()))
 
 
 @app.route("/api/csrf", methods=["GET"])
@@ -1500,7 +1500,7 @@ def api_get_csrf():
 def api_quality_auto_merge_phones():
     data = request.get_json(silent=True) or {}
     kinds = data.get("kinds") if isinstance(data.get("kinds"), list) and data.get("kinds") else ["phone"]
-    res = db.auto_merge_duplicates(kinds)
+    res = db.auto_merge_duplicates(kinds, workspace_id=_active_ws_id())
     _log_audit("quality_auto_merge", f"{res['merged_contacts']} doublon(s) fusionné(s) ({','.join(kinds)})")
     return jsonify(res)
 
@@ -1509,7 +1509,7 @@ def api_quality_auto_merge_phones():
 def api_quality_auto_merge_all():
     data = request.get_json(silent=True) or {}
     kinds = data.get("kinds") if isinstance(data.get("kinds"), list) and data.get("kinds") else ["phone", "email_norm", "name"]
-    res = db.auto_merge_duplicates(kinds)
+    res = db.auto_merge_duplicates(kinds, workspace_id=_active_ws_id())
     _log_audit("quality_auto_merge_all", f"{res['merged_contacts']} doublon(s) fusionné(s) ({','.join(kinds)})")
     return jsonify(res)
 
@@ -1518,7 +1518,7 @@ def api_quality_auto_merge_all():
 def api_quality_normalize():
     data = request.get_json(silent=True) or {}
     cc = (data.get("default_country_code") or "+228").strip()
-    res = db.normalize_contacts_data(default_country_code=cc)
+    res = db.normalize_contacts_data(default_country_code=cc, workspace_id=_active_ws_id())
     _log_audit("quality_normalize", f"{res['updated']} fiche(s) normalisée(s)")
     return jsonify(res)
 
@@ -1527,7 +1527,7 @@ def api_quality_normalize():
 def api_quality_purge():
     data = request.get_json(silent=True) or {}
     mode = (data.get("mode") or "").strip()
-    res = db.purge_contacts_by_quality(mode)
+    res = db.purge_contacts_by_quality(mode, workspace_id=_active_ws_id())
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
     _log_audit("quality_purge", f"Nettoyage {mode} : {res['deleted']} contact(s) supprimé(s)")
@@ -1563,7 +1563,7 @@ def api_merge_duplicates():
     primary_id = int(data.get("primary_id"))
     secondary_ids = [int(x) for x in (data.get("secondary_ids") or [])]
     try:
-        res = db.merge_contacts(primary_id, secondary_ids)
+        res = db.merge_contacts(primary_id, secondary_ids, workspace_id=_active_ws_id())
         return jsonify(res)
     except Exception as exc:
         return jsonify({"error": str(exc)}), 400
@@ -2289,6 +2289,7 @@ def api_upload():
                     source_name=filename,
                     source_ref=filename,
                     extra_tag=extra_tag,
+                    workspace_id=_active_ws_id(),
                 )
                 results.append(summary)
             except Exception as exc:
@@ -2891,6 +2892,7 @@ def api_connector_imap():
             source_name=f"{username} ({folder})",
             source_ref=f"{host}/{folder}",
             extra_tag=extra_tag,
+            workspace_id=_active_ws_id(),
         )
         summary["emails_scanned"] = fetched["emails_scanned"]
         return jsonify(summary)
@@ -2934,6 +2936,7 @@ def api_connector_ocr():
             source_name=f"OCR ({len(files)} image(s))",
             source_ref="ocr",
             extra_tag=extra_tag,
+            workspace_id=_active_ws_id(),
         )
 
     return jsonify({
@@ -3363,8 +3366,11 @@ def api_crm_pipeline():
 
 @app.route("/api/crm/pipeline/move", methods=["POST"])
 def api_crm_pipeline_move():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     new_status = (data.get("status") or "").strip().lower()
     if new_status not in db.VALID_STATUSES:
         return jsonify({"error": "Statut invalide."}), 400
@@ -3377,8 +3383,8 @@ def api_crm_pipeline_move():
     }
     with db.get_conn() as conn:
         conn.execute(
-            "UPDATE contacts SET status = ?, updated_at = ? WHERE id = ?",
-            (new_status, now, cid),
+            "UPDATE contacts SET status = ?, updated_at = ? WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+            (new_status, now, cid, ws_id),
         )
         conn.execute(
             "INSERT INTO contact_activities (contact_id, kind, content, created_at) VALUES (?, 'status_change', ?, ?)",
@@ -3829,11 +3835,15 @@ def api_admin_auth_toggle():
 
 @app.route("/api/gdpr/export", methods=["GET"])
 def api_gdpr_export():
+    ws_id = _active_ws_id()
     em = (request.args.get("email") or "").strip().lower()
     if not em:
         return jsonify({"error": "Adresse email requise."}), 400
     with db.get_conn() as conn:
-        c = conn.execute("SELECT * FROM contacts WHERE LOWER(email) = ?", (em,)).fetchone()
+        c = conn.execute(
+            "SELECT * FROM contacts WHERE LOWER(email) = ? AND COALESCE(workspace_id, 1) = ?",
+            (em, ws_id),
+        ).fetchone()
         if not c:
             return jsonify({"error": "Aucun contact trouvé pour cette adresse."}), 404
         cid = c["id"]
@@ -3857,13 +3867,17 @@ def api_gdpr_export():
 
 @app.route("/api/gdpr/forget", methods=["POST"])
 def api_gdpr_forget():
+    ws_id = _active_ws_id()
     data = request.get_json(silent=True) or {}
     em = (data.get("email") or "").strip().lower()
     if not em:
         return jsonify({"error": "Adresse email requise."}), 400
     em_hash = hashlib.sha256(em.encode("utf-8")).hexdigest()[:12]
     with db.get_conn() as conn:
-        c = conn.execute("SELECT id, phone FROM contacts WHERE LOWER(email) = ?", (em,)).fetchone()
+        c = conn.execute(
+            "SELECT id, phone FROM contacts WHERE LOWER(email) = ? AND COALESCE(workspace_id, 1) = ?",
+            (em, ws_id),
+        ).fetchone()
         if not c:
             return jsonify({"error": "Aucun contact trouvé pour cette adresse."}), 404
         cid = c["id"]
@@ -3943,8 +3957,11 @@ def api_wa_delete_template(tid: int):
 
 @app.route("/api/whatsapp/log", methods=["POST"])
 def api_wa_log():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     preview = (data.get("message") or "Message WhatsApp envoyé").strip()[:220]
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
@@ -4155,6 +4172,7 @@ def api_wa_send():
 
 @app.route("/api/wa/auto-welcome", methods=["GET", "POST"])
 def api_wa_auto_welcome():
+    ws_id = _active_ws_id()
     if request.method == "POST":
         if _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
             return jsonify({"error": "Seul un administrateur peut modifier le message de bienvenue automatique."}), 403
@@ -4162,9 +4180,10 @@ def api_wa_auto_welcome():
         cfg = wa_broadcast.save_auto_welcome_config(
             bool(data.get("enabled", True)),
             data.get("template") or "",
+            workspace_id=ws_id,
         )
         return jsonify(cfg)
-    return jsonify(wa_broadcast.get_auto_welcome_config())
+    return jsonify(wa_broadcast.get_auto_welcome_config(workspace_id=ws_id))
 
 
 @app.route("/api/wa/broadcasts", methods=["GET"])
@@ -4220,12 +4239,15 @@ def api_wa_broadcasts_create():
 
 @app.route("/api/wa/broadcasts/<int:bid>/recipients", methods=["GET"])
 def api_wa_broadcast_recipients(bid: int):
-    return jsonify({"items": wa_broadcast.list_broadcast_recipients(bid)})
+    return jsonify({"items": wa_broadcast.list_broadcast_recipients(bid, workspace_id=_active_ws_id())})
 
 
 @app.route("/api/wa/broadcasts/<int:bid>/stop", methods=["POST"])
 def api_wa_broadcasts_stop(bid: int):
-    return jsonify(wa_broadcast.stop_broadcast(bid))
+    res = wa_broadcast.stop_broadcast(bid, workspace_id=_active_ws_id())
+    if not res.get("ok"):
+        return jsonify(res), 404
+    return jsonify(res)
 
 
 @app.route("/api/wa/broadcasts/<int:bid>/resume", methods=["POST"])
@@ -4240,11 +4262,13 @@ def api_wa_broadcasts_resume(bid: int):
 
 @app.route("/api/social/config", methods=["GET"])
 def api_social_config_get():
-    base = request.host_url.rstrip("/")
-    fb = social_hub.get_channel_config("facebook")
-    tt = social_hub.get_channel_config("tiktok")
-    fb["webhook_url"] = f"{base}/webhooks/facebook"
-    tt["webhook_url"] = f"{base}/webhooks/tiktok"
+    ws_id = _active_ws_id()
+    base = _public_base_url(ws_id)
+    fb = social_hub.get_channel_config("facebook", workspace_id=ws_id)
+    tt = social_hub.get_channel_config("tiktok", workspace_id=ws_id)
+    sfx = f"?ws={ws_id}" if ws_id > 1 else ""
+    fb["webhook_url"] = f"{base}/webhooks/facebook{sfx}"
+    tt["webhook_url"] = f"{base}/webhooks/tiktok{sfx}"
     return jsonify({"facebook": fb, "tiktok": tt})
 
 
@@ -4253,7 +4277,7 @@ def api_social_config_save(platform: str):
     if platform not in ("facebook", "tiktok"):
         return jsonify({"error": "Plateforme invalide"}), 400
     data = request.get_json(force=True, silent=True) or {}
-    cfg = social_hub.save_channel_config(platform, data)
+    cfg = social_hub.save_channel_config(platform, data, workspace_id=_active_ws_id())
     return jsonify({"ok": True, "config": cfg})
 
 
@@ -4307,7 +4331,7 @@ def api_social_send():
     text = (data.get("text") or "").strip()
     if not sender_id or not text:
         return jsonify({"error": "Destinataire et message requis."}), 400
-    res = social_hub.send_facebook_messenger_reply(sender_id, text)
+    res = social_hub.send_facebook_messenger_reply(sender_id, text, workspace_id=_active_ws_id())
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
     return jsonify(res)
@@ -4322,6 +4346,7 @@ def api_social_convert():
         phone=data.get("phone") or "",
         email=data.get("email") or "",
         full_name=data.get("full_name") or "",
+        workspace_id=_active_ws_id(),
     )
     return jsonify(res)
 
@@ -4449,6 +4474,7 @@ def api_payments_list():
 @app.route("/api/payments/registrations", methods=["GET"])
 def api_payments_registrations():
     import re as _re
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
         rows = conn.execute(
             """
@@ -4458,9 +4484,11 @@ def api_payments_registrations():
                    lf.title AS form_title, lf.config_json AS form_config_json
             FROM form_submissions fs
             LEFT JOIN lead_forms lf ON lf.id = fs.form_id
+            WHERE COALESCE(lf.workspace_id, 1) = ?
             ORDER BY fs.id DESC
             LIMIT 200
-            """
+            """,
+            (ws_id,),
         ).fetchall()
     items = []
     for r in rows:
@@ -4486,6 +4514,7 @@ def api_payments_registrations():
 @app.route("/api/payments", methods=["POST"])
 def api_payments_create():
     data = request.get_json(force=True, silent=True) or {}
+    data["workspace_id"] = _active_ws_id()
     res = payments_hub.create_payment(data)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -4738,6 +4767,7 @@ def api_ai_suggest_wa():
 
 @app.route("/api/ai/summarize-wa", methods=["POST"])
 def api_ai_summarize_wa():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     cid = data.get("contact_id")
     phone = (data.get("phone") or "").strip()
@@ -4745,7 +4775,9 @@ def api_ai_summarize_wa():
     name = (data.get("contact_name") or "").strip()
     if not cid:
         return jsonify({"error": "Contact non lié au CRM."}), 400
-    msgs = wa_client.list_messages(phone=phone, jid=jid, contact_id=int(cid))
+    if not _record_in_workspace("contacts", int(cid), ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
+    msgs = wa_client.list_messages(phone=phone, jid=jid, contact_id=int(cid), workspace_id=ws_id)
     res = ai_assistant.summarize_chat_to_crm(int(cid), name, msgs)
     if not res.get("ok"):
         return jsonify({"error": res.get("error")}), 400
@@ -4858,7 +4890,7 @@ def api_booking_settings():
 @app.route("/api/appointments", methods=["GET"])
 def api_appointments_list():
     st = (request.args.get("status") or "").strip()
-    return jsonify({"items": booking_hub.list_appointments(status=st)})
+    return jsonify({"items": booking_hub.list_appointments(status=st, workspace_id=_active_ws_id())})
 
 
 @app.route("/api/appointments/<int:aid>/status", methods=["POST"])
@@ -4884,8 +4916,11 @@ def api_appointment_remind_wa(aid: int):
 
 @app.route("/api/call/log", methods=["POST"])
 def api_call_log():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     cid = int(data.get("contact_id"))
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"error": "Contact introuvable."}), 404
     phone = (data.get("phone") or "").strip()[:60]
     note = (data.get("note") or "").strip()[:220]
     content = f"Appel téléphonique vers {phone}" if phone else "Appel téléphonique lancé"
@@ -4990,6 +5025,7 @@ def public_tracked_link(code: str):
 
 @app.route("/api/conversion/hot-signals", methods=["GET"])
 def api_hot_signals():
+    ws_id = _active_ws_id()
     with db.get_conn() as conn:
         rows = [
             dict(r)
@@ -4999,10 +5035,11 @@ def api_hot_signals():
                        a.kind AS signal_kind, a.content AS signal_text, a.created_at AS signal_at
                 FROM contact_activities a
                 JOIN contacts c ON c.id = a.contact_id
-                WHERE a.kind IN ('click', 'form_submit', 'whatsapp')
+                WHERE a.kind IN ('click', 'form_submit', 'whatsapp') AND COALESCE(c.workspace_id, 1) = ?
                 ORDER BY a.id DESC
                 LIMIT 40
-                """
+                """,
+                (ws_id,),
             ).fetchall()
         ]
         # Also include top high-score leads with phone if no signals yet
@@ -5012,10 +5049,11 @@ def api_hot_signals():
                 """
                 SELECT id, email, full_name, phone, company, country, lead_score, status
                 FROM contacts
-                WHERE phone != '' AND status != 'unsubscribed'
+                WHERE phone != '' AND status != 'unsubscribed' AND COALESCE(workspace_id, 1) = ?
                 ORDER BY lead_score DESC, updated_at DESC
                 LIMIT 40
-                """
+                """,
+                (ws_id,),
             ).fetchall()
         ]
     return jsonify({"signals": rows, "whatsapp_ready": top_ready})
@@ -6001,6 +6039,7 @@ def api_assign_contact(cid: int):
 
 @app.route("/api/ai/voice-to-crm", methods=["POST"])
 def api_voice_to_crm():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     try:
         cid = int(data.get("contact_id") or 0)
@@ -6008,6 +6047,8 @@ def api_voice_to_crm():
         cid = 0
     if cid <= 0:
         return jsonify({"ok": False, "error": "contact_id requis."}), 400
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"ok": False, "error": "Contact introuvable."}), 404
     res = premium_hub.process_voice_note(cid, data.get("transcript") or "")
     if not res.get("ok"):
         return jsonify(res), 400
@@ -6021,8 +6062,11 @@ def api_geo_points():
 
 @app.route("/api/contacts/<int:cid>/portal-link", methods=["GET"])
 def api_contact_portal_link(cid: int):
+    ws_id = _active_ws_id()
+    if not _record_in_workspace("contacts", cid, ws_id):
+        return jsonify({"ok": False, "error": "Contact introuvable."}), 404
     tok = premium_hub.make_portal_token(cid)
-    base = _public_base_url(_active_ws_id())
+    base = _public_base_url(ws_id)
     return jsonify({"ok": True, "token": tok, "url": f"{base}/mon-espace/{tok}"})
 
 
@@ -6161,9 +6205,19 @@ def event_checkin_page(slug: str):
 
 @app.route("/api/events/checkin", methods=["POST"])
 def api_event_checkin():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
+    tcode = (data.get("ticket_code") or "").strip().upper()
+    if tcode:
+        with db.get_conn() as conn:
+            ok_t = conn.execute(
+                "SELECT 1 FROM event_registrations r JOIN vip_events e ON e.id = r.event_id WHERE UPPER(r.ticket_code) = ? AND COALESCE(e.workspace_id, 1) = ?",
+                (tcode, ws_id),
+            ).fetchone()
+            if not ok_t:
+                return jsonify({"ok": False, "error": "Billet introuvable dans votre espace."}), 404
     res = events_hub.checkin_ticket(
-        ticket_code=data.get("ticket_code") or "",
+        ticket_code=tcode,
         auto_confirm_payment=bool(data.get("auto_confirm_payment")),
     )
     if not res.get("ok"):
@@ -7579,6 +7633,7 @@ def api_future_wa_agent_dashboard():
 
 @app.route("/api/future/wa-agent/config", methods=["POST"])
 def api_future_wa_agent_config():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     cfg = future_lab.save_wa_agent_config(
         enabled=bool(data.get("enabled", False)),
@@ -7586,6 +7641,7 @@ def api_future_wa_agent_config():
         rep_username=(data.get("rep_username") or ""),
         hours=(data.get("hours") or "24_7"),
         escalation_keywords=(data.get("escalation_keywords") or ""),
+        workspace_id=ws_id,
     )
     _log_audit("wa_agent_config", f"Agent WA enabled={cfg['enabled']} mode={cfg['mode']} hours={cfg['hours']}")
     return jsonify({"ok": True, "config": cfg})
@@ -7736,8 +7792,9 @@ def api_team_ops_dashboard():
 
 @app.route("/api/team-ops/settings", methods=["POST"])
 def api_team_ops_settings():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
-    cfg = team_ops_hub.save_schedule_config(data)
+    cfg = team_ops_hub.save_schedule_config(data, workspace_id=ws_id)
     _log_audit("team_ops_schedule", f"enabled={cfg['enabled']} morning={cfg['morning_time']} evening={cfg['evening_time']}")
     return jsonify({"ok": True, "settings": cfg})
 
@@ -7844,6 +7901,9 @@ def api_autonomy_backup_run():
 
 @app.route("/api/autonomy/backup/download/<filename>", methods=["GET"])
 def api_autonomy_backup_download(filename: str):
+    guard = _require_super_admin()
+    if guard:
+        return guard
     if not autonomy_hub._SAFE_BACKUP_RE.fullmatch(filename or ""):
         return jsonify({"error": "Nom de sauvegarde invalide."}), 400
     bdir = autonomy_hub.get_backup_dir()

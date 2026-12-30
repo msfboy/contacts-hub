@@ -1046,6 +1046,7 @@ def init_db() -> None:
                 inserted INTEGER DEFAULT 0,
                 updated INTEGER DEFAULT 0,
                 skipped INTEGER DEFAULT 0,
+                workspace_id INTEGER DEFAULT 1,
                 imported_at TEXT NOT NULL
             )
             """
@@ -3630,6 +3631,13 @@ def init_db() -> None:
         conn.execute("CREATE INDEX IF NOT EXISTS idx_contact_tasks_ws ON contact_tasks(workspace_id, done, due_date)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_smart_segments_ws ON smart_segments(workspace_id, id)")
 
+        # Safe migration: import_logs.workspace_id
+        il_cols = {r["name"] for r in conn.execute("PRAGMA table_info(import_logs)").fetchall()}
+        if "workspace_id" not in il_cols:
+            conn.execute("ALTER TABLE import_logs ADD COLUMN workspace_id INTEGER DEFAULT 1")
+            conn.execute("UPDATE import_logs SET workspace_id = 1 WHERE workspace_id IS NULL")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_import_logs_ws ON import_logs(workspace_id, id)")
+
         # Safe migration: unguessable access_token on quotes & student_payments (anti-IDOR)
         for _sec_tbl in ("quotes", "student_payments"):
             _st_cols = {r["name"] for r in conn.execute(f"PRAGMA table_info({_sec_tbl})").fetchall()}
@@ -4554,12 +4562,12 @@ def upsert_contacts(
             """
             INSERT INTO import_logs (
                 source_type, source_name, source_ref,
-                total_found, inserted, updated, skipped, imported_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                total_found, inserted, updated, skipped, workspace_id, imported_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 source_type, source_name, source_ref,
-                len(records), inserted, updated, skipped, now,
+                len(records), inserted, updated, skipped, max(1, int(workspace_id or 1)), now,
             ),
         )
 
@@ -4718,9 +4726,15 @@ def query_contacts(
     return [dict(r) for r in rows], total
 
 
-def reclassify_all_contacts() -> int:
+def reclassify_all_contacts(workspace_id: Optional[int] = None) -> int:
     with get_conn() as conn:
-        rows = conn.execute("SELECT id, email, email_type FROM contacts").fetchall()
+        if workspace_id is not None:
+            rows = conn.execute(
+                "SELECT id, email, email_type FROM contacts WHERE COALESCE(workspace_id, 1) = ?",
+                (max(1, int(workspace_id)),),
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT id, email, email_type FROM contacts").fetchall()
         updates = []
         for r in rows:
             t = classify_email(r["email"])
@@ -4782,9 +4796,18 @@ def _primary_rank(c: Dict[str, Any]) -> Tuple[int, int, int, int]:
     return (real_email, score, filled, -int(c.get("id") or 0))
 
 
-def find_duplicate_groups() -> List[Dict[str, Any]]:
+def find_duplicate_groups(workspace_id: Optional[int] = None) -> List[Dict[str, Any]]:
     with get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT * FROM contacts ORDER BY id ASC").fetchall()]
+        if workspace_id is not None:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM contacts WHERE COALESCE(workspace_id, 1) = ? ORDER BY id ASC",
+                    (max(1, int(workspace_id)),),
+                ).fetchall()
+            ]
+        else:
+            rows = [dict(r) for r in conn.execute("SELECT * FROM contacts ORDER BY id ASC").fetchall()]
 
     by_phone: Dict[str, List[Dict[str, Any]]] = {}
     by_email_norm: Dict[str, List[Dict[str, Any]]] = {}
@@ -4848,24 +4871,40 @@ def find_duplicate_groups() -> List[Dict[str, Any]]:
     return groups
 
 
-def merge_contacts(primary_id: int, secondary_ids: List[int]) -> Dict[str, Any]:
+def merge_contacts(primary_id: int, secondary_ids: List[int], workspace_id: Optional[int] = None) -> Dict[str, Any]:
     secondary_ids = [i for i in secondary_ids if i != primary_id]
     if not secondary_ids:
         return {"merged": 0}
 
     with get_conn() as conn:
-        primary = conn.execute("SELECT * FROM contacts WHERE id = ?", (primary_id,)).fetchone()
+        if workspace_id is not None:
+            ws = max(1, int(workspace_id))
+            primary = conn.execute(
+                "SELECT * FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+                (primary_id, ws),
+            ).fetchone()
+        else:
+            primary = conn.execute("SELECT * FROM contacts WHERE id = ?", (primary_id,)).fetchone()
         if not primary:
             raise ValueError("Contact principal introuvable.")
         primary = dict(primary)
 
         placeholders = ",".join("?" for _ in secondary_ids)
-        others = [
-            dict(r)
-            for r in conn.execute(
-                f"SELECT * FROM contacts WHERE id IN ({placeholders})", secondary_ids
-            ).fetchall()
-        ]
+        if workspace_id is not None:
+            others = [
+                dict(r)
+                for r in conn.execute(
+                    f"SELECT * FROM contacts WHERE id IN ({placeholders}) AND COALESCE(workspace_id, 1) = ?",
+                    list(secondary_ids) + [max(1, int(workspace_id))],
+                ).fetchall()
+            ]
+        else:
+            others = [
+                dict(r)
+                for r in conn.execute(
+                    f"SELECT * FROM contacts WHERE id IN ({placeholders})", secondary_ids
+                ).fetchall()
+            ]
         if not others:
             return {"merged": 0}
 
@@ -4938,9 +4977,9 @@ def merge_contacts(primary_id: int, secondary_ids: List[int]) -> Dict[str, Any]:
     return {"merged": len(others), "primary_id": primary_id}
 
 
-def auto_merge_duplicates(kinds: Optional[List[str]] = None) -> Dict[str, Any]:
+def auto_merge_duplicates(kinds: Optional[List[str]] = None, workspace_id: Optional[int] = None) -> Dict[str, Any]:
     allowed = set(kinds or ["phone"])
-    groups = [g for g in find_duplicate_groups() if g.get("kind") in allowed]
+    groups = [g for g in find_duplicate_groups(workspace_id=workspace_id) if g.get("kind") in allowed]
     merged_groups = 0
     merged_contacts = 0
     consumed_ids = set()
@@ -4952,7 +4991,7 @@ def auto_merge_duplicates(kinds: Optional[List[str]] = None) -> Dict[str, Any]:
         primary_id = cs[0]["id"]
         sec_ids = [c["id"] for c in cs[1:]]
         try:
-            res = merge_contacts(primary_id, sec_ids)
+            res = merge_contacts(primary_id, sec_ids, workspace_id=workspace_id)
             if res.get("merged", 0) > 0:
                 merged_groups += 1
                 merged_contacts += res["merged"]
@@ -5459,26 +5498,29 @@ def deep_clean_contacts_database(
     }
 
 
-def get_quality_health() -> Dict[str, Any]:
+def get_quality_health(workspace_id: Optional[int] = None) -> Dict[str, Any]:
+    ws_clause = " WHERE COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_and = " AND COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_p = (max(1, int(workspace_id)),) if workspace_id is not None else ()
     with get_conn() as conn:
-        total = conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
-        invalid_mx = conn.execute("SELECT COUNT(*) FROM contacts WHERE mx_status = 'invalid'").fetchone()[0]
-        email_total = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL}").fetchone()[0]
-        wa_total = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE {VALID_WA_SQL}").fetchone()[0]
+        total = conn.execute(f"SELECT COUNT(*) FROM contacts{ws_clause}", ws_p).fetchone()[0]
+        invalid_mx = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE mx_status = 'invalid'{ws_and}", ws_p).fetchone()[0]
+        email_total = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL}{ws_and}", ws_p).fetchone()[0]
+        wa_total = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE {VALID_WA_SQL}{ws_and}", ws_p).fetchone()[0]
         multi_total = conn.execute(
-            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND TRIM(COALESCE(phone, '')) != ''"
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND TRIM(COALESCE(phone, '')) != ''{ws_and}", ws_p
         ).fetchone()[0]
         generic_cnt = conn.execute(
-            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND email_type = 'generic'"
+            f"SELECT COUNT(*) FROM contacts WHERE {REAL_EMAIL_SQL} AND email_type = 'generic'{ws_and}", ws_p
         ).fetchone()[0]
-        missing_phone = conn.execute("SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(phone, '')) = ''").fetchone()[0]
-        missing_name = conn.execute("SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(full_name, '')) = ''").fetchone()[0]
-        s_wa_net_cnt = conn.execute("SELECT COUNT(*) FROM contacts WHERE LOWER(email) LIKE '%@s.whatsapp.net'").fetchone()[0]
+        missing_phone = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(phone, '')) = ''{ws_and}", ws_p).fetchone()[0]
+        missing_name = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE TRIM(COALESCE(full_name, '')) = ''{ws_and}", ws_p).fetchone()[0]
+        s_wa_net_cnt = conn.execute(f"SELECT COUNT(*) FROM contacts WHERE LOWER(email) LIKE '%@s.whatsapp.net'{ws_and}", ws_p).fetchone()[0]
         synth_emails = conn.execute(
-            "SELECT COUNT(*) FROM contacts WHERE LOWER(email) LIKE '%.local' OR LOWER(email) LIKE '%@s.whatsapp.net'"
+            f"SELECT COUNT(*) FROM contacts WHERE (LOWER(email) LIKE '%.local' OR LOWER(email) LIKE '%@s.whatsapp.net'){ws_and}", ws_p
         ).fetchone()[0]
         light_rows = conn.execute(
-            "SELECT email, email_type, phone, company, website, full_name FROM contacts"
+            f"SELECT email, email_type, phone, company, website, full_name FROM contacts{ws_clause}", ws_p
         ).fetchall()
 
     glued_cnt = 0
@@ -5534,11 +5576,20 @@ def get_quality_health() -> Dict[str, Any]:
     }
 
 
-def normalize_contacts_data(default_country_code: str = "+228") -> Dict[str, Any]:
+def normalize_contacts_data(default_country_code: str = "+228", workspace_id: Optional[int] = None) -> Dict[str, Any]:
     now = datetime.now().isoformat(timespec="seconds")
     updated = 0
     with get_conn() as conn:
-        rows = [dict(r) for r in conn.execute("SELECT id, first_name, last_name, full_name, phone, tags FROM contacts").fetchall()]
+        if workspace_id is not None:
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT id, first_name, last_name, full_name, phone, tags FROM contacts WHERE COALESCE(workspace_id, 1) = ?",
+                    (max(1, int(workspace_id)),),
+                ).fetchall()
+            ]
+        else:
+            rows = [dict(r) for r in conn.execute("SELECT id, first_name, last_name, full_name, phone, tags FROM contacts").fetchall()]
         updates = []
         for r in rows:
             fn = re.sub(r"\s+", " ", (r["first_name"] or "").strip())
@@ -5572,18 +5623,21 @@ def normalize_contacts_data(default_country_code: str = "+228") -> Dict[str, Any
     return {"ok": True, "updated": updated}
 
 
-def purge_contacts_by_quality(mode: str) -> Dict[str, Any]:
+def purge_contacts_by_quality(mode: str, workspace_id: Optional[int] = None) -> Dict[str, Any]:
+    ws_and = " AND COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_p = (max(1, int(workspace_id)),) if workspace_id is not None else ()
     with get_conn() as conn:
         if mode == "invalid_mx":
-            cur = conn.execute("DELETE FROM contacts WHERE mx_status = 'invalid'")
+            cur = conn.execute(f"DELETE FROM contacts WHERE mx_status = 'invalid'{ws_and}", ws_p)
             return {"ok": True, "deleted": cur.rowcount, "mode": mode}
         if mode == "generic_noreply":
             cur = conn.execute(
-                "DELETE FROM contacts WHERE email_type = 'generic' AND (LOWER(email) LIKE 'noreply@%' OR LOWER(email) LIKE 'no-reply@%' OR LOWER(email) LIKE 'donotreply@%')"
+                f"DELETE FROM contacts WHERE email_type = 'generic' AND (LOWER(email) LIKE 'noreply@%' OR LOWER(email) LIKE 'no-reply@%' OR LOWER(email) LIKE 'donotreply@%'){ws_and}",
+                ws_p,
             )
             return {"ok": True, "deleted": cur.rowcount, "mode": mode}
         if mode == "unsubscribed":
-            cur = conn.execute("DELETE FROM contacts WHERE status = 'unsubscribed'")
+            cur = conn.execute(f"DELETE FROM contacts WHERE status = 'unsubscribed'{ws_and}", ws_p)
             return {"ok": True, "deleted": cur.rowcount, "mode": mode}
     return {"ok": False, "error": "Mode de nettoyage inconnu.", "deleted": 0}
 
@@ -5734,9 +5788,15 @@ def get_stats(workspace_id: Optional[int] = None) -> Dict[str, Any]:
     }
 
 
-def get_import_logs(limit: int = 100) -> List[Dict[str, Any]]:
+def get_import_logs(limit: int = 100, workspace_id: Optional[int] = None) -> List[Dict[str, Any]]:
     with get_conn() as conn:
-        rows = conn.execute(
-            "SELECT * FROM import_logs ORDER BY id DESC LIMIT ?", (limit,)
-        ).fetchall()
+        if workspace_id is not None:
+            rows = conn.execute(
+                "SELECT * FROM import_logs WHERE COALESCE(workspace_id, 1) = ? ORDER BY id DESC LIMIT ?",
+                (max(1, int(workspace_id)), limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                "SELECT * FROM import_logs ORDER BY id DESC LIMIT ?", (limit,)
+            ).fetchall()
     return [dict(r) for r in rows]

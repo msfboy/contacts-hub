@@ -124,7 +124,7 @@
 <body>
   <div class="wrap">
     <div class="hero">
-      <div class="pill">🏛️ {{ workspace.name or 'MSF GROUP' }} · Avédji Limousine (100m Léo 2000, face Opéra)</div>
+      <div class="pill">🏛️ {{ workspace.name or 'Boutique Officielle' }}{% if not workspace or workspace.id == 1 %} · Avédji Limousine (100m Léo 2000, face Opéra){% endif %}</div>
       <h1>🛍️ Librairie &amp; Catalogue Officiel (3 Pôles)</h1>
       <p class="sub">
         Commandez nos <strong>Livres Électroniques (PDF immédiat)</strong>, <strong>Livres Physiques (Imprimés)</strong>
@@ -234,19 +234,22 @@
         <div id="oTotalPreview" style="font-size:13px;font-weight:700;color:#0f766e;margin-top:6px;"></div>
         <div id="addrWrap">
           <label>Adresse de livraison ou Retrait Avédji (Livre Physique)</label>
-          <input id="oAddr" placeholder="Ex: Retrait Avédji Limousine / Livraison Lomé" />
+          <input id="oAddr" placeholder="{% if not workspace or workspace.id == 1 %}Ex: Retrait Avédji Limousine / Livraison Lomé{% else %}Adresse de retrait ou de livraison{% endif %}" />
         </div>
         <label>Mode de règlement</label>
         <select id="oPay">
           <option value="TMoney">Mixx by Yas (TMoney)</option>
           <option value="Flooz">Flooz (Moov Money)</option>
-          <option value="Espèces au centre">Espèces à Avédji Limousine</option>
+          <option value="Espèces au centre">{% if not workspace or workspace.id == 1 %}Espèces à Avédji Limousine{% else %}Espèces sur place{% endif %}</option>
         </select>
         <div id="oQrPayBox" style="margin:10px 0 6px;padding:12px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;text-align:center;">
           <div id="oQrMixx">
             <div style="font-size:11px;font-weight:800;color:#003B73;margin-bottom:6px;">📲 Scannez pour payer via Mixx by Yas (TMoney)</div>
             <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
-            <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">YAO OSSENTINI MAWOUGNA · <code>+22871636346</code></div>
+            {% set cqr = get_payment_qr(workspace.id if workspace else 1) %}
+            {% if cqr and (cqr.mixx_holder or cqr.mixx_alias) %}
+            <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">{{ cqr.mixx_holder or workspace.name }}{% if cqr.mixx_alias %} · <code>{{ cqr.mixx_alias }}</code>{% endif %}</div>
+            {% endif %}
           </div>
           <div id="oQrFlooz" style="display:none;">
             <div style="font-size:11px;font-weight:800;color:#0B5D3B;margin-bottom:6px;">📲 Scannez pour payer via Flooz (Moov Money)</div>

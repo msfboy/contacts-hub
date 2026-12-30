@@ -204,7 +204,7 @@
       <button type="submit" class="btn-submit" id="auditSubmitBtn">🚀 Générer mon Mini-Rapport PDF Gratuit</button>
     </form>
 
-    <div class="foot">{{ workspace.name or 'MSF GROUP' }} · Avédji Limousine, Lomé · Togo — Formations, Anglais Pro, IA &amp; Automatisation B2B</div>
+    <div class="foot">{{ workspace.name or 'Diagnostic B2B' }}{% if not workspace or workspace.id == 1 %} · Avédji Limousine, Lomé · Togo — Formations, Anglais Pro, IA &amp; Automatisation B2B{% endif %}</div>
   </div>
 
   <script>

@@ -45,7 +45,7 @@
   </div>
   <div class="cert">
     <div style="text-align:center;">
-      <div class="org">{{ workspace.name or 'MSF GROUP' }} · AVÉDJI LIMOUSINE (LOMÉ)</div>
+      <div class="org">{{ workspace.name or 'CERTIFICAT OFFICIEL' }}{% if not workspace or workspace.id == 1 %} · AVÉDJI LIMOUSINE (LOMÉ){% endif %}</div>
       <h1>ATTESTATION DE RÉUSSITE</h1>
       <p style="font-size:15px;color:#475569;margin:0;">Nous certifions officiellement que l'apprenant(e) :</p>
       <div class="name">{{ cert.student_name }}</div>

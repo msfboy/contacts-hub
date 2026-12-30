@@ -76,12 +76,17 @@
     <div class="qr-grid">
       <div class="qr-card">
         <div class="qr-pill">MIXX BY YAS · TMoney (PI-SPI)</div>
-        <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code paiement Mixx by Yas" class="qr-img" />
-        <div style="font-size:16px;font-weight:800;color:var(--mixx);margin-top:12px;">YAO OSSENTINI MAWOUGNA</div>
-        <div class="alias-box">Alias : +22871636346</div>
+        {% set pqr = get_payment_qr(workspace.id if workspace else 1) %}
+        {% if pqr.mixx_qr_url %}
+        <img src="{{ pqr.mixx_qr_url }}" alt="QR Code paiement Mixx by Yas" class="qr-img" />
+        {% endif %}
+        <div style="font-size:16px;font-weight:800;color:var(--mixx);margin-top:12px;">{{ pqr.mixx_holder or (workspace.name if workspace else 'Paiement Mobile') }}</div>
+        {% if pqr.mixx_alias %}
+        <div class="alias-box">Alias : {{ pqr.mixx_alias }}</div>
+        {% endif %}
         <div class="no-print" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-          <button type="button" class="btn btn-mixx" onclick="copyText('+22871636346', this)">📋 Copier l'alias</button>
-          <a href="/static/payments/qr-mixx-by-yas.jpg" download="MSF-GROUP-QR-Mixx-by-Yas.jpg" class="btn btn-light">⬇️ Télécharger</a>
+          {% if pqr.mixx_alias %}<button type="button" class="btn btn-mixx" onclick="copyText('{{ pqr.mixx_alias }}', this)">📋 Copier l'alias</button>{% endif %}
+          {% if pqr.mixx_qr_url %}<a href="{{ pqr.mixx_qr_url }}" download="QR-Mixx-by-Yas.jpg" class="btn btn-light">⬇️ Télécharger</a>{% endif %}
         </div>
       </div>
 
@@ -143,7 +148,7 @@
     </div>
 
     <div style="text-align:center;color:#64748b;font-size:12.5px;margin-top:20px;">
-      <strong>{{ workspace.name or 'MSF GROUP' }}</strong> · Avédji Limousine (Face M. Thé), Lomé · 📞 +228 78 26 10 96 / 71 80 12 64
+      <strong>{{ workspace.name or 'Espace Entreprise' }}</strong>{% if not workspace or workspace.id == 1 %} · Avédji Limousine (Face M. Thé), Lomé · 📞 +228 78 26 10 96 / 71 80 12 64{% endif %}
     </div>
   </main>
 

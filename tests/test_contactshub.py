@@ -6380,6 +6380,114 @@ class ContactsHubTestSuite(unittest.TestCase):
         app_mod.campaigns.save_http_mail_config({"enabled": False}, workspace_id=1)
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_70_pack_fermeture_definitive_uploads_quality_gdpr_backup_templates(self):
+        import io
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        cli = app_mod.app.test_client()
+
+        def _csrf_for(c):
+            html = c.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m)
+            return {"X-CSRF-Token": m.group(1)}
+
+        app_mod._RATE_BUCKETS.clear()
+        app_mod._set_setting("auth_enabled", "0")
+        csrf_o = _csrf_for(owner)
+
+        # Seed Owner (WS#1) unsubscribed contact + social config + appointment
+        app_mod.db.upsert_contacts(
+            [{"email": "owner.keep.t70@msf.tg", "full_name": "Owner Unsub", "phone": "+22890001122", "status": "unsubscribed"}],
+            source_type="manual", source_name="t70", extra_tag="MSF", workspace_id=1,
+        )
+        with app_mod.db.get_conn() as conn:
+            owner_cid = conn.execute(
+                "SELECT id FROM contacts WHERE email = 'owner.keep.t70@msf.tg' AND workspace_id = 1"
+            ).fetchone()["id"]
+        app_mod.social_hub.save_channel_config("facebook", {"page_id": "OWNER_PAGE_1", "access_token": "OWNER_FB_TOKEN"}, workspace_id=1)
+
+        k_cli = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client T70", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+        r_up = cli.post(
+            "/api/signup",
+            json={"license_key": k_cli, "company_name": "Optique Lumière T70", "full_name": "Patron T70", "username": "admin", "password": "ClientPass123!"},
+        )
+        self.assertEqual(r_up.status_code, 201)
+        ws_id = r_up.get_json()["workspace"]["id"]
+        ws_slug = r_up.get_json()["workspace"]["slug"]
+        csrf_c = _csrf_for(cli)
+
+        # 1. Client CSV upload inserts strictly into client's workspace (NOT WS#1)
+        csv_bytes = b"email,full_name,phone\nupload.t70@optique.tg,Patient Upload,+22891112233\n"
+        r_csv = cli.post(
+            "/api/upload",
+            headers=csrf_c,
+            data={"files": (io.BytesIO(csv_bytes), "patients.csv"), "tag": "OPT-CSV"},
+            content_type="multipart/form-data",
+        )
+        self.assertEqual(r_csv.status_code, 200)
+        with app_mod.db.get_conn() as conn:
+            urow = conn.execute("SELECT workspace_id FROM contacts WHERE email = 'upload.t70@optique.tg'").fetchone()
+            self.assertIsNotNone(urow)
+            self.assertEqual(urow["workspace_id"], ws_id)
+
+        # 2. Client manual payment creation writes strictly to client's workspace
+        r_pay = cli.post(
+            "/api/payments",
+            headers=csrf_c,
+            json={"student_name": "Patient T70", "course_name": "Lunettes", "total_fee": 20000, "amount_paid": 20000},
+        )
+        self.assertEqual(r_pay.status_code, 200)
+        pid = r_pay.get_json()["id"]
+        with app_mod.db.get_conn() as conn:
+            self.assertEqual(conn.execute("SELECT workspace_id FROM student_payments WHERE id = ?", (pid,)).fetchone()["workspace_id"], ws_id)
+
+        # 3. Client CANNOT download global backup (403)
+        self.assertEqual(cli.get("/api/autonomy/backup/download/test.db.gz").status_code, 403)
+
+        # 4. Quality health, duplicates & purge NEVER touch WS#1 contacts!
+        qh = cli.get("/api/quality/health").get_json()
+        self.assertEqual(qh["total"], 1)  # Only upload.t70@optique.tg
+        pr = cli.post("/api/quality/purge", headers=csrf_c, json={"mode": "unsubscribed"}).get_json()
+        self.assertEqual(pr["deleted"], 0)
+        with app_mod.db.get_conn() as conn:
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM contacts WHERE id = ?", (owner_cid,)).fetchone())
+
+        # 5. GDPR export/forget on WS#1 email returns 404 and preserves WS#1 contact
+        self.assertEqual(cli.get("/api/gdpr/export?email=owner.keep.t70@msf.tg").status_code, 404)
+        self.assertEqual(cli.post("/api/gdpr/forget", headers=csrf_c, json={"email": "owner.keep.t70@msf.tg"}).status_code, 404)
+        with app_mod.db.get_conn() as conn:
+            self.assertIsNotNone(conn.execute("SELECT 1 FROM contacts WHERE id = ?", (owner_cid,)).fetchone())
+
+        # 6. Pipeline move, portal link, call log, hot signals, social config, auto-welcome isolation
+        self.assertEqual(cli.post("/api/crm/pipeline/move", headers=csrf_c, json={"contact_id": owner_cid, "status": "client"}).status_code, 404)
+        self.assertEqual(cli.get(f"/api/contacts/{owner_cid}/portal-link").status_code, 404)
+        self.assertEqual(cli.post("/api/call/log", headers=csrf_c, json={"contact_id": owner_cid}).status_code, 404)
+        self.assertEqual(cli.get("/api/appointments").get_json()["items"], [])
+        hs = cli.get("/api/conversion/hot-signals").get_json()
+        self.assertNotIn("owner.keep.t70@msf.tg", " ".join(x.get("email", "") for x in hs["whatsapp_ready"]))
+        fb_c = cli.get("/api/social/config").get_json()["facebook"]
+        self.assertNotEqual(fb_c.get("page_id"), "OWNER_PAGE_1")
+        self.assertFalse(fb_c.get("has_token"))
+        self.assertIn(f"?ws={ws_id}", fb_c.get("webhook_url", ""))
+        aw_c = cli.get("/api/wa/auto-welcome").get_json()["template"]
+        self.assertNotIn("MSF", aw_c)
+
+        # 7. Public templates for client workspace have ZERO hardcoded owner info
+        anon = app_mod.app.test_client()
+        for pub_path in (f"/payer?ws={ws_slug}", f"/catalogue?ws={ws_slug}", f"/test-niveau?ws={ws_slug}", f"/audit-entreprise?ws={ws_slug}"):
+            html = anon.get(pub_path).get_data(as_text=True)
+            for forbidden in ("YAO OSSENTINI", "71636346", "78261096", "Avédji Limousine"):
+                self.assertNotIn(forbidden, html, f"Found {forbidden!r} in {pub_path}")
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()

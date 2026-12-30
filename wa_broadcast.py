@@ -37,32 +37,47 @@ def render_wa_template(tpl: str, contact: Dict[str, Any], extra: Optional[Dict[s
     return out.strip()
 
 
-def get_auto_welcome_config() -> Dict[str, Any]:
+def _wb_key(workspace_id: int, key: str) -> str:
+    ws_id = max(1, int(workspace_id or 1))
+    return key if ws_id == 1 else f"ws_{ws_id}:{key}"
+
+
+def get_auto_welcome_config(workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
-        en = conn.execute("SELECT value FROM app_settings WHERE key = 'wa_auto_welcome_enabled'").fetchone()
-        tpl = conn.execute("SELECT value FROM app_settings WHERE key = 'wa_auto_welcome_tpl'").fetchone()
-    default_tpl = (
-        "Bonjour {prenom} 👋\n"
-        "Merci pour votre inscription / demande auprès de MSF'S English Learning Academy ({source}).\n"
-        "Un conseiller vient de recevoir votre dossier et vous répond ici très rapidement !"
-    )
+        en = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_wb_key(ws_id, "wa_auto_welcome_enabled"),)).fetchone()
+        tpl = conn.execute("SELECT value FROM app_settings WHERE key = ?", (_wb_key(ws_id, "wa_auto_welcome_tpl"),)).fetchone()
+    if ws_id == 1:
+        default_tpl = (
+            "Bonjour {prenom} 👋\n"
+            "Merci pour votre inscription / demande auprès de MSF'S English Learning Academy ({source}).\n"
+            "Un conseiller vient de recevoir votre dossier et vous répond ici très rapidement !"
+        )
+    else:
+        biz = (db.get_workspace(ws_id).get("name") or "notre équipe").strip()
+        default_tpl = (
+            f"Bonjour {{prenom}} 👋\n"
+            f"Merci pour votre demande auprès de {biz} ({{source}}).\n"
+            f"Un conseiller vient de recevoir votre message et vous répond très rapidement !"
+        )
     return {
         "enabled": (en["value"] == "1") if en else True,
         "template": tpl["value"] if tpl and tpl["value"].strip() else default_tpl,
     }
 
 
-def save_auto_welcome_config(enabled: bool, template: str) -> Dict[str, Any]:
+def save_auto_welcome_config(enabled: bool, template: str, workspace_id: int = 1) -> Dict[str, Any]:
+    ws_id = max(1, int(workspace_id or 1))
     with db.get_conn() as conn:
         conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('wa_auto_welcome_enabled', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            ("1" if enabled else "0",),
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (_wb_key(ws_id, "wa_auto_welcome_enabled"), "1" if enabled else "0"),
         )
         conn.execute(
-            "INSERT INTO app_settings (key, value) VALUES ('wa_auto_welcome_tpl', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            (template.strip(),),
+            "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (_wb_key(ws_id, "wa_auto_welcome_tpl"), template.strip()),
         )
-    return get_auto_welcome_config()
+    return get_auto_welcome_config(workspace_id=ws_id)
 
 
 def trigger_auto_welcome_wa(
@@ -71,8 +86,10 @@ def trigger_auto_welcome_wa(
     full_name: str = "",
     source_label: str = "ContactsHub",
     extra_vars: Optional[Dict[str, str]] = None,
+    workspace_id: int = 1,
 ) -> None:
-    cfg = get_auto_welcome_config()
+    ws_id = max(1, int(workspace_id or 1))
+    cfg = get_auto_welcome_config(workspace_id=ws_id)
     if not cfg.get("enabled"):
         return
     norm_phone = wa_client.format_plus_phone(phone)
@@ -88,12 +105,12 @@ def trigger_auto_welcome_wa(
 
     def _bg():
         try:
-            if not wa_client.is_bridge_alive():
+            if not wa_client.is_bridge_alive(ws_id):
                 return
-            st = wa_client.bridge_get("/status", timeout=2.0)
+            st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
             if st.get("state") != "connected":
                 return
-            wa_client.bridge_post("/send", {"phone": norm_phone, "text": msg}, timeout=12.0)
+            wa_client.bridge_post("/send", {"phone": norm_phone, "text": msg}, timeout=12.0, workspace_id=ws_id)
         except Exception:
             pass
 
@@ -544,11 +561,18 @@ def resume_broadcast(bid: int, workspace_id: Optional[int] = None) -> Dict[str, 
     return {"ok": True, "broadcast_id": int(bid), "remaining_count": len(pending_aud)}
 
 
-def stop_broadcast(bid: int) -> Dict[str, Any]:
-    ev = _stop_flags.get(bid)
-    if ev:
-        ev.set()
+def stop_broadcast(bid: int, workspace_id: Optional[int] = None) -> Dict[str, Any]:
     with db.get_conn() as conn:
+        if workspace_id is not None:
+            ok = conn.execute(
+                "SELECT 1 FROM wa_broadcasts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+                (int(bid), max(1, int(workspace_id))),
+            ).fetchone()
+            if not ok:
+                return {"ok": False, "error": "Diffusion introuvable."}
+        ev = _stop_flags.get(bid)
+        if ev:
+            ev.set()
         conn.execute("UPDATE wa_broadcasts SET status = 'stopped', completed_at = ? WHERE id = ? AND status = 'running'", (_now(), bid))
     return {"ok": True}
 
@@ -566,8 +590,15 @@ def list_broadcasts(workspace_id: Optional[int] = None) -> List[Dict[str, Any]]:
         return [dict(r) for r in rows]
 
 
-def list_broadcast_recipients(bid: int) -> List[Dict[str, Any]]:
+def list_broadcast_recipients(bid: int, workspace_id: Optional[int] = None) -> List[Dict[str, Any]]:
     with db.get_conn() as conn:
+        if workspace_id is not None:
+            ok = conn.execute(
+                "SELECT 1 FROM wa_broadcasts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+                (int(bid), max(1, int(workspace_id))),
+            ).fetchone()
+            if not ok:
+                return []
         rows = conn.execute(
             "SELECT id, broadcast_id, contact_id, phone, full_name, status, error, sent_at "
             "FROM wa_broadcast_recipients WHERE broadcast_id = ? ORDER BY id ASC",

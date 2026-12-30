@@ -49,22 +49,25 @@ def check_domain_mx(domain: str) -> str:
     return status
 
 
-def verify_contacts_mx(contact_ids: Optional[List[int]] = None, limit: int = 500) -> Dict[str, Any]:
+def verify_contacts_mx(contact_ids: Optional[List[int]] = None, limit: int = 500, workspace_id: Optional[int] = None) -> Dict[str, Any]:
+    ws_and = " AND COALESCE(workspace_id, 1) = ?" if workspace_id is not None else ""
+    ws_p = (max(1, int(workspace_id)),) if workspace_id is not None else ()
     with db.get_conn() as conn:
         if contact_ids:
             placeholders = ",".join("?" for _ in contact_ids)
             rows = conn.execute(
-                f"SELECT id, email FROM contacts WHERE id IN ({placeholders})",
-                contact_ids,
+                f"SELECT id, email FROM contacts WHERE id IN ({placeholders}){ws_and}",
+                list(contact_ids) + list(ws_p),
             ).fetchall()
         else:
             rows = conn.execute(
-                f"SELECT id, email FROM contacts WHERE mx_status = 'unchecked' AND {db.REAL_EMAIL_SQL} LIMIT ?",
-                (limit,),
+                f"SELECT id, email FROM contacts WHERE mx_status = 'unchecked' AND {db.REAL_EMAIL_SQL}{ws_and} LIMIT ?",
+                list(ws_p) + [limit],
             ).fetchall()
             if not rows:
                 rows = conn.execute(
-                    f"SELECT id, email FROM contacts WHERE {db.REAL_EMAIL_SQL} LIMIT ?", (limit,)
+                    f"SELECT id, email FROM contacts WHERE {db.REAL_EMAIL_SQL}{ws_and} LIMIT ?",
+                    list(ws_p) + [limit],
                 ).fetchall()
 
     rows = [r for r in rows if db.is_real_email(r["email"])]
