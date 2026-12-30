@@ -5302,6 +5302,7 @@ Virement</textarea></label>
               <a class="btn btn-secondary btn-sm" href="/license" target="_blank" rel="noopener noreferrer">🔑 Renouveler (/license)</a>
             </div>
           </div>
+          <div id="resellerConsoleBlock">
           <div class="stats-grid exec-kpi-grid" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-bottom:14px;">
             <div class="stat-card exec-kpi-card"><div class="stat-label">✅ Licences actives</div><div class="stat-value" id="licKpiActive">0</div></div>
             <div class="stat-card exec-kpi-card"><div class="stat-label">⏰ Expirent ≤ 7j</div><div class="stat-value" id="licKpiExpiring">0</div></div>
@@ -5341,6 +5342,7 @@ Virement</textarea></label>
                 <tbody id="issuedLicensesTbody"><tr><td colspan="5" class="empty-cell">Aucune licence client générée pour l'instant.</td></tr></tbody>
               </table>
             </div>
+          </div>
           </div>
         </div>
 
@@ -5397,6 +5399,7 @@ Virement</textarea></label>
             <label class="field"><span>Email IMAP</span><input type="email" id="wsImapUser" class="input" placeholder="contact@msf-academy.com" /></label>
             <label class="field"><span>Mot de passe d'application (chiffré)</span><input type="password" id="wsImapPass" class="input" placeholder="Laisser vide pour conserver" /></label>
           </div>
+          <div id="multiTenantAdminBlock">
           <hr style="border:none;border-top:1px solid #e2e8f0;margin:14px 0;" />
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
             <div>
@@ -5407,6 +5410,7 @@ Virement</textarea></label>
               <input type="text" id="newWsNameInput" class="input input-sm" placeholder="Nom du nouveau client SaaS…" style="width:220px;" />
               <button class="btn btn-secondary btn-sm" id="createWorkspaceBtn">+ Créer espace client</button>
             </div>
+          </div>
           </div>
         </div>
 
@@ -5429,7 +5433,7 @@ Virement</textarea></label>
           <div class="card quality-card">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
               <h3 style="margin:0;">🔐 Multi-Utilisateurs & Sécurité</h3>
-              <label style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+              <label id="authEnabledToggleWrap" style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
                 <input type="checkbox" id="authEnabledToggle" /> Protéger par mot de passe
               </label>
             </div>

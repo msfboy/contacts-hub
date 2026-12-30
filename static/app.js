@@ -5549,6 +5549,7 @@ $("licPlan")?.addEventListener("change", () => {
 async function loadIssuedLicenses() {
   const tbody = $("issuedLicensesTbody");
   if (!tbody) return;
+  if (state.isSuperAdmin === false) return;
   try {
     const data = await api("/api/admin/license/history");
     const items = data.items || [];
@@ -5784,12 +5785,17 @@ $("refreshHealthGridBtn")?.addEventListener("click", loadIntegrationsHealth);
 
 async function loadAdmin() {
   loadIntegrationsHealth();
-  loadAdminLicense();
   try {
     const data = await api("/api/admin/status");
     state.isAdmin = !data.auth_enabled || (data.current_user?.role === "admin");
+    state.isSuperAdmin = Boolean(data.is_super_admin);
     $("authEnabledToggle").checked = Boolean(data.auth_enabled);
     $("logoutBtn").classList.toggle("hidden", !data.auth_enabled);
+    $("resellerConsoleBlock")?.classList.toggle("hidden", !state.isSuperAdmin);
+    $("multiTenantAdminBlock")?.classList.toggle("hidden", !state.isSuperAdmin);
+    $("authEnabledToggleWrap")?.classList.toggle("hidden", !state.isSuperAdmin);
+    $("workspaceSwitcher")?.classList.toggle("hidden", !state.isSuperAdmin);
+    loadAdminLicense();
 
     const uTbody = $("usersTbody");
     if (!data.users.length) {

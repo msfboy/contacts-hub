@@ -316,6 +316,25 @@ def _current_workspace_id() -> int:
         return 1
 
 
+def _is_super_admin() -> bool:
+    """True only for the platform owner (workspace #1 admin), never for paying client admins."""
+    if _get_setting("auth_enabled", "0") != "1":
+        return _active_ws_id() == 1
+    if session.get("role") != "admin":
+        return False
+    try:
+        home_ws = int(session.get("home_workspace_id") or session.get("workspace_id") or 1)
+    except (TypeError, ValueError):
+        return False
+    return home_ws == 1
+
+
+def _require_super_admin():
+    if _is_super_admin():
+        return None
+    return jsonify({"error": "Accès réservé au Super-Administrateur propriétaire de la plateforme."}), 403
+
+
 @app.before_request
 def _enforce_security_and_auth():
     path = request.path or ""
@@ -478,6 +497,9 @@ def api_admin_license_status():
 
 @app.route("/api/admin/license/history", methods=["GET"])
 def api_admin_license_history():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     return jsonify({
         "items": licensing.list_issued_licenses(),
         "stats": licensing.get_reseller_stats(),
@@ -486,6 +508,9 @@ def api_admin_license_history():
 
 @app.route("/api/admin/license/generate", methods=["POST"])
 def api_admin_license_generate():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     data = request.get_json(silent=True) or {}
     try:
         max_c = int(data["max_contacts"]) if data.get("max_contacts") not in (None, "") else None
@@ -511,6 +536,9 @@ def api_admin_license_generate():
 
 @app.route("/api/admin/license/<int:lic_id>/revoke", methods=["POST"])
 def api_admin_license_revoke(lic_id: int):
+    guard = _require_super_admin()
+    if guard:
+        return guard
     res = licensing.revoke_license(lic_id)
     if not res.get("ok"):
         return jsonify(res), 404
@@ -520,6 +548,9 @@ def api_admin_license_revoke(lic_id: int):
 
 @app.route("/api/admin/license/<int:lic_id>/reactivate", methods=["POST"])
 def api_admin_license_reactivate(lic_id: int):
+    guard = _require_super_admin()
+    if guard:
+        return guard
     res = licensing.reactivate_license(lic_id)
     if not res.get("ok"):
         return jsonify(res), 404
@@ -529,6 +560,9 @@ def api_admin_license_reactivate(lic_id: int):
 
 @app.route("/api/admin/license/<int:lic_id>/renew", methods=["POST"])
 def api_admin_license_renew(lic_id: int):
+    guard = _require_super_admin()
+    if guard:
+        return guard
     data = request.get_json(silent=True) or {}
     days = int(data.get("days") or 30)
     price_val = int(data["price_fcfa"]) if data.get("price_fcfa") not in (None, "") else None
@@ -564,11 +598,16 @@ def login_page():
         with db.get_conn() as conn:
             u = conn.execute("SELECT * FROM users WHERE LOWER(username) = ?", (username,)).fetchone()
         if u and _verify_password(password, u["password_hash"]):
+            ws_home = int(u["workspace_id"] or 1)
+            session.clear()
+            session.permanent = True
             session["user_id"] = u["id"]
             session["username"] = u["username"]
             session["display_name"] = u["display_name"] or u["username"]
             session["role"] = u["role"]
-            _log_audit("login", f"Connexion de {u['username']} ({u['role']})")
+            session["workspace_id"] = ws_home
+            session["home_workspace_id"] = ws_home
+            _log_audit("login", f"Connexion de {u['username']} ({u['role']}, WS#{ws_home})")
             return redirect("/")
         return render_template("login.html", workspace=ws, base_url=base, error="Identifiant ou mot de passe incorrect.")
     return render_template("login.html", workspace=ws, base_url=base, error=None)
@@ -1656,6 +1695,9 @@ def api_gdrive_import():
 
 @app.route("/api/backup/download", methods=["GET"])
 def api_backup_download():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     snap_path = os.path.join(BACKUPS_DIR, f"contactshub_backup_{stamp}.db")
     db.create_hot_backup(snap_path)
@@ -1669,6 +1711,9 @@ def api_backup_download():
 
 @app.route("/api/backup/gdrive", methods=["POST"])
 def api_backup_gdrive():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     data = request.get_json(silent=True) or {}
     account = (data.get("account") or "").strip() or None
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -3028,14 +3073,20 @@ def api_delete_segment(sid: int):
 @app.route("/api/workspaces", methods=["GET"])
 def api_list_workspaces():
     ws_id = _current_workspace_id()
+    cur = db.get_workspace(ws_id)
+    is_sa = _is_super_admin()
     return jsonify({
-        "current": db.get_workspace(ws_id),
-        "items": db.list_workspaces(),
+        "current": cur,
+        "items": db.list_workspaces() if is_sa else [cur],
+        "is_super_admin": is_sa,
     })
 
 
 @app.route("/api/workspaces", methods=["POST"])
 def api_create_workspace():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     data = request.get_json(force=True, silent=True) or {}
     name = (data.get("name") or "").strip()
     if not name:
@@ -3054,6 +3105,9 @@ def api_create_workspace():
 
 @app.route("/api/workspaces/switch", methods=["POST"])
 def api_switch_workspace():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     data = request.get_json(force=True, silent=True) or {}
     try:
         ws_id = int(data.get("workspace_id") or 1)
@@ -3067,7 +3121,9 @@ def api_switch_workspace():
 
 @app.route("/api/workspaces/current", methods=["PUT"])
 def api_update_current_workspace():
-    data = request.get_json(force=True, silent=True) or {}
+    data = dict(request.get_json(force=True, silent=True) or {})
+    if not _is_super_admin():
+        data.pop("plan", None)
     ws_id = _current_workspace_id()
     ws = db.update_workspace(ws_id, data)
     _log_audit("workspace_update", f"Marque blanche / config mise à jour pour {ws['name']}")
@@ -3081,24 +3137,44 @@ def api_update_current_workspace():
 def api_admin_status():
     auth_on = _get_setting("auth_enabled", "0") == "1"
     is_admin = (not auth_on) or (session.get("role") == "admin")
+    is_sa = _is_super_admin()
+    ws_id = _active_ws_id()
     users: List[Dict[str, Any]] = []
     audits: List[Dict[str, Any]] = []
     if is_admin:
         with db.get_conn() as conn:
-            users = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT id, username, display_name, role, created_at FROM users ORDER BY id ASC"
-                ).fetchall()
-            ]
-            audits = [
-                dict(r)
-                for r in conn.execute(
-                    "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 60"
-                ).fetchall()
-            ]
+            if is_sa:
+                users = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT id, username, display_name, role, workspace_id, created_at FROM users ORDER BY id ASC"
+                    ).fetchall()
+                ]
+                audits = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM audit_logs ORDER BY id DESC LIMIT 60"
+                    ).fetchall()
+                ]
+            else:
+                users = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT id, username, display_name, role, workspace_id, created_at FROM users WHERE workspace_id = ? ORDER BY id ASC",
+                        (ws_id,),
+                    ).fetchall()
+                ]
+                audits = [
+                    dict(r)
+                    for r in conn.execute(
+                        "SELECT * FROM audit_logs WHERE username = ? ORDER BY id DESC LIMIT 60",
+                        (session.get("username") or "",),
+                    ).fetchall()
+                ]
     return jsonify({
         "auth_enabled": auth_on,
+        "is_super_admin": is_sa,
+        "workspace_id": ws_id,
         "current_user": {
             "username": session.get("username") or "local",
             "display_name": session.get("display_name") or "Mode Local",
@@ -3120,14 +3196,15 @@ def api_admin_add_user():
         role = "commercial"
     if not username or len(password) < 6:
         return jsonify({"error": "Identifiant requis et mot de passe de 6 caractères minimum."}), 400
+    ws_id = _active_ws_id()
     now = datetime.now().isoformat(timespec="seconds")
     try:
         with db.get_conn() as conn:
             conn.execute(
-                "INSERT INTO users (username, display_name, role, password_hash, created_at) VALUES (?, ?, ?, ?, ?)",
-                (username, display_name, role, _hash_password(password), now),
+                "INSERT INTO users (username, display_name, role, password_hash, workspace_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (username, display_name, role, _hash_password(password), ws_id, now),
             )
-        _log_audit("user_create", f"Utilisateur créé : {username} ({role})")
+        _log_audit("user_create", f"Utilisateur créé : {username} ({role}, WS#{ws_id})")
         return jsonify({"ok": True}), 201
     except Exception:
         return jsonify({"error": "Cet identifiant existe déjà."}), 400
@@ -3135,7 +3212,14 @@ def api_admin_add_user():
 
 @app.route("/api/admin/users/<int:uid>", methods=["DELETE"])
 def api_admin_del_user(uid: int):
+    if session.get("user_id") and int(session.get("user_id")) == int(uid):
+        return jsonify({"error": "Vous ne pouvez pas supprimer votre propre compte."}), 400
     with db.get_conn() as conn:
+        target = conn.execute("SELECT id, workspace_id FROM users WHERE id = ?", (uid,)).fetchone()
+        if not target:
+            return jsonify({"error": "Utilisateur introuvable."}), 404
+        if not _is_super_admin() and int(target["workspace_id"] or 1) != _active_ws_id():
+            return jsonify({"error": "Action non autorisée sur un autre espace."}), 403
         conn.execute("DELETE FROM users WHERE id = ?", (uid,))
     _log_audit("user_delete", f"Utilisateur #{uid} supprimé")
     return jsonify({"ok": True})
@@ -3143,6 +3227,9 @@ def api_admin_del_user(uid: int):
 
 @app.route("/api/admin/auth-toggle", methods=["POST"])
 def api_admin_auth_toggle():
+    guard = _require_super_admin()
+    if guard:
+        return guard
     data = request.get_json(force=True, silent=True) or {}
     enable = bool(data.get("enabled"))
     if enable:
@@ -5517,6 +5604,7 @@ def api_public_signup():
     session["display_name"] = full_name
     session["role"] = "admin"
     session["workspace_id"] = int(ws["id"])
+    session["home_workspace_id"] = int(ws["id"])
     _log_audit("self_signup", f"Nouveau client SaaS '{company_name}' ({username}, WS#{ws['id']})")
     return jsonify({"ok": True, "workspace": ws, "redirect": "/"}), 201
 

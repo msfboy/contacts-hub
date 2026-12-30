@@ -5294,6 +5294,122 @@ class ContactsHubTestSuite(unittest.TestCase):
         # Restore auth_enabled=0 if test suite expects clean default for subsequent tests
         app_mod._set_setting("auth_enabled", "0")
 
+    def test_63_client_admin_cannot_resell_or_escape_workspace(self):
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        buyer = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m, "CSRF meta tag missing")
+            return {"X-CSRF-Token": m.group(1)}
+
+        # Ensure owner account exists on workspace 1
+        with app_mod.db.get_conn() as conn:
+            conn.execute(
+                "INSERT OR IGNORE INTO users (username, display_name, role, password_hash, workspace_id, created_at) "
+                "VALUES ('owner_t63', 'Super Owner', 'admin', ?, 1, '2026-12-30T00:00:00')",
+                (app_mod._hash_password("OwnerPass123!"),),
+            )
+            owner_uid = conn.execute("SELECT id FROM users WHERE username = 'owner_t63'").fetchone()["id"]
+
+        # Issue key as owner (local mode auth_enabled=0 -> super admin)
+        csrf_o = _csrf_for(owner)
+        r_key = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client Acheteur T63", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        )
+        self.assertEqual(r_key.status_code, 200)
+        lic_id = r_key.get_json()["id"]
+        lic_key = r_key.get_json()["license_key"]
+
+        # Buyer activates their own isolated workspace via /api/signup (sets auth_enabled=1)
+        r_up = buyer.post(
+            "/api/signup",
+            json={
+                "license_key": lic_key,
+                "company_name": "Acheteur T63 SARL",
+                "full_name": "Client Acheteur",
+                "username": "buyer_t63",
+                "password": "BuyerPass123!",
+            },
+        )
+        self.assertEqual(r_up.status_code, 201)
+        buyer_ws_id = r_up.get_json()["workspace"]["id"]
+        self.assertGreater(buyer_ws_id, 1)
+
+        csrf_b = _csrf_for(buyer)
+
+        # 1. Buyer CANNOT access ANY reseller / super-admin endpoint (all must return 403)
+        self.assertEqual(buyer.get("/api/admin/license/history").status_code, 403)
+        self.assertEqual(
+            buyer.post("/api/admin/license/generate", headers=csrf_b, json={"client_name": "Pirate"}).status_code,
+            403,
+        )
+        self.assertEqual(buyer.post(f"/api/admin/license/{lic_id}/revoke", headers=csrf_b).status_code, 403)
+        self.assertEqual(buyer.post(f"/api/admin/license/{lic_id}/renew", headers=csrf_b, json={"days": 30}).status_code, 403)
+        self.assertEqual(buyer.post("/api/workspaces", headers=csrf_b, json={"name": "Rogue WS"}).status_code, 403)
+        self.assertEqual(buyer.post("/api/workspaces/switch", headers=csrf_b, json={"workspace_id": 1}).status_code, 403)
+        self.assertEqual(buyer.post("/api/admin/auth-toggle", headers=csrf_b, json={"enabled": False}).status_code, 403)
+        self.assertEqual(buyer.get("/api/backup/download").status_code, 403)
+
+        # 2. Buyer sees only THEIR workspace and is_super_admin=False
+        ws_list = buyer.get("/api/workspaces").get_json()
+        self.assertFalse(ws_list["is_super_admin"])
+        self.assertEqual([w["id"] for w in ws_list["items"]], [buyer_ws_id])
+
+        st_b = buyer.get("/api/admin/status").get_json()
+        self.assertFalse(st_b["is_super_admin"])
+        self.assertEqual(st_b["workspace_id"], buyer_ws_id)
+
+        # 3. Buyer can add a commercial in THEIR own workspace, cannot delete owner user in WS #1
+        r_add_emp = buyer.post(
+            "/api/admin/users",
+            headers=csrf_b,
+            json={"username": "emp_t63", "display_name": "Commercial Client", "role": "commercial", "password": "EmpPass123!"},
+        )
+        self.assertEqual(r_add_emp.status_code, 201)
+        st_b2 = buyer.get("/api/admin/status").get_json()
+        b_usernames = {u["username"] for u in st_b2["users"]}
+        self.assertIn("buyer_t63", b_usernames)
+        self.assertIn("emp_t63", b_usernames)
+        self.assertNotIn("owner_t63", b_usernames)
+        self.assertEqual(buyer.delete(f"/api/admin/users/{owner_uid}", headers=csrf_b).status_code, 403)
+
+        # 4. Buyer stays strictly locked to buyer_ws_id after logout + login
+        buyer.get("/logout")
+        login_html = buyer.get("/login").get_data(as_text=True)
+        m = re.search(r'name="csrf_token" value="([^"]+)"', login_html)
+        buyer.post(
+            "/login",
+            data={"username": "buyer_t63", "password": "BuyerPass123!", "csrf_token": m.group(1) if m else ""},
+        )
+        st_re = buyer.get("/api/admin/status").get_json()
+        self.assertEqual(st_re["workspace_id"], buyer_ws_id)
+        self.assertFalse(st_re["is_super_admin"])
+        self.assertEqual(buyer.get("/api/admin/license/history").status_code, 403)
+
+        # 5. Super-Admin (WS #1) still has full reseller rights after logging in
+        o_login_html = owner.get("/login").get_data(as_text=True)
+        mo = re.search(r'name="csrf_token" value="([^"]+)"', o_login_html)
+        owner.post(
+            "/login",
+            data={"username": "owner_t63", "password": "OwnerPass123!", "csrf_token": mo.group(1) if mo else ""},
+        )
+        self.assertTrue(owner.get("/api/admin/status").get_json()["is_super_admin"])
+        self.assertEqual(owner.get("/api/admin/license/history").status_code, 200)
+
+        # 6. UI markers for hiding reseller controls exist
+        idx_html = owner.get("/").get_data(as_text=True)
+        for tok in ("resellerConsoleBlock", "multiTenantAdminBlock", "authEnabledToggleWrap"):
+            self.assertIn(tok, idx_html)
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
 
 if __name__ == "__main__":
     unittest.main()
