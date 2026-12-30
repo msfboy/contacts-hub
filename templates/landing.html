@@ -78,13 +78,29 @@
     .sec-head p { color: var(--muted); font-size: 15px; }
 
     .feat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .pillar-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 22px; }
     .fcard {
-      background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 22px;
-      box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+      background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 24px;
+      box-shadow: 0 6px 20px rgba(2, 40, 61, 0.05);
+      display: flex; flex-direction: column; gap: 10px;
     }
-    .fcard-ico { font-size: 26px; margin-bottom: 10px; }
-    .fcard h3 { font-size: 16.5px; margin-bottom: 6px; }
-    .fcard p { font-size: 13.5px; color: var(--muted); }
+    .pillar-badge {
+      display: inline-flex; align-items: center; gap: 6px; width: fit-content;
+      background: #e0f4fc; color: #006e89; font-size: 11px; font-weight: 800;
+      padding: 4px 10px; border-radius: 999px; text-transform: uppercase; letter-spacing: 0.4px;
+    }
+    .fcard h3 { font-size: 18px; color: var(--dark); margin: 0; }
+    .fcard ul { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 8px; }
+    .fcard li { font-size: 13.5px; color: #334155; line-height: 1.45; padding-left: 20px; position: relative; }
+    .fcard li::before { content: "✓"; position: absolute; left: 0; top: 0; color: #006e89; font-weight: 800; }
+    .feat-banner {
+      display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 30px;
+    }
+    .feat-chip {
+      background: #f4fbfe; border: 1px solid var(--border); color: var(--dark);
+      font-size: 12.5px; font-weight: 700; padding: 6px 13px; border-radius: 999px;
+    }
+    .feat-chip:hover { border-color: var(--primary); color: var(--primary); }
 
     /* Pricing */
     .price-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; align-items: stretch; }
@@ -106,7 +122,7 @@
     footer { background: var(--dark); color: #cbd5e1; padding: 32px 0; text-align: center; font-size: 13.5px; }
 
     @media (max-width: 860px) {
-      .feat-grid, .price-grid { grid-template-columns: 1fr; }
+      .feat-grid, .pillar-grid, .price-grid { grid-template-columns: 1fr; }
       .hero-stats { grid-template-columns: 1fr 1fr; }
       .nav-links a.hide-sm { display: none; }
     }
@@ -163,40 +179,96 @@
   <section class="section" id="features">
     <div class="container">
       <div class="sec-head">
-        <h2>Tout ce dont votre équipe a besoin pour vendre et gérer</h2>
-        <p>Conçu sur mesure pour les réalités des entreprises et centres de formation francophones.</p>
+        <div class="pill" style="margin-bottom:10px;">+25 Modules Intégrés · 1 Seul Abonnement</div>
+        <h2>Toutes les fonctionnalités réunies pour vendre, gérer et automatiser</h2>
+        <p>Remplacez 6 à 8 logiciels coûteux par une seule plateforme tout-en-un pensée pour les PME, écoles, centres de formation, agences et commerces.</p>
       </div>
-      <div class="feat-grid">
-        <div class="fcard">
-          <div class="fcard-ico">💬</div>
-          <h3>WhatsApp Interne &amp; Groupes</h3>
-          <p>Connectez votre WhatsApp par QR Code, discutez depuis le CRM, importez les vrais numéros de vos groupes avec tags automatiques et lancez des campagnes ciblées.</p>
+
+      <div class="feat-banner">
+        <a href="#pilier-wa" class="feat-chip">💬 WhatsApp &amp; Social</a>
+        <a href="#pilier-email" class="feat-chip">📧 Emailing &amp; Anti-Spam</a>
+        <a href="#pilier-crm" class="feat-chip">🗂️ CRM, B2B &amp; IA</a>
+        <a href="#pilier-finance" class="feat-chip">💳 Mobile Money &amp; Finances</a>
+        <a href="#pilier-edu" class="feat-chip">🎓 Inscriptions &amp; Équipe</a>
+        <a href="#pilier-dir" class="feat-chip">🏛️ Direction &amp; Marque Blanche</a>
+      </div>
+
+      <div class="pillar-grid">
+        <div class="fcard" id="pilier-wa">
+          <span class="pillar-badge">Pilier 1 · Communication</span>
+          <h3>💬 WhatsApp Business, Campagnes &amp; Réseaux Sociaux</h3>
+          <ul>
+            <li><strong>WhatsApp Interne permanent (QR Code)</strong> — Messagerie multi-discussions dans le CRM avec modèles rapides (<code>/</code>).</li>
+            <li><strong>Synchronisation complète des Groupes WhatsApp</strong> — Extraction et import des vrais numéros avec tags automatiques.</li>
+            <li><strong>Broadcasts ciblés &amp; Auto-WA 24/7</strong> — Envois programmés avec rythme anti-blocage et réponses automatiques.</li>
+            <li><strong>Bibliothèque Multi-Canal prête à l'emploi</strong> — Posts LinkedIn, DM LinkedIn, Facebook, Statuts WA, Instagram, TikTok, SMS &amp; Scripts d'appel.</li>
+            <li><strong>Boîte Messenger &amp; TikTok Leads</strong> — Webhooks Meta/TikTok, import CSV et conversion directe en contact CRM.</li>
+          </ul>
         </div>
-        <div class="fcard">
-          <div class="fcard-ico">🎓</div>
-          <h3>Inscriptions &amp; Fiches A4</h3>
-          <p>Créez des formulaires d'inscription officiels avec votre logo, signature tactile et téléchargement instantané de la fiche complète A4 rappelant les modalités de paiement.</p>
+
+        <div class="fcard" id="pilier-email">
+          <span class="pillar-badge">Pilier 2 · Délivrabilité</span>
+          <h3>📧 Emailing Pro, Séquences &amp; Audit Anti-Spam</h3>
+          <ul>
+            <li><strong>Campagnes ciblées sur mesure</strong> — Sélection individuelle des destinataires, tags, statuts ou adresses manuelles.</li>
+            <li><strong>Modèles HTML Standard Executive</strong> — Mise en page pro avec logo officiel, aperçu avant envoi et pièce jointe flyer (PDF/JPG/PNG).</li>
+            <li><strong>Séquences automatisées (J+0, J+3, J+7…)</strong> — Relances intelligentes avec <strong>IMAP Auto-Stop</strong> dès réponse ou bounce.</li>
+            <li><strong>Diagnostic Anti-Spam /100 intégré</strong> — En-têtes RFC 5322, DMARC, désinscription 1-clic (<code>List-Unsubscribe</code>) et texte brut propre.</li>
+            <li><strong>Relais Google Apps Script &amp; Multi-SMTP</strong> — Envoyez proprement via votre adresse professionnelle ou Gmail en limitant le risque spam.</li>
+          </ul>
         </div>
-        <div class="fcard">
-          <div class="fcard-ico">🧾</div>
-          <h3>Paiements &amp; Reçus Signés</h3>
-          <p>Encaissez par TMoney, Flooz, Espèces ou Virement avec pré-remplissage auto depuis les inscriptions, suivi des tranches et génération de reçus PDF signés avec cachet.</p>
+
+        <div class="fcard" id="pilier-crm">
+          <span class="pillar-badge">Pilier 3 · Acquisition &amp; IA</span>
+          <h3>🗂️ CRM, Prospection B2B &amp; Intelligence Artificielle</h3>
+          <ul>
+            <li><strong>Base Contacts unifiée Email / WhatsApp</strong> — Hygiène profonde, réparation d'emails, anti-doublons téléphone &amp; vérification MX.</li>
+            <li><strong>Pipeline Kanban &amp; Lead Scoring (0–100)</strong> — Suivez chaque prospect du premier contact jusqu'à l'encaissement client.</li>
+            <li><strong>Segments dynamiques &amp; Automatisations (Si → Alors)</strong> — Déclenchez tâches, tags, messages et alertes sans effort manuel.</li>
+            <li><strong>Radar Local &amp; Annuaire B2B Afrique</strong> — Extraction de prospects sur Maps/OSM, sites web et annuaire multi-pays (GoAfricaOnline).</li>
+            <li><strong>Centre Futuriste IA &amp; Liens trackés</strong> — Copilote IA, radar d'intention, réactivation « Argent qui dort » et signaux chauds en temps réel.</li>
+          </ul>
         </div>
-        <div class="fcard">
-          <div class="fcard-ico">🧹</div>
-          <h3>Qualité &amp; Anti-Doublons</h3>
-          <p>Détection automatique des numéros identiques, fusion 1-clic sans perte d'historique, normalisation des téléphones (+228), vérification MX et Lead Scoring 0–100.</p>
+
+        <div class="fcard" id="pilier-finance">
+          <span class="pillar-badge">Pilier 4 · Trésorerie</span>
+          <h3>💳 Encaissements Mobile Money, Devis &amp; Finances</h3>
+          <ul>
+            <li><strong>QR Codes Mixx by Yas (TMoney) &amp; Flooz (Moov Money)</strong> — Encaissement instantané sur une page publique dédiée (<code>/payer</code>) et dans vos formulaires.</li>
+            <li><strong>Reçus PDF officiels signés &amp; cachetés</strong> — Générés en 1 clic avec numéro unique, QR de vérification et historique client.</li>
+            <li><strong>Suivi des tranches &amp; Relance impayés</strong> — Visualisez instantanément les soldes restants et relancez par WhatsApp.</li>
+            <li><strong>Devis &amp; Proforma B2B avec e-Signature</strong> — Envoyez un lien cliquable pour validation et signature en ligne.</li>
+            <li><strong>Livre de Caisse, P&amp;L, Dépenses &amp; Stocks</strong> — Pilotage du résultat net, paie/commissions et mouvements de stock multi-sites.</li>
+          </ul>
         </div>
-        <div class="fcard">
-          <div class="fcard-ico">☁️</div>
-          <h3>Google Drive &amp; Emailing Pro</h3>
-          <p>Connexion officielle Google Drive OAuth2, import par lien Google Sheets en 1 clic, séquences d'emails automatisées (J+0, J+3…) et rotation Multi-SMTP.</p>
+
+        <div class="fcard" id="pilier-edu">
+          <span class="pillar-badge">Pilier 5 · Conversion &amp; Équipe</span>
+          <h3>🎓 Inscriptions, Billetterie, Boutique &amp; Portails Équipe</h3>
+          <ul>
+            <li><strong>Formulaires d'inscription officiels A4</strong> — Fiches avec logo, signature tactile, numéro de dossier et PDF téléchargeable aussitôt.</li>
+            <li><strong>Boutique / Catalogue public intégré</strong> — Vendez formations, livres, packs digitaux ou prestations avec panier et commande WhatsApp.</li>
+            <li><strong>Billetterie VIP, Bons Privilège &amp; Check-in QR</strong> — Gestion d'événements, bons de réduction et émargement rapide par scan.</li>
+            <li><strong>Quiz &amp; Certificats QR vérifiables</strong> — Délivrez des attestations authentifiables partageables directement sur LinkedIn.</li>
+            <li><strong>Portails Commerciaux &amp; Prise de RDV (<code>/rdv</code>)</strong> — Liens personnalisés (<code>?rep=</code>), calcul auto des commissions et agenda synchronisé (<code>.ics</code>).</li>
+          </ul>
         </div>
-        <div class="fcard">
-          <div class="fcard-ico">🗺️</div>
-          <h3>Radar Local &amp; Prise de RDV</h3>
-          <p>Trouvez des prospects B2B locaux sur OpenStreetMap/Maps, captez vos leads Facebook/TikTok et laissez vos prospects réserver leurs créneaux sur /rdv.</p>
+
+        <div class="fcard" id="pilier-dir">
+          <span class="pillar-badge">Pilier 6 · Contrôle &amp; Sécurité</span>
+          <h3>🏛️ Pilotage Direction, Sécurité &amp; Marque Blanche</h3>
+          <ul>
+            <li><strong>Dashboard Exécutif &amp; War Room</strong> — KPIs temps réel, prévisions de chiffre d'affaires, alertes et suivi des objectifs.</li>
+            <li><strong>Briefing matinal &amp; Rapports du soir</strong> — Envoi automatisé des priorités équipe chaque matin et collecte des comptes rendus le soir.</li>
+            <li><strong>Gouvernance, Rôles &amp; Conformité RGPD</strong> — Rôles Admin / Commercial / Lecture seule, journal d'audit, export et droit à l'oubli.</li>
+            <li><strong>Google Drive OAuth2, Sheets &amp; Webhooks</strong> — Sauvegardes automatiques, import Excel/Sheets 1-clic et API REST (n8n, Make, Zapier).</li>
+            <li><strong>100 % Marque Blanche &amp; Cloisonnement SaaS</strong> — Votre logo, vos couleurs, votre espace privé isolé par clé d'activation (<code>CHUB-...</code>) anti-partage.</li>
+          </ul>
         </div>
+      </div>
+
+      <div style="text-align:center;margin-top:34px;">
+        <a href="#pricing" class="btn btn-primary" style="padding:13px 26px;font-size:15px;">🚀 Choisir ma formule &amp; démarrer maintenant</a>
       </div>
     </div>
   </section>

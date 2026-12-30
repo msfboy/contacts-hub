@@ -2678,6 +2678,53 @@ def init_db() -> None:
                     (ch, cat, stitle, sbody, scta, shash, now_seed, now_seed),
                 )
 
+        # Seed SaaS Direct-Style Prospecting Email & WhatsApp templates
+        saas_landing_url = "https://web-production-c827d2f7.up.railway.app/landing"
+        saas_tpl_name = "🚀 [Vente SaaS] Prospection Plateforme Tout-en-Un (Style Direct)"
+        saas_wa_body = (
+            "Bonjour {prenom} 👋\n\n"
+            "Gérer ses contacts, ses relances WhatsApp, ses inscriptions et ses encaissements dans plusieurs fichiers Excel ou conversations séparées fait perdre un temps énorme chaque semaine — surtout quand il faut retrouver un paiement ou relancer un client vite.\n\n"
+            f"C'est exactement pour ça que nous avons créé *ContactsHub SaaS* :\n{saas_landing_url}\n\n"
+            "En quelques clics, vous pouvez :\n"
+            "• Centraliser tous vos contacts Email & WhatsApp sans doublons (avec pipeline Kanban & IA)\n"
+            "• Envoyer vos campagnes WhatsApp, Groupes, Emails anti-spam et posts réseaux depuis un seul espace\n"
+            "• Encaisser par *Mixx by Yas / Flooz* et générer automatiquement vos devis, fiches A4 et reçus PDF signés\n"
+            "• Piloter votre équipe, vos commissions et votre chiffre d'affaires en temps réel (100 % marque blanche)\n\n"
+            "Que vous gériez une école, un centre de formation, une PME, une agence ou un commerce, tout est réuni au même endroit.\n\n"
+            f"Jetez un œil : {saas_landing_url}\n"
+            "Répondez « DÉMO » si vous voulez tester l'espace pendant 7 jours !"
+        )
+        if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (saas_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO whatsapp_templates (name, body, created_at) VALUES (?, ?, ?)",
+                (saas_tpl_name, saas_wa_body, now_seed),
+            )
+        saas_em_subject = "Tout votre CRM, WhatsApp et vos paiements au même endroit"
+        saas_em_body = _msf_exec_email_html(
+            "ContactsHub SaaS • Plateforme Tout-en-Un",
+            (
+                '<p style="margin:0 0 14px;">Bonjour {prenom},</p>'
+                '<p style="margin:0 0 14px;">Gérer ses contacts, ses messages WhatsApp, ses devis, ses inscriptions et ses encaissements dans des dizaines de fichiers Excel et de conversations éparpillées fait perdre un temps précieux — surtout lorsqu&#39;il faut retrouver un client ou un reçu rapidement.</p>'
+                f'<p style="margin:0 0 14px;">C&#39;est pourquoi nous avons conçu <a href="{saas_landing_url}" style="color:#006e89;font-weight:700;text-decoration:underline;">ContactsHub SaaS</a>.</p>'
+                '<p style="margin:0 0 8px;">En quelques clics, vous pouvez :</p>'
+                '<ul style="margin:0 0 16px;padding-left:20px;color:#334155;">'
+                '<li style="margin-bottom:6px;">Centraliser tous vos contacts Email et WhatsApp dans une seule base propre (sans doublons) avec pipeline Kanban et IA.</li>'
+                '<li style="margin-bottom:6px;">Piloter vos campagnes WhatsApp, groupes, emails anti-spam et contenus réseaux sociaux depuis un seul tableau de bord.</li>'
+                '<li style="margin-bottom:6px;">Encaisser par Mixx by Yas &amp; Flooz et émettre vos devis, fiches d&#39;inscription A4 et reçus PDF signés en un clic.</li>'
+                '<li>Suivre votre équipe, vos commissions et votre trésorerie en temps réel dans un espace privé 100 % à votre marque.</li>'
+                '</ul>'
+                '<p style="margin:0 0 6px;">Que vous dirigiez un centre de formation, une PME, une agence ou un commerce, vous savez toujours où se trouvent vos prospects, vos ventes et vos documents — sans fouiller partout.</p>'
+                '<p style="margin:12px 0 0;">Jetez un œil :</p>'
+            ),
+            "Découvrir toutes les fonctionnalités",
+            saas_landing_url,
+        )
+        if not conn.execute("SELECT id FROM email_templates WHERE name = ?", (saas_tpl_name,)).fetchone():
+            conn.execute(
+                "INSERT INTO email_templates (name, subject, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (saas_tpl_name, saas_em_subject, saas_em_body, now_seed, now_seed),
+            )
+
         # Seed official WhatsApp & Email template for Formation Anglais Pratique (12 Déc. 2026)
         promo_tpl_name = "🎓 Formation Anglais Pratique — Rentrée 12 Déc. 2026"
         promo_wa_body = (

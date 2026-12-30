@@ -5289,7 +5289,9 @@ class ContactsHubTestSuite(unittest.TestCase):
             rp = app_mod.app.test_client().get(pub_path)
             self.assertEqual(rp.status_code, 200, f"{pub_path} failed")
         self.assertIn("Mixx by Yas", app_mod.app.test_client().get("/license").get_data(as_text=True))
-        self.assertIn("Mixx by Yas", app_mod.app.test_client().get("/landing").get_data(as_text=True))
+        landing_html = app_mod.app.test_client().get("/landing").get_data(as_text=True)
+        for token in ("WhatsApp", "Anti-Spam", "Mixx by Yas", "Kanban", "War Room", "Marque Blanche"):
+            self.assertIn(token, landing_html)
 
         # Restore auth_enabled=0 if test suite expects clean default for subsequent tests
         app_mod._set_setting("auth_enabled", "0")
