@@ -5341,7 +5341,10 @@ class ContactsHubTestSuite(unittest.TestCase):
         )
         self.assertEqual(r_up.status_code, 201)
         buyer_ws_id = r_up.get_json()["workspace"]["id"]
+        buyer_slug = r_up.get_json()["workspace"]["slug"]
+        buyer_login_url = r_up.get_json()["login_url"]
         self.assertGreater(buyer_ws_id, 1)
+        self.assertTrue(buyer_login_url.endswith(f"/app/{buyer_slug}/login"))
 
         csrf_b = _csrf_for(buyer)
 
@@ -5381,14 +5384,29 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertNotIn("owner_t63", b_usernames)
         self.assertEqual(buyer.delete(f"/api/admin/users/{owner_uid}", headers=csrf_b).status_code, 403)
 
-        # 4. Buyer stays strictly locked to buyer_ws_id after logout + login
-        buyer.get("/logout")
+        # 4. Buyer stays strictly locked to buyer_ws_id after logout + login via private slug URL
+        r_lo = buyer.get("/logout")
+        self.assertEqual(r_lo.status_code, 302)
+        self.assertIn(f"/app/{buyer_slug}/login", r_lo.headers.get("Location", ""))
+
+        # Buyer credentials MUST be rejected on owner's /login portal
         login_html = buyer.get("/login").get_data(as_text=True)
         m = re.search(r'name="csrf_token" value="([^"]+)"', login_html)
-        buyer.post(
+        r_wrong_portal = buyer.post(
             "/login",
             data={"username": "buyer_t63", "password": "BuyerPass123!", "csrf_token": m.group(1) if m else ""},
         )
+        self.assertEqual(r_wrong_portal.status_code, 200)
+        self.assertEqual(buyer.get("/api/admin/status").status_code, 401)
+
+        # Buyer logs in successfully via their own /app/<slug>/login portal
+        p_login_html = buyer.get(f"/app/{buyer_slug}/login").get_data(as_text=True)
+        mp = re.search(r'name="csrf_token" value="([^"]+)"', p_login_html)
+        r_ok_portal = buyer.post(
+            f"/app/{buyer_slug}/login",
+            data={"username": "buyer_t63", "password": "BuyerPass123!", "csrf_token": mp.group(1) if mp else ""},
+        )
+        self.assertEqual(r_ok_portal.status_code, 302)
         st_re = buyer.get("/api/admin/status").get_json()
         self.assertEqual(st_re["workspace_id"], buyer_ws_id)
         self.assertFalse(st_re["is_super_admin"])
@@ -5543,7 +5561,10 @@ class ContactsHubTestSuite(unittest.TestCase):
         )
         self.assertEqual(r_up.status_code, 201)
         buyer_ws_id = r_up.get_json()["workspace"]["id"]
+        buyer_slug = r_up.get_json()["workspace"]["slug"]
+        buyer_login_url = r_up.get_json()["login_url"]
         self.assertGreater(buyer_ws_id, 1)
+        self.assertTrue(buyer_login_url.endswith(f"/app/{buyer_slug}/login"))
         csrf_b = _csrf_for(buyer)
 
         # 1. Zero owner data leaked in ANY module for buyer
@@ -5679,6 +5700,183 @@ class ContactsHubTestSuite(unittest.TestCase):
         land_html = app_mod.app.test_client().get("/landing").get_data(as_text=True)
         for tok in ("Ce que vous gagnez concrètement", "WhatsApp", "Anti-Spam", "Mixx by Yas", "Kanban", "War Room", "Marque Blanche"):
             self.assertIn(tok, land_html)
+
+        # Restore auth_enabled=0 for clean default
+        app_mod._set_setting("auth_enabled", "0")
+
+    def test_67_unique_per_client_login_url_and_shared_usernames(self):
+        import sqlite3
+        import app as app_mod
+
+        owner = app_mod.app.test_client()
+        alpha = app_mod.app.test_client()
+        beta = app_mod.app.test_client()
+
+        def _csrf_for(cli):
+            html = cli.get("/").get_data(as_text=True)
+            m = re.search(r'name="csrf-token" content="([^"]+)"', html)
+            self.assertIsNotNone(m)
+            return {"X-CSRF-Token": m.group(1)}
+
+        def _form_csrf(html):
+            m = re.search(r'name="csrf_token" value="([^"]+)"', html)
+            return m.group(1) if m else ""
+
+        # Reset auth_enabled=0 to generate two licenses as owner
+        app_mod._set_setting("auth_enabled", "0")
+        csrf_o = _csrf_for(owner)
+        k_alpha = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client Alpha", "plan": "pro", "days": 30, "price_fcfa": 30000},
+        ).get_json()["license_key"]
+        k_beta = owner.post(
+            "/api/admin/license/generate",
+            headers=csrf_o,
+            json={"client_name": "Client Beta", "plan": "starter", "days": 30, "price_fcfa": 15000},
+        ).get_json()["license_key"]
+
+        # Both clients sign up using IDENTICAL username "admin" and IDENTICAL password!
+        r_a = alpha.post(
+            "/api/signup",
+            json={
+                "license_key": k_alpha,
+                "company_name": "Client Alpha T67",
+                "full_name": "Directeur Alpha",
+                "username": "admin",
+                "password": "SamePass123!",
+            },
+        )
+        self.assertEqual(r_a.status_code, 201)
+        a_ws = r_a.get_json()["workspace"]
+        a_slug = a_ws["slug"]
+        a_url = r_a.get_json()["login_url"]
+        self.assertTrue(a_url.endswith(f"/app/{a_slug}/login"))
+
+        r_b = beta.post(
+            "/api/signup",
+            json={
+                "license_key": k_beta,
+                "company_name": "Client Beta T67",
+                "full_name": "Directeur Beta",
+                "username": "admin",
+                "password": "SamePass123!",
+            },
+        )
+        self.assertEqual(r_b.status_code, 201)
+        b_ws = r_b.get_json()["workspace"]
+        b_slug = b_ws["slug"]
+        b_url = r_b.get_json()["login_url"]
+        self.assertTrue(b_url.endswith(f"/app/{b_slug}/login"))
+        self.assertNotEqual(a_ws["id"], b_ws["id"])
+        self.assertNotEqual(a_slug, b_slug)
+
+        # Invalid slug MUST return 404 (never fall back to WS#1)
+        r_404 = app_mod.app.test_client().get("/app/entreprise-inexistante-xyz/login")
+        self.assertEqual(r_404.status_code, 404)
+        self.assertIn("Espace entreprise introuvable", r_404.get_data(as_text=True))
+
+        # Private login pages are white-labeled with NO "MSF GROUP" mention
+        a_html = alpha.get(f"/app/{a_slug}/login").get_data(as_text=True)
+        self.assertIn("Client Alpha T67", a_html)
+        self.assertNotIn("MSF GROUP", a_html)
+        self.assertIn(f'action="/app/{a_slug}/login"', a_html)
+
+        b_html = beta.get(f"/app/{b_slug}/login").get_data(as_text=True)
+        self.assertIn("Client Beta T67", b_html)
+        self.assertNotIn("MSF GROUP", b_html)
+
+        # /app/<slug> entry redirects to /app/<slug>/login when logged out
+        self.assertIn(f"/app/{a_slug}/login", app_mod.app.test_client().get(f"/app/{a_slug}").headers.get("Location", ""))
+
+        # Logout sends each client back to THEIR private login page
+        self.assertIn(f"/app/{a_slug}/login", alpha.get("/logout").headers.get("Location", ""))
+        self.assertIn(f"/app/{b_slug}/login", beta.get("/logout").headers.get("Location", ""))
+
+        # Login with same username="admin" + password="SamePass123!" opens the exact right workspace
+        c1 = app_mod.app.test_client()
+        c2 = app_mod.app.test_client()
+        r1 = c1.post(
+            f"/app/{a_slug}/login",
+            data={"username": "admin", "password": "SamePass123!", "csrf_token": _form_csrf(c1.get(f"/app/{a_slug}/login").get_data(as_text=True))},
+        )
+        r2 = c2.post(
+            f"/app/{b_slug}/login",
+            data={"username": "admin", "password": "SamePass123!", "csrf_token": _form_csrf(c2.get(f"/app/{b_slug}/login").get_data(as_text=True))},
+        )
+        self.assertEqual(r1.status_code, 302)
+        self.assertEqual(r2.status_code, 302)
+        self.assertEqual(c1.get("/api/admin/status").get_json()["workspace_id"], a_ws["id"])
+        self.assertEqual(c2.get("/api/admin/status").get_json()["workspace_id"], b_ws["id"])
+        self.assertTrue(c1.get("/api/admin/status").get_json()["login_url"].endswith(f"/app/{a_slug}/login"))
+
+        # Client cannot add duplicate username inside THEIR own workspace
+        csrf_a = _csrf_for(c1)
+        r_dup = c1.post(
+            "/api/admin/users",
+            headers=csrf_a,
+            json={"username": "admin", "display_name": "Dup", "role": "commercial", "password": "DupPass123!"},
+        )
+        self.assertEqual(r_dup.status_code, 400)
+
+        # Owner /login rejects client credentials (if owner doesn't share that password)
+        c3 = app_mod.app.test_client()
+        r_own_try = c3.post(
+            "/login",
+            data={"username": "admin", "password": "SamePass123!", "csrf_token": _form_csrf(c3.get("/login").get_data(as_text=True))},
+        )
+        self.assertEqual(r_own_try.status_code, 200)
+        self.assertEqual(c3.get("/api/admin/status").status_code, 401)
+
+        # list_issued_licenses exposes workspace_slug for bound workspaces
+        lic_items = app_mod.licensing.list_issued_licenses()
+        slugs_found = {it.get("workspace_slug") for it in lic_items}
+        self.assertIn(a_slug, slugs_found)
+        self.assertIn(b_slug, slugs_found)
+
+        # Legacy DB migration test: rebuild users table with global UNIQUE -> preserves rows & allows duplicate username across WS
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            legacy_db = os.path.join(td, "legacy_users.db")
+            conn = sqlite3.connect(legacy_db)
+            conn.row_factory = sqlite3.Row
+            conn.execute(
+                """
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT UNIQUE NOT NULL,
+                    display_name TEXT DEFAULT '',
+                    role TEXT DEFAULT 'admin',
+                    password_hash TEXT NOT NULL,
+                    workspace_id INTEGER DEFAULT 1,
+                    phone TEXT DEFAULT '',
+                    email TEXT DEFAULT '',
+                    created_at TEXT NOT NULL
+                )
+                """
+            )
+            conn.execute(
+                "INSERT INTO users (id, username, display_name, role, password_hash, workspace_id, created_at) "
+                "VALUES (1, 'admin', 'Owner Legacy', 'admin', 'hash1', 1, '2026-01-01T00:00:00')"
+            )
+            conn.commit()
+            conn.close()
+
+            orig_db_path = app_mod.db.DB_PATH
+            try:
+                app_mod.db.DB_PATH = legacy_db
+                app_mod.db.init_db()
+                with app_mod.db.get_conn() as c_mig:
+                    c_mig.execute(
+                        "INSERT INTO users (username, display_name, role, password_hash, workspace_id, created_at) "
+                        "VALUES ('admin', 'Client Legacy', 'admin', 'hash2', 2, '2026-01-02T00:00:00')"
+                    )
+                    rows = c_mig.execute("SELECT id, username, workspace_id FROM users ORDER BY workspace_id").fetchall()
+                    self.assertEqual(len(rows), 2)
+                    self.assertEqual((rows[0]["username"], rows[0]["workspace_id"]), ("admin", 1))
+                    self.assertEqual((rows[1]["username"], rows[1]["workspace_id"]), ("admin", 2))
+            finally:
+                app_mod.db.DB_PATH = orig_db_path
 
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")

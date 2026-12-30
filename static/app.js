@@ -5758,7 +5758,7 @@ async function loadIssuedLicenses() {
           statusBadge = `<span class="badge ${cls}">${l.expiring_soon ? "⏰" : "✅"} Active (${leftTxt})</span>`;
         }
         const wsCell = l.bound_workspace_id
-          ? `<span class="badge badge-st-client">WS #${esc(String(l.bound_workspace_id))}</span>`
+          ? `<span class="badge badge-st-client">WS #${esc(String(l.bound_workspace_id))}</span>${l.workspace_slug ? `<div class="subtitle" style="font-size:10.5px;margin-top:2px;"><code>/app/${esc(l.workspace_slug)}/login</code></div>` : ""}`
           : `<span class="subtitle" style="font-size:11.5px;">Non activée</span>`;
         const priceTxt = Number(l.price_fcfa || 0).toLocaleString("fr-FR") + " F";
         const contactLine = [l.client_phone, l.client_email].filter(Boolean).map(esc).join(" · ");
@@ -5771,6 +5771,7 @@ async function loadIssuedLicenses() {
           <td class="col-actions" style="white-space:nowrap;">
             <button class="btn btn-secondary btn-sm lic-copy-row" data-idx="${idx}" title="Copier la clé">📋</button>
             <button class="btn btn-secondary btn-sm lic-signup-row" data-idx="${idx}" title="Copier le lien d'activation /signup">🔗</button>
+            ${l.workspace_slug ? `<button class="btn btn-secondary btn-sm lic-login-row" data-idx="${idx}" title="Copier le lien privé /app/${esc(l.workspace_slug)}/login">🔐</button>` : ""}
             <button class="btn btn-secondary btn-sm lic-wa-row" data-idx="${idx}" title="Livrer via WhatsApp interne">💬</button>
             <button class="btn btn-primary btn-sm lic-renew-row" data-idx="${idx}" title="Renouveler +30j">🔄 +30j</button>
             ${l.revoked
@@ -5791,6 +5792,14 @@ async function loadIssuedLicenses() {
         const l = items[Number(btn.dataset.idx)];
         const url = `${baseOrigin}/signup?key=${encodeURIComponent(l.license_key)}`;
         try { await navigator.clipboard.writeText(url); toast("Lien d'activation /signup copié !", "success"); } catch { }
+      });
+    });
+    tbody.querySelectorAll(".lic-login-row").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const l = items[Number(btn.dataset.idx)];
+        if (!l || !l.workspace_slug) return;
+        const url = `${baseOrigin}/app/${l.workspace_slug}/login`;
+        try { await navigator.clipboard.writeText(url); toast("Lien de connexion privé copié !", "success"); } catch { }
       });
     });
     tbody.querySelectorAll(".lic-wa-row").forEach((btn) => {
@@ -5979,10 +5988,48 @@ $("refreshHealthGridBtn")?.addEventListener("click", loadIntegrationsHealth);
 async function applyClientWhiteLabelGuard() {
   if (state.isSuperAdmin !== false) return;
   let bizName = "Votre Entreprise";
+  let wsSlug = "";
+  let wsLoginUrl = "";
   try {
     const wsData = await api("/api/workspaces");
     if (wsData?.current?.name) bizName = wsData.current.name.trim();
+    if (wsData?.current?.slug) wsSlug = wsData.current.slug.trim();
+    if (wsData?.login_url) wsLoginUrl = wsData.login_url;
   } catch { }
+  if (wsSlug) {
+    const adminTab = $("tab-admin");
+    if (adminTab && !$("wsPrivateLoginCard")) {
+      const card = document.createElement("div");
+      card.id = "wsPrivateLoginCard";
+      card.className = "card";
+      card.style.cssText = "padding:18px;margin-bottom:16px;border-top:4px solid #0f766e;";
+      const privateUrl = wsLoginUrl || `${window.location.origin}/app/${wsSlug}/login`;
+      card.innerHTML = `
+        <h3 style="margin:0 0 4px;">🔐 Lien de Connexion Privé de votre Entreprise</h3>
+        <p class="subtitle" style="margin:0 0 10px;">Partagez uniquement ce lien à votre équipe. Vos identifiants sont strictement isolés des autres entreprises.</p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <input type="text" id="wsPrivateLoginInput" class="input" readonly value="${esc(privateUrl)}" style="flex:1;min-width:240px;font-family:ui-monospace,monospace;font-size:12.5px;" />
+          <button type="button" class="btn btn-primary btn-sm" id="wsPrivateLoginCopyBtn">📋 Copier le lien</button>
+          <a href="${esc(privateUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">↗️ Tester</a>
+        </div>
+      `;
+      const qrCard = $("wsPaymentQrCard");
+      if (qrCard && qrCard.parentNode === adminTab) {
+        adminTab.insertBefore(card, qrCard);
+      } else {
+        adminTab.prepend(card);
+      }
+      $("wsPrivateLoginCopyBtn")?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(privateUrl);
+          toast("Lien de connexion privé copié !", "success");
+        } catch {
+          $("wsPrivateLoginInput")?.select();
+          toast("Sélectionnez et copiez le lien.", "info");
+        }
+      });
+    }
+  }
   document.title = `${bizName} — CRM, WhatsApp & Pilotage`;
   if ($("brandName")) $("brandName").textContent = bizName;
   if ($("mobileBrandTitle")) $("mobileBrandTitle").textContent = bizName;

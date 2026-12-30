@@ -168,6 +168,7 @@ PUBLIC_PREFIXES = (
     "/terms",
     "/license",
     "/uploads/",
+    "/app/",
     "/login",
     "/logout",
     "/static/",
@@ -602,16 +603,23 @@ def api_admin_license_deliver_whatsapp(lic_id: int):
     is_bound = bool(rec.get("bound_workspace_id"))
     action_url = f"{base}/license" if is_bound else f"{base}/signup?key={license_key}"
     action_label = "Renouveler / gérer votre espace" if is_bound else "Activer votre espace privé en 1 clic"
+    login_url = ""
+    if is_bound:
+        bound_ws = db.get_workspace(int(rec["bound_workspace_id"]))
+        bound_slug = (bound_ws.get("slug") or "").strip()
+        if bound_slug:
+            login_url = f"{base}/app/{bound_slug}/login"
     exp_str = rec.get("exp_date") or ""
     plan_lbl = str(rec.get("plan") or "pro").upper()
     client_name = rec.get("client_name") or "Client"
+    login_block = f"\n\n🔐 *Lien de connexion privé de votre entreprise :*\n{login_url}" if login_url else ""
     wa_text = (
         f"Bonjour {client_name} 👋\n\n"
         f"Voici votre *clé d'activation ContactsHub SaaS* (MSF GROUP) :\n"
         f"• Plan : *{plan_lbl}*\n"
         f"• Expiration : *{exp_str}*\n\n"
         f"🔑 Clé : `{license_key}`\n\n"
-        f"🚀 *{action_label} :*\n{action_url}\n\n"
+        f"🚀 *{action_label} :*\n{action_url}{login_block}\n\n"
         f"Conservez bien ce message (1 clé = 1 espace entreprise isolé)."
     )
     wa_res = wa_client.send_message(phone=phone, text=wa_text, timeout=15.0)
@@ -623,9 +631,10 @@ def api_admin_license_deliver_whatsapp(lic_id: int):
             "error": wa_res.get("error") or "WhatsApp interne non connecté. Scannez le QR dans Conversion → WhatsApp Interne.",
             "wa_fallback_url": fallback_url,
             "signup_url": action_url,
+            "login_url": login_url,
         }), 400
     _log_audit("license_deliver_wa", f"Licence #{lic_id} livrée via WhatsApp interne à {phone} ({client_name})")
-    return jsonify({"ok": True, "phone": phone, "signup_url": action_url, "wa": wa_res})
+    return jsonify({"ok": True, "phone": phone, "signup_url": action_url, "login_url": login_url, "wa": wa_res})
 
 
 @app.route("/api/admin/license/activate", methods=["POST"])
@@ -639,37 +648,139 @@ def api_admin_license_activate():
     return jsonify(res)
 
 
-@app.route("/login", methods=["GET", "POST"])
-def login_page():
-    ws = db.get_workspace(1)
-    base = _public_base_url(1)
+def _render_and_process_workspace_login(ws: dict, login_action: str, is_owner_portal: bool):
+    ws_id = int(ws["id"])
+    base = _public_base_url(ws_id)
+    is_client_portal = ws_id > 1
     if request.method == "POST":
-        if not _check_rate_limit("login", max_hits=10, window_sec=300):
-            return render_template("login.html", workspace=ws, base_url=base, error="Trop de tentatives de connexion. Réessayez dans 5 minutes."), 429
+        rl_key = "login" if is_owner_portal else f"login_ws_{ws_id}"
+        if not _check_rate_limit(rl_key, max_hits=10, window_sec=300):
+            return (
+                render_template(
+                    "login.html",
+                    workspace=ws,
+                    base_url=base,
+                    login_action=login_action,
+                    is_client_portal=is_client_portal,
+                    not_found=False,
+                    error="Trop de tentatives de connexion. Réessayez dans 5 minutes.",
+                ),
+                429,
+            )
         username = (request.form.get("username") or "").strip().lower()
         password = request.form.get("password") or ""
         with db.get_conn() as conn:
-            u = conn.execute("SELECT * FROM users WHERE LOWER(username) = ?", (username,)).fetchone()
+            u = conn.execute(
+                "SELECT * FROM users WHERE COALESCE(workspace_id, 1) = ? AND LOWER(username) = ?",
+                (ws_id, username),
+            ).fetchone()
+            other_client_match = None
+            if not u and is_owner_portal and username:
+                other_client_match = conn.execute(
+                    "SELECT 1 FROM users WHERE COALESCE(workspace_id, 1) > 1 AND LOWER(username) = ? LIMIT 1",
+                    (username,),
+                ).fetchone()
         if u and _verify_password(password, u["password_hash"]):
-            ws_home = int(u["workspace_id"] or 1)
             session.clear()
             session.permanent = True
             session["user_id"] = u["id"]
             session["username"] = u["username"]
             session["display_name"] = u["display_name"] or u["username"]
             session["role"] = u["role"]
-            session["workspace_id"] = ws_home
-            session["home_workspace_id"] = ws_home
-            _log_audit("login", f"Connexion de {u['username']} ({u['role']}, WS#{ws_home})")
+            session["workspace_id"] = ws_id
+            session["home_workspace_id"] = ws_id
+            session["workspace_slug"] = ws.get("slug") or ""
+            _log_audit("login", f"Connexion de {u['username']} ({u['role']}, WS#{ws_id})")
             return redirect("/")
-        return render_template("login.html", workspace=ws, base_url=base, error="Identifiant ou mot de passe incorrect.")
-    return render_template("login.html", workspace=ws, base_url=base, error=None)
+        if is_owner_portal and other_client_match:
+            err_msg = "Accès refusé sur le portail principal. Utilisez le lien privé de votre entreprise (/app/votre-entreprise/login)."
+        elif is_owner_portal:
+            err_msg = "Identifiant ou mot de passe incorrect."
+        else:
+            err_msg = "Identifiant ou mot de passe incorrect pour cet espace entreprise."
+        return render_template(
+            "login.html",
+            workspace=ws,
+            base_url=base,
+            login_action=login_action,
+            is_client_portal=is_client_portal,
+            not_found=False,
+            error=err_msg,
+        )
+    return render_template(
+        "login.html",
+        workspace=ws,
+        base_url=base,
+        login_action=login_action,
+        is_client_portal=is_client_portal,
+        not_found=False,
+        error=None,
+    )
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login_page():
+    ws = db.get_workspace(1)
+    return _render_and_process_workspace_login(ws, "/login", is_owner_portal=True)
+
+
+@app.route("/app/<slug>", methods=["GET"])
+def workspace_slug_entry(slug: str):
+    ws = db.get_workspace_by_slug(slug)
+    if not ws:
+        return (
+            render_template(
+                "login.html",
+                workspace=None,
+                base_url=_public_base_url(1),
+                login_action="/login",
+                is_client_portal=True,
+                not_found=True,
+                error=None,
+            ),
+            404,
+        )
+    if session.get("user_id") and int(session.get("home_workspace_id") or session.get("workspace_id") or 0) == int(ws["id"]):
+        return redirect("/")
+    return redirect(f"/app/{ws['slug']}/login")
+
+
+@app.route("/app/<slug>/login", methods=["GET", "POST"])
+def workspace_slug_login_page(slug: str):
+    ws = db.get_workspace_by_slug(slug)
+    if not ws:
+        return (
+            render_template(
+                "login.html",
+                workspace=None,
+                base_url=_public_base_url(1),
+                login_action="/login",
+                is_client_portal=True,
+                not_found=True,
+                error=None,
+            ),
+            404,
+        )
+    return _render_and_process_workspace_login(
+        ws,
+        f"/app/{ws['slug']}/login",
+        is_owner_portal=(int(ws["id"]) == 1),
+    )
 
 
 @app.route("/logout", methods=["GET", "POST"])
 def logout_page():
+    try:
+        home_ws_id = int(session.get("home_workspace_id") or session.get("workspace_id") or 1)
+    except (TypeError, ValueError):
+        home_ws_id = 1
+    ws_slug = (session.get("workspace_slug") or "").strip()
+    if home_ws_id > 1 and not ws_slug:
+        ws_slug = (db.get_workspace(home_ws_id).get("slug") or "").strip()
     _log_audit("logout", f"Déconnexion de {session.get('username', 'local')}")
     session.clear()
+    if home_ws_id > 1 and ws_slug:
+        return redirect(f"/app/{ws_slug}/login")
     return redirect("/login")
 
 
@@ -3256,8 +3367,14 @@ def api_list_workspaces():
     ws_id = _current_workspace_id()
     cur = db.get_workspace(ws_id)
     is_sa = _is_super_admin()
+    cur["login_url"] = (
+        f"{_public_base_url(ws_id)}/app/{cur['slug']}/login"
+        if ws_id > 1 and cur.get("slug")
+        else f"{_public_base_url(1)}/login"
+    )
     return jsonify({
         "current": cur,
+        "login_url": cur["login_url"],
         "items": db.list_workspaces() if is_sa else [cur],
         "is_super_admin": is_sa,
     })
@@ -3352,10 +3469,19 @@ def api_admin_status():
                         (session.get("username") or "",),
                     ).fetchall()
                 ]
+    ws_cur = db.get_workspace(ws_id)
+    ws_slug = (ws_cur.get("slug") or "").strip()
+    ws_login_url = (
+        f"{_public_base_url(ws_id)}/app/{ws_slug}/login"
+        if ws_id > 1 and ws_slug
+        else f"{_public_base_url(1)}/login"
+    )
     return jsonify({
         "auth_enabled": auth_on,
         "is_super_admin": is_sa,
         "workspace_id": ws_id,
+        "workspace_slug": ws_slug,
+        "login_url": ws_login_url,
         "current_user": {
             "username": session.get("username") or "local",
             "display_name": session.get("display_name") or "Mode Local",
@@ -3381,6 +3507,12 @@ def api_admin_add_user():
     now = datetime.now().isoformat(timespec="seconds")
     try:
         with db.get_conn() as conn:
+            dup = conn.execute(
+                "SELECT 1 FROM users WHERE COALESCE(workspace_id, 1) = ? AND LOWER(username) = ?",
+                (ws_id, username),
+            ).fetchone()
+            if dup:
+                return jsonify({"error": "Cet identifiant existe déjà dans votre espace."}), 400
             conn.execute(
                 "INSERT INTO users (username, display_name, role, password_hash, workspace_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (username, display_name, role, _hash_password(password), ws_id, now),
@@ -3388,7 +3520,7 @@ def api_admin_add_user():
         _log_audit("user_create", f"Utilisateur créé : {username} ({role}, WS#{ws_id})")
         return jsonify({"ok": True}), 201
     except Exception:
-        return jsonify({"error": "Cet identifiant existe déjà."}), 400
+        return jsonify({"error": "Cet identifiant existe déjà dans votre espace."}), 400
 
 
 @app.route("/api/admin/users/<int:uid>", methods=["DELETE"])
@@ -5827,11 +5959,6 @@ def api_public_signup():
     if not ver.get("valid"):
         return jsonify({"ok": False, "error": ver.get("error") or "Clé de licence invalide ou expirée."}), 400
 
-    with db.get_conn() as conn:
-        exists = conn.execute("SELECT 1 FROM users WHERE username = ?", (username,)).fetchone()
-        if exists:
-            return jsonify({"ok": False, "error": f"L'identifiant '{username}' est déjà utilisé."}), 409
-
     ws = db.create_workspace(name=company_name, plan=ver.get("plan") or "pro")
     now = datetime.now().isoformat(timespec="seconds")
     with db.get_conn() as conn:
@@ -5844,6 +5971,8 @@ def api_public_signup():
     if _get_setting("auth_enabled", "0") != "1":
         _set_setting("auth_enabled", "1")
 
+    base = _public_base_url(1)
+    login_url = f"{base}/app/{ws['slug']}/login"
     session.clear()
     session.permanent = True
     session["user_id"] = uid
@@ -5852,8 +5981,9 @@ def api_public_signup():
     session["role"] = "admin"
     session["workspace_id"] = int(ws["id"])
     session["home_workspace_id"] = int(ws["id"])
-    _log_audit("self_signup", f"Nouveau client SaaS '{company_name}' ({username}, WS#{ws['id']})")
-    return jsonify({"ok": True, "workspace": ws, "redirect": "/"}), 201
+    session["workspace_slug"] = ws.get("slug") or ""
+    _log_audit("self_signup", f"Nouveau client SaaS '{company_name}' ({username}, WS#{ws['id']}, /app/{ws['slug']}/login)")
+    return jsonify({"ok": True, "workspace": ws, "login_url": login_url, "redirect": "/"}), 201
 
 
 @app.route("/api/executive/director-wa", methods=["GET", "POST"])

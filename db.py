@@ -1144,11 +1144,15 @@ def init_db() -> None:
             """
             CREATE TABLE IF NOT EXISTS users (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                username TEXT UNIQUE NOT NULL,
+                username TEXT NOT NULL,
                 display_name TEXT DEFAULT '',
                 role TEXT DEFAULT 'admin',
                 password_hash TEXT NOT NULL,
-                created_at TEXT NOT NULL
+                workspace_id INTEGER NOT NULL DEFAULT 1,
+                phone TEXT DEFAULT '',
+                email TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                UNIQUE(workspace_id, username)
             )
             """
         )
@@ -3486,6 +3490,42 @@ def init_db() -> None:
         if "email" not in ucols:
             conn.execute("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''")
 
+        # Rebuild users table if legacy schema enforced global UNIQUE(username) instead of UNIQUE(workspace_id, username)
+        _u_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='users'"
+        ).fetchone()
+        _u_sql_norm = " ".join((_u_sql_row["sql"] or "").upper().split()) if _u_sql_row else ""
+        if "USERNAME TEXT UNIQUE" in _u_sql_norm or (
+            "UNIQUE(USERNAME)" in _u_sql_norm and "WORKSPACE_ID, USERNAME" not in _u_sql_norm
+        ):
+            conn.execute("ALTER TABLE users RENAME TO users_legacy_mt")
+            conn.execute(
+                """
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    username TEXT NOT NULL,
+                    display_name TEXT DEFAULT '',
+                    role TEXT DEFAULT 'admin',
+                    password_hash TEXT NOT NULL,
+                    workspace_id INTEGER NOT NULL DEFAULT 1,
+                    phone TEXT DEFAULT '',
+                    email TEXT DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    UNIQUE(workspace_id, username)
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO users (id, username, display_name, role, password_hash, workspace_id, phone, email, created_at)
+                SELECT id, username, COALESCE(display_name, ''), COALESCE(role, 'admin'), password_hash,
+                       COALESCE(workspace_id, 1), COALESCE(phone, ''), COALESCE(email, ''), created_at
+                FROM users_legacy_mt
+                """
+            )
+            conn.execute("DROP TABLE users_legacy_mt")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_users_ws_username ON users(workspace_id, username)")
+
         co_cols = {r["name"] for r in conn.execute("PRAGMA table_info(catalog_orders)").fetchall()}
         for col, ddl in (
             ("voucher_code", "TEXT DEFAULT ''"),
@@ -4098,6 +4138,23 @@ def get_workspace(workspace_id: int = 1) -> Dict[str, Any]:
             "plan": "enterprise",
             "onboarding_done": 0,
         }
+    d = dict(row)
+    d["imap_configured"] = bool(d.get("imap_host") and d.get("imap_username") and d.get("imap_password"))
+    d.pop("imap_password", None)
+    return d
+
+
+def get_workspace_by_slug(slug: str) -> Optional[Dict[str, Any]]:
+    s = (slug or "").strip().lower()
+    if not s:
+        return None
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM workspaces WHERE LOWER(slug) = ? LIMIT 1",
+            (s,),
+        ).fetchone()
+    if not row:
+        return None
     d = dict(row)
     d["imap_configured"] = bool(d.get("imap_host") and d.get("imap_username") and d.get("imap_password"))
     d.pop("imap_password", None)

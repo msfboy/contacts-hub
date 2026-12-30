@@ -228,7 +228,12 @@ def list_issued_licenses(limit: int = 200) -> list:
         rows = [
             dict(r)
             for r in conn.execute(
-                "SELECT * FROM issued_licenses ORDER BY id DESC LIMIT ?",
+                """
+                SELECT il.*, COALESCE(w.slug, '') AS workspace_slug, COALESCE(w.name, '') AS workspace_name
+                FROM issued_licenses il
+                LEFT JOIN workspaces w ON w.id = il.bound_workspace_id
+                ORDER BY il.id DESC LIMIT ?
+                """,
                 (limit,),
             ).fetchall()
         ]

@@ -112,8 +112,24 @@
       <div class="err" id="signupErr"></div>
     </form>
 
+    <div id="signupSuccessBox" style="display:none;margin-top:12px;">
+      <div style="background:#ecfdf5;border:1.5px solid #6ee7b7;border-radius:12px;padding:14px;margin-bottom:12px;">
+        <div style="font-weight:800;color:#065f46;font-size:15px;margin-bottom:6px;">🎉 Votre espace privé est prêt !</div>
+        <p style="margin:0 0 10px;font-size:13px;color:#047857;line-height:1.45;">
+          Enregistrez dès maintenant ce <strong>lien de connexion unique</strong> dans vos favoris et partagez-le uniquement à votre équipe.
+        </p>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input class="input" id="privateLoginUrlOut" readonly style="font-family:ui-monospace,monospace;font-size:12.5px;background:#fff;" />
+          <button type="button" id="copyPrivateLoginUrlBtn" style="white-space:nowrap;padding:11px 12px;border:0;border-radius:10px;background:#02283d;color:#facc15;font-weight:800;font-size:12.5px;cursor:pointer;">📋 Copier</button>
+        </div>
+        <div id="copyPrivateLoginStatus" style="font-size:12px;color:#065f46;font-weight:600;margin-top:6px;"></div>
+      </div>
+      <a id="openWorkspaceNowBtn" href="/" class="btn-primary" style="display:block;text-align:center;text-decoration:none;">🚀 Ouvrir mon Espace maintenant</a>
+    </div>
+
     <div class="footer">
-      Déjà client ? <a href="/login">Se connecter</a> · <a href="/landing#pricing">Voir les tarifs</a> · <a href="/license">Renouveler ma licence</a>
+      Déjà client ? Connectez-vous via le lien privé de votre entreprise (<code>/app/votre-entreprise/login</code>)<br />
+      <a href="/landing#pricing">Voir les tarifs</a> · <a href="/license">Renouveler ma licence</a>
     </div>
   </div>
 
@@ -139,11 +155,28 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) throw new Error(data.error || "Erreur d'activation.");
-        window.location.href = data.redirect || "/";
+        const privateUrl = data.login_url || window.location.origin + "/app/" + (data.workspace?.slug || "") + "/login";
+        document.getElementById("signupForm").style.display = "none";
+        const box = document.getElementById("signupSuccessBox");
+        document.getElementById("privateLoginUrlOut").value = privateUrl;
+        document.getElementById("openWorkspaceNowBtn").setAttribute("href", data.redirect || "/");
+        box.style.display = "block";
       } catch (ex) {
         err.textContent = ex.message;
         btn.disabled = false;
         btn.textContent = "✨ Activer & Ouvrir mon Espace SaaS";
+      }
+    });
+
+    document.getElementById("copyPrivateLoginUrlBtn")?.addEventListener("click", async () => {
+      const inp = document.getElementById("privateLoginUrlOut");
+      const st = document.getElementById("copyPrivateLoginStatus");
+      try {
+        await navigator.clipboard.writeText(inp.value);
+        st.textContent = "✅ Lien privé copié dans le presse-papiers !";
+      } catch {
+        inp.select();
+        st.textContent = "Sélectionnez et copiez le lien ci-dessus.";
       }
     });
   </script>

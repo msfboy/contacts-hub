@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Connexion — {{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}</title>
+  <title>{% if not_found %}Espace introuvable{% elif is_client_portal %}Connexion — {{ workspace.name if workspace and workspace.name else 'Espace Entreprise' }}{% else %}Connexion — {{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}{% endif %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
@@ -118,38 +118,55 @@
 </head>
 <body>
   <div class="card">
-    <div class="logo-header">
-      {% if workspace and workspace.logo_url %}
-        {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else (base_url or '') ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
-        <img src="{{ logo_src }}" alt="{{ workspace.name or 'MSF GROUP' }}" class="login-logo" onerror="this.style.display='none';document.getElementById('loginLogoFallback').style.display='grid';" />
-        <div id="loginLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
-      {% else %}
-        <div id="loginLogoFallback" class="logo-fallback">MSF</div>
-      {% endif %}
-      <div class="msf-pill">MSF GROUP · Learn. Innovate. Transform.</div>
-      <h1>{{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}</h1>
-      <p class="sub">Connexion à votre espace de pilotage sécurisé</p>
-    </div>
-
-    {% if error %}
-      <div class="err">{{ error }}</div>
-    {% endif %}
-
-    <form method="POST" action="/login">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      <label for="loginUsername">Identifiant</label>
-      <input id="loginUsername" type="text" name="username" required autofocus placeholder="admin" />
-      <label for="loginPwd">Mot de passe</label>
-      <div class="pwd-wrap">
-        <input id="loginPwd" type="password" name="password" required placeholder="••••••••" style="padding-right:38px;" />
-        <button type="button" class="pwd-toggle" id="togglePwdBtn" title="Afficher / masquer">👁️</button>
+    {% if not_found %}
+      <div class="logo-header">
+        <div class="logo-fallback" style="background:#fef2f2;border-color:#fca5a5;color:#b91c1c;">404</div>
+        <h1>Espace entreprise introuvable</h1>
+        <p class="sub">Le lien de connexion utilisé ne correspond à aucun espace actif. Vérifiez l'adresse transmise par votre administrateur.</p>
       </div>
-      <button type="submit" class="btn-submit">Se connecter</button>
-    </form>
+      <div class="err" style="text-align:center;">
+        Astuce : votre lien privé est de la forme <code>/app/nom-de-votre-entreprise/login</code>.
+      </div>
+      <a href="/landing" class="btn-submit" style="display:block;text-align:center;text-decoration:none;">Découvrir la plateforme</a>
+    {% else %}
+      {% set accent = workspace.primary_color if (is_client_portal and workspace and workspace.primary_color) else '#006e89' %}
+      {% set brand_label = (workspace.name if (workspace and workspace.name) else 'Espace Entreprise') if is_client_portal else (workspace.name if (workspace and workspace.name) else 'MSF GROUP') %}
+      {% set badge_initials = (brand_label[:3]|upper) if is_client_portal else 'MSF' %}
+      <div class="logo-header">
+        {% if workspace and workspace.logo_url %}
+          {% set logo_src = workspace.logo_url if workspace.logo_url.startswith(('http://', 'https://')) else (base_url or '') ~ (workspace.logo_url if workspace.logo_url.startswith('/') else '/' ~ workspace.logo_url) %}
+          <img src="{{ logo_src }}" alt="{{ brand_label }}" class="login-logo" onerror="this.style.display='none';document.getElementById('loginLogoFallback').style.display='grid';" />
+          <div id="loginLogoFallback" class="logo-fallback" style="display:none;{% if is_client_portal %}background:{{ accent }};border-color:{{ accent }};color:#ffffff;{% endif %}">{{ badge_initials }}</div>
+        {% else %}
+          <div id="loginLogoFallback" class="logo-fallback" {% if is_client_portal %}style="background:{{ accent }};border-color:{{ accent }};color:#ffffff;"{% endif %}>{{ badge_initials }}</div>
+        {% endif %}
+        <div class="msf-pill" {% if is_client_portal %}style="background:#e0f2fe;color:{{ accent }};"{% endif %}>
+          {% if is_client_portal %}{{ workspace.tagline if (workspace and workspace.tagline) else 'Espace Privé Sécurisé' }}{% else %}MSF GROUP · Learn. Innovate. Transform.{% endif %}
+        </div>
+        <h1>{{ brand_label }}</h1>
+        <p class="sub">Connexion à votre espace de pilotage sécurisé</p>
+      </div>
 
-    <div class="login-foot">
-      Accès réservé à l'équipe {{ workspace.name if workspace and workspace.name else 'MSF GROUP' }}
-    </div>
+      {% if error %}
+        <div class="err">{{ error }}</div>
+      {% endif %}
+
+      <form method="POST" action="{{ login_action or '/login' }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <label for="loginUsername">Identifiant</label>
+        <input id="loginUsername" type="text" name="username" required autofocus placeholder="admin" />
+        <label for="loginPwd">Mot de passe</label>
+        <div class="pwd-wrap">
+          <input id="loginPwd" type="password" name="password" required placeholder="••••••••" style="padding-right:38px;" />
+          <button type="button" class="pwd-toggle" id="togglePwdBtn" title="Afficher / masquer">👁️</button>
+        </div>
+        <button type="submit" class="btn-submit" {% if is_client_portal %}style="background:{{ accent }};"{% endif %}>Se connecter</button>
+      </form>
+
+      <div class="login-foot">
+        Accès privé réservé à l'équipe {{ brand_label }}
+      </div>
+    {% endif %}
   </div>
   <script>
     document.getElementById("togglePwdBtn")?.addEventListener("click", () => {
