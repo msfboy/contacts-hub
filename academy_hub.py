@@ -187,7 +187,7 @@ def save_cohort(workspace_id: int, data: Dict[str, Any], cohort_id: Optional[int
     if not code:
         code = f"COH-{secrets.token_hex(3).upper()}"
     course_name = (data.get("course_name") or title).strip()
-    center = (data.get("center") or "Avédji").strip() or "Avédji"
+    center = (data.get("center") or ("Avédji" if ws_id == 1 else "Principal")).strip() or ("Avédji" if ws_id == 1 else "Principal")
     inst = (data.get("instructor_name") or "").strip()
     sched = (data.get("schedule_label") or "").strip()
     start_d = (data.get("start_date") or _today()).strip()[:10]
@@ -585,9 +585,10 @@ def issue_certificate(
     email_sent = False
     if send_notifications:
         if enr.get("student_phone"):
+            ws_name_wa = ws.get("name") or "MSF GROUP"
             msg = (
                 f"🎓 *FÉLICITATIONS {enr['student_name'].split(' ')[0]} !*\n\n"
-                f"Votre *Certificat Officiel MSF GROUP* pour la formation *{enr.get('course_name') or enr.get('cohort_title')}* est prêt !\n"
+                f"Votre *Certificat Officiel {ws_name_wa}* pour la formation *{enr.get('course_name') or enr.get('cohort_title')}* est prêt !\n"
                 f"• N° Authentification : *{code}*\n"
                 f"• Télécharger / Imprimer en PDF :\n{cert_url}\n\n"
                 f"Bravo pour votre parcours !"

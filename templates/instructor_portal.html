@@ -58,10 +58,10 @@
     <div class="hero">
       {% set ws = portal.workspace or {} %}
       {% if ws.logo_url %}
-        <img src="{{ ws.logo_url }}" alt="{{ ws.name or 'MSF GROUP' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('ipLogoFallback').style.display='grid';" />
-        <div id="ipLogoFallback" class="logo-fallback" style="display:none;">MSF</div>
+        <img src="{{ ws.logo_url }}" alt="{{ ws.name or 'Espace Formation' }}" class="msf-logo" onerror="this.style.display='none';document.getElementById('ipLogoFallback').style.display='grid';" />
+        <div id="ipLogoFallback" class="logo-fallback" style="display:none;">{{ (ws.name or 'ESP')[:3]|upper }}</div>
       {% else %}
-        <div id="ipLogoFallback" class="logo-fallback">MSF</div>
+        <div id="ipLogoFallback" class="logo-fallback">{{ (ws.name or 'ESP')[:3]|upper }}</div>
       {% endif %}
       <div style="flex:1;min-width:220px;">
         <div class="over">{{ ws.name or 'MSF GROUP' }} · PORTAIL FORMATEUR</div>

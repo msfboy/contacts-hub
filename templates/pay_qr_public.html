@@ -73,10 +73,14 @@
       <div class="step"><strong>3️⃣ Confirmez ci-dessous</strong>Indiquez la référence reçue par SMS pour recevoir votre reçu officiel.</div>
     </div>
 
+    {% set pqr = get_payment_qr(workspace.id if workspace else 1) %}
+    {% set has_mixx = pqr and (pqr.mixx_qr_url or pqr.mixx_alias) %}
+    {% set has_flooz = pqr and (pqr.flooz_qr_url or pqr.flooz_alias) %}
+    {% if has_mixx or has_flooz %}
     <div class="qr-grid">
+      {% if has_mixx %}
       <div class="qr-card">
         <div class="qr-pill">MIXX BY YAS · TMoney (PI-SPI)</div>
-        {% set pqr = get_payment_qr(workspace.id if workspace else 1) %}
         {% if pqr.mixx_qr_url %}
         <img src="{{ pqr.mixx_qr_url }}" alt="QR Code paiement Mixx by Yas" class="qr-img" />
         {% endif %}
@@ -89,18 +93,31 @@
           {% if pqr.mixx_qr_url %}<a href="{{ pqr.mixx_qr_url }}" download="QR-Mixx-by-Yas.jpg" class="btn btn-light">⬇️ Télécharger</a>{% endif %}
         </div>
       </div>
+      {% endif %}
 
+      {% if has_flooz %}
       <div class="qr-card flooz">
         <div class="qr-pill">FLOOZ · Moov Money (PI-SPI)</div>
-        <img src="/static/payments/qr-flooz.jpg" alt="QR Code paiement Flooz" class="qr-img" />
-        <div style="font-size:16px;font-weight:800;color:var(--flooz);margin-top:12px;">Flooz PI-SPI Officiel</div>
-        <div class="alias-box">66b2ea38-5d83-4e84-b3d7-e7470b5407dc</div>
+        {% if pqr.flooz_qr_url %}
+        <img src="{{ pqr.flooz_qr_url }}" alt="QR Code paiement Flooz" class="qr-img" />
+        {% endif %}
+        <div style="font-size:16px;font-weight:800;color:var(--flooz);margin-top:12px;">{{ pqr.flooz_holder or 'Flooz PI-SPI' }}</div>
+        {% if pqr.flooz_alias %}
+        <div class="alias-box">{{ pqr.flooz_alias }}</div>
+        {% endif %}
         <div class="no-print" style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;">
-          <button type="button" class="btn btn-flooz" onclick="copyText('66b2ea38-5d83-4e84-b3d7-e7470b5407dc', this)">📋 Copier l'alias</button>
-          <a href="/static/payments/qr-flooz.jpg" download="MSF-GROUP-QR-Flooz.jpg" class="btn btn-light">⬇️ Télécharger</a>
+          {% if pqr.flooz_alias %}<button type="button" class="btn btn-flooz" onclick="copyText('{{ pqr.flooz_alias }}', this)">📋 Copier l'alias</button>{% endif %}
+          {% if pqr.flooz_qr_url %}<a href="{{ pqr.flooz_qr_url }}" download="QR-Flooz.jpg" class="btn btn-light">⬇️ Télécharger</a>{% endif %}
         </div>
       </div>
+      {% endif %}
     </div>
+    {% else %}
+    <div class="card" style="text-align:center;color:#475569;padding:28px;">
+      <strong>Aucun QR Code Mobile Money configuré pour cet espace.</strong><br/>
+      Configurez vos QR Codes Mixx by Yas / Flooz dans <em>Paramètres / Admin</em>.
+    </div>
+    {% endif %}
 
     <div class="no-print" style="text-align:center;margin-bottom:20px;">
       <button type="button" class="btn btn-light" onclick="window.print()">🖨️ Imprimer Chevalet Caisse (A4)</button>

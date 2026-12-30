@@ -375,9 +375,14 @@ def _get_csrf_token() -> str:
 
 @app.context_processor
 def _inject_csrf_token():
+    try:
+        ctx_ws = db.get_workspace(_public_ws_id())
+    except Exception:
+        ctx_ws = {"id": 1, "name": "ContactsHub", "slug": "", "logo_url": ""}
     return {
         "csrf_token": _get_csrf_token,
         "get_payment_qr": db.get_workspace_payment_qr,
+        "workspace": ctx_ws,
     }
 
 
@@ -2519,18 +2524,29 @@ def api_test_smtp():
         http_cfg = campaigns.get_http_mail_config(include_secret=False, workspace_id=ws_id)
         to_email = (http_cfg.get("from_email") or "").strip().lower()
     if not to_email:
-        with db.get_conn() as conn:
-            row = conn.execute("SELECT username FROM smtp_config WHERE id = 1").fetchone()
-            to_email = (row["username"] if row else "") or campaigns.DEFAULT_FROM_EMAIL
+        if ws_id > 1:
+            raw_ws_smtp = db.get_app_setting(f"smtp_cfg_ws_{ws_id}", "")
+            if raw_ws_smtp:
+                try:
+                    to_email = (json.loads(raw_ws_smtp).get("username") or "").strip().lower()
+                except Exception:
+                    to_email = ""
+            if not to_email:
+                return jsonify({"ok": False, "error": "Renseignez une adresse email de destination pour le test."}), 400
+        else:
+            with db.get_conn() as conn:
+                row = conn.execute("SELECT username FROM smtp_config WHERE id = 1").fetchone()
+                to_email = (row["username"] if row else "") or campaigns.DEFAULT_FROM_EMAIL
+    ws_name = (db.get_workspace(ws_id).get("name") or "ContactsHub").strip()
     res = campaigns.send_direct_email(
         to_email=to_email,
-        subject="✅ Test Email ContactsHub / MSF GROUP",
+        subject=f"✅ Test Email — {ws_name}",
         body=(
             "Bonjour,\n\n"
-            "Félicitations ! Votre passerelle d'envoi email ContactsHub (MSF GROUP) "
-            "est bien configurée et opérationnelle depuis Railway. 🚀"
+            "Félicitations ! Votre passerelle d'envoi email "
+            "est bien configurée et opérationnelle. 🚀"
         ),
-        to_name="MSF GROUP",
+        to_name=ws_name,
         workspace_id=ws_id,
     )
     if not res.get("ok"):
@@ -2705,11 +2721,11 @@ def api_send_campaign():
     if not subject or not body:
         return jsonify({"error": "Objet et message requis."}), 400
 
+    ws_id = _current_workspace_id()
     cfg_acc = campaigns._pick_smtp_account(workspace_id=ws_id)
     if not cfg_acc:
         return jsonify({"error": "Configurez d'abord votre envoi email (HTTPS Cloud ou SMTP)."}), 400
 
-    ws_id = _current_workspace_id()
     sel_ids: List[int] = []
     if isinstance(raw_selected_ids, list):
         for v in raw_selected_ids:
@@ -6166,7 +6182,8 @@ def public_event_page(slug: str):
         return "Événement introuvable", 404
     ref_code = (request.args.get("ref") or "").strip().upper()
     rep_code = (request.args.get("rep") or "").strip()[:60]
-    return render_template("event_page.html", event=ev, ref_code=ref_code, rep_code=rep_code)
+    ev_ws = db.get_workspace(int(ev.get("workspace_id") or 1))
+    return render_template("event_page.html", event=ev, workspace=ev_ws, ref_code=ref_code, rep_code=rep_code)
 
 
 @app.route("/api/events/<slug>/register", methods=["POST"])
@@ -8022,7 +8039,7 @@ def api_checkout_init():
         customer_name=(data.get("customer_name") or "").strip(),
         customer_email=(data.get("customer_email") or "").strip(),
         customer_phone=(data.get("customer_phone") or "").strip(),
-        description=(data.get("description") or "Paiement MSF GROUP").strip(),
+        description=(data.get("description") or f"Paiement {db.get_workspace(ws_id).get('name') or 'En ligne'}").strip(),
         base_url=_public_base_url(ws_id),
         provider=(data.get("provider") or "").strip() or None,
     )
@@ -8199,7 +8216,7 @@ def public_instructor_portal_page(cohort_code: str):
         limit=15,
         public_base_url=_public_base_url(ws_id),
     )
-    return render_template("instructor_portal.html", portal=portal, bulletins=bulletins)
+    return render_template("instructor_portal.html", portal=portal, bulletins=bulletins, workspace=db.get_workspace(ws_id))
 
 
 @app.route("/espace-formateur/<cohort_code>/bulletin", methods=["POST"])
@@ -8677,13 +8694,15 @@ def api_public_payment_declare():
     if not _check_rate_limit("pay_qr_declare", max_hits=20, window_sec=60):
         return jsonify({"ok": False, "error": "Trop de soumissions. Réessayez dans une minute."}), 429
     ws_id = _public_ws_id()
+    ws = db.get_workspace(ws_id)
+    ws_name = (ws.get("name") or ("MSF GROUP" if ws_id == 1 else "l'entreprise")).strip()
     data = request.get_json(force=True, silent=True) or {}
     payer_name = (data.get("payer_name") or "").strip()[:120]
     payer_phone = (data.get("payer_phone") or "").strip()[:40]
     operator = (data.get("operator") or "Mixx by Yas").strip()[:40]
     if operator not in ("Mixx by Yas", "Flooz"):
         operator = "Mixx by Yas"
-    label = (data.get("label") or "Paiement MSF GROUP").strip()[:160]
+    label = (data.get("label") or f"Paiement {ws_name}").strip()[:160]
     pay_ref = (data.get("payment_ref") or "").strip()[:80]
     try:
         amount = float(data.get("amount") or 0)
@@ -8726,7 +8745,7 @@ def api_public_payment_declare():
 
     _log_audit("qr_payment_declared", f"{decl_ref} {operator} {int(round(amount))} FCFA {payer_name} ({pay_ref or 'sans ref'})")
     wa_msg = (
-        f"Bonjour MSF GROUP, j'ai effectué un paiement par QR Code ({operator}).\n"
+        f"Bonjour {ws_name}, j'ai effectué un paiement par QR Code ({operator}).\n"
         f"• Déclaration : {decl_ref}\n"
         f"• Nom : {payer_name}\n"
         f"• Montant : {int(round(amount)):,} FCFA\n".replace(",", " ")
@@ -8735,7 +8754,12 @@ def api_public_payment_declare():
         + "Je vous joins la capture d'écran pour validation."
     )
     from urllib.parse import quote as _url_quote
-    wa_confirm_url = f"https://wa.me/22878261096?text={_url_quote(wa_msg)}"
+    if ws_id == 1:
+        wa_confirm_url = f"https://wa.me/22878261096?text={_url_quote(wa_msg)}"
+    else:
+        pqr = db.get_workspace_payment_qr(ws_id) or {}
+        digits = wa_client.normalize_digits(pqr.get("mixx_alias") or pqr.get("flooz_alias") or "")
+        wa_confirm_url = f"https://wa.me/{digits}?text={_url_quote(wa_msg)}" if len(digits) >= 8 else f"https://wa.me/?text={_url_quote(wa_msg)}"
     return jsonify({
         "ok": True,
         "declaration_ref": decl_ref,

@@ -657,7 +657,8 @@ def create_corporate_portal(workspace_id: int, payload: Dict[str, Any], public_b
     contact_name = (payload.get("contact_name") or "").strip()[:120]
     contact_email = (payload.get("contact_email") or "").strip().lower()[:140]
     contact_phone = wa_client.format_plus_phone(payload.get("contact_phone") or "") if payload.get("contact_phone") else ""
-    program_focus = (payload.get("program_focus") or "Formation Corporate MSF GROUP").strip()[:160]
+    ws_name = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "l'entreprise")).strip()
+    program_focus = (payload.get("program_focus") or f"Formation Corporate {ws_name}").strip()[:160]
     cohort_code = (payload.get("cohort_code") or "").strip().upper()[:40]
     notes = (payload.get("notes") or "").strip()[:500]
     token = secrets.token_urlsafe(10).replace("-", "").replace("_", "")[:16].upper()
@@ -865,16 +866,18 @@ def _build_bulletin_wa_url(b: Dict[str, Any], public_base_url: str = "") -> Dict
     base = _clean_base_url(public_base_url)
     b_url = f"{base}/bulletin/{b['token']}" if base else f"/bulletin/{b['token']}"
     parent_greet = f"Bonjour {b['parent_name']}" if b.get("parent_name") else "Bonjour chers parents"
+    ws_id_b = max(1, int(b.get("workspace_id") or 1))
+    ws_name_b = (db.get_workspace(ws_id_b).get("name") or ("MSF GROUP" if ws_id_b == 1 else "l'établissement")).strip()
     msg = (
         f"{parent_greet} 👋,\n\n"
-        f"Voici le *Bulletin Mensuel MSF GROUP* de *{b['student_name']}* "
+        f"Voici le *Bulletin Mensuel {ws_name_b}* de *{b['student_name']}* "
         f"pour le mois de *{b['month_label']}* :\n"
         f"• Séances suivies : *{b['sessions_attended']}/{b['sessions_total']}*\n"
         f"• Anglais Oral : *{b['oral_score']}/20*\n"
         f"• Participation & Devoirs : *{b['participation_score']}/20*\n"
         f"• Point fort : {b.get('strengths') or 'Bonne progression'}\n\n"
         f"📄 Consulter / télécharger le bulletin PDF :\n{b_url}\n\n"
-        f"Merci pour votre confiance — Équipe Pédagogique MSF GROUP."
+        f"Merci pour votre confiance — Équipe Pédagogique {ws_name_b}."
     )
     digits = wa_client.normalize_digits(b.get("parent_phone") or "")
     wa_url = f"https://wa.me/{digits}?text={urllib.parse.quote(msg)}" if digits else f"https://wa.me/?text={urllib.parse.quote(msg)}"
@@ -1177,6 +1180,9 @@ def build_sectoral_b2b_pitch(workspace_id: int, entry_id: int, public_base_url: 
     country = entry.get("country") or "Togo"
     loc = f"{city}, {country}".strip(", ")
 
+    ws_id_e = max(1, int(entry.get("workspace_id") or 1))
+    ws_name_e = (db.get_workspace(ws_id_e).get("name") or ("MSF GROUP" if ws_id_e == 1 else "Notre équipe")).strip()
+    addr_line = "\nAvédji Limousine, Lomé · Togo" if ws_id_e == 1 else ""
     whatsapp_pitch = (
         f"Bonjour la Direction de {entry['company_name']} 👋,\n\n"
         f"Nous accompagnons les acteurs du secteur *{entry['sector_label']}* ({loc}) "
@@ -1186,7 +1192,7 @@ def build_sectoral_b2b_pitch(workspace_id: int, entry_id: int, public_base_url: 
         f"(score /100 + estimation des heures & FCFA économisés) :\n"
         f"👉 {audit_url}\n\n"
         f"Souhaitez-vous que je vous partage aussi notre *{offer['offer_title']}* ?\n"
-        f"— MSF GROUP"
+        f"— {ws_name_e}"
     )
 
     email_subject = f"Diagnostic gratuit Anglais Pro & IA — {entry['company_name']} ({entry['sector_label']})"
@@ -1195,15 +1201,14 @@ def build_sectoral_b2b_pitch(workspace_id: int, entry_id: int, public_base_url: 
         f"Bonjour l'équipe dirigeante de {entry['company_name']},\n\n"
         f"Au sein du secteur {entry['sector_label']} ({loc}), beaucoup d'entreprises souhaitent "
         f"résoudre le même défi : {offer['pain_point']}.\n\n"
-        f"Chez MSF GROUP, nous avons conçu une approche pragmatique dédiée à votre métier — "
+        f"Chez {ws_name_e}, nous avons conçu une approche pragmatique dédiée à votre métier — "
         f"« {offer['offer_title']} » :\n{bullets}\n\n"
         f"Avant tout échange, vous pouvez réaliser gratuitement votre Diagnostic Express (2 minutes) "
         f"pour obtenir instantanément un mini-rapport PDF personnalisé (score de maturité /100 et estimation ROI) :\n"
         f"{audit_url}\n\n"
         f"Restant à votre écoute pour une restitution de 15 minutes à votre convenance.\n\n"
         f"Cordialement,\n"
-        f"La Direction B2B — MSF GROUP\n"
-        f"Avédji Limousine, Lomé · Togo"
+        f"La Direction B2B — {ws_name_e}{addr_line}"
     )
 
     pkg_price = float(offer["package_price_fcfa"])

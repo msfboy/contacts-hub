@@ -348,13 +348,14 @@ def submit_placement_test(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
         if wa_client.is_bridge_alive(ws_id):
             st = wa_client.bridge_get("/status", timeout=2.0, workspace_id=ws_id)
             if st.get("state") == "connected":
+                ws_name_gp = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "Notre équipe")).strip()
+                foot_gp = "\n\n📍 Passez à notre Masterclass Samedi 8h30 à Avédji Limousine (Wi-Fi offert) pour démarrer !" if ws_id == 1 else f"\n\nMerci pour votre participation — {ws_name_gp}"
                 msg = (
-                    f"🧠 *VOTRE BILAN DE NIVEAU — MSF GROUP*\n"
+                    f"🧠 *VOTRE BILAN DE NIVEAU — {ws_name_gp}*\n"
                     f"Bravo {name.split(' ')[0]} !\n"
                     f"• Niveau d'Anglais : *{en_level}* ({en_score}/6)\n"
                     f"• Profil IA & Numérique : *{ai_profile}*\n"
-                    f"• Parcours recommandé : *{recommended}*\n\n"
-                    f"📍 Passez à notre Masterclass Samedi 8h30 à Avédji Limousine (Wi-Fi offert) pour démarrer !"
+                    f"• Parcours recommandé : *{recommended}*{foot_gp}"
                 )
                 wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=10.0, workspace_id=ws_id)
     except Exception:
@@ -387,7 +388,8 @@ def issue_certificate(workspace_id: int, data: Dict[str, Any], public_base_url: 
     phone = wa_client.format_plus_phone(data.get("student_phone") or "") if (data.get("student_phone") or "").strip() else ""
     email = (data.get("student_email") or "").strip().lower()[:160]
     program = (data.get("program_title") or "").strip()[:180]
-    pole = (data.get("pole_label") or "MSF GROUP · Langues, IA & Automatisation").strip()[:120]
+    ws_name_cert = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "Programme Certifiant")).strip()
+    pole = (data.get("pole_label") or ("MSF GROUP · Langues, IA & Automatisation" if ws_id == 1 else f"{ws_name_cert} · Programme Certifiant")).strip()[:120]
     grade = (data.get("grade") or "Validé avec Mention").strip()[:80]
     issued_date = (data.get("issued_date") or datetime.now().strftime("%d/%m/%Y")).strip()[:20]
     if not student_name or not program:
@@ -698,7 +700,7 @@ def send_weekly_director_brief(workspace_id: int = 1) -> Dict[str, Any]:
             to_email=dir_email,
             subject=f"Briefing Hebdomadaire Scorpion — {ws.get('name') or 'MSF GROUP'}",
             body=html_body,
-            to_name="Direction MSF GROUP",
+            to_name=f"Direction {ws.get('name') or 'Direction'}",
             workspace_id=ws_id,
         )
         email_ok = bool(res_em.get("ok"))
@@ -742,11 +744,17 @@ def run_scheduled_autopilot_tick(workspace_id: int = 1) -> None:
                     "SELECT id, full_name, phone FROM contacts WHERE COALESCE(workspace_id, 1) = ? AND status IN ('followup', 'contacted') AND phone != '' ORDER BY lead_score DESC LIMIT 15",
                     (ws_id,),
                 ).fetchall()
+            ws_name_tick = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "Notre équipe")).strip()
             for r in rows:
                 first = (r["full_name"] or "").split(" ")[0] or "bonjour"
+                rem_txt = (
+                    f"Bonjour {first} 👋 Rappel : la *Masterclass Anglais & IA* de MSF GROUP démarre demain *Samedi à 8h30* à Avédji Limousine (100m Léo 2000, Wi-Fi + Pass Data offerts sur place). À demain !"
+                    if ws_id == 1
+                    else f"Bonjour {first} 👋 Rappel amical de *{ws_name_tick}* concernant votre rendez-vous / session de demain. À très bientôt !"
+                )
                 wa_client.bridge_post(
                     "/send",
-                    {"phone": r["phone"], "text": f"Bonjour {first} 👋 Rappel : la *Masterclass Anglais & IA* de MSF GROUP démarre demain *Samedi à 8h30* à Avédji Limousine (100m Léo 2000, Wi-Fi + Pass Data offerts sur place). À demain !"},
+                    {"phone": r["phone"], "text": rem_txt},
                     timeout=8.0,
                     workspace_id=ws_id,
                 )

@@ -403,7 +403,7 @@ def send_unpaid_reminder_wa(
         f"• Moyens acceptés : TMoney, Flooz, Espèces ou Virement.{pay_line}\n"
         f"Dès réception de votre règlement, nous vous transmettrons immédiatement votre reçu officiel signé ici sur WhatsApp. Merci ! 🙏"
     )
-    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0, workspace_id=max(1, int(p.get("workspace_id") or 1)))
+    res = wa_client.bridge_post("/send", {"phone": phone, "text": msg}, timeout=15.0, workspace_id=max(1, int(workspace_id or 1)))
     if not res.get("ok"):
         return {"ok": False, "error": res.get("error") or "WhatsApp non connecté."}
     return {"ok": True}
@@ -570,7 +570,7 @@ def create_gateway_checkout(
     customer_name: str = "",
     customer_email: str = "",
     customer_phone: str = "",
-    description: str = "Paiement MSF GROUP",
+    description: str = "",
     base_url: str = "",
     provider: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -592,6 +592,7 @@ def create_gateway_checkout(
         prov = cfg.get("provider") or "custom_link"
     order_ref = (ref or f"PAY-{datetime.now().strftime('%Y%m%d')}-{secrets.token_hex(3).upper()}").strip()[:80]
     ws = db.get_workspace(ws_id)
+    description = (description or f"Paiement {ws.get('name') or 'En ligne'}").strip()
     pub = (base_url or ws.get("public_base_url") or "").strip().rstrip("/") or "https://web-production-c827d2f7.up.railway.app"
     notify_url = f"{pub}/api/webhooks/gateway/{prov}?ws={ws_id}&secret={quote_plus(cfg.get('webhook_secret') or '')}"
     return_url = f"{pub}/catalogue?paid_ref={quote_plus(order_ref)}"
@@ -665,7 +666,7 @@ def create_gateway_checkout(
                         "channels": "ALL",
                         "customer_name": fname,
                         "customer_surname": lname,
-                        "customer_email": customer_email or "client@msfgroup.tg",
+                        "customer_email": customer_email or ("client@msfgroup.tg" if ws_id == 1 else f"client@{ws.get('slug') or 'client'}.local"),
                         "customer_phone_number": customer_phone or "+22890000000",
                     },
                     timeout=15,

@@ -400,8 +400,9 @@ def apply_ambassador(data: Dict[str, Any], workspace_id: int = 1, public_base_ur
     tok = make_cba_token(cba_code, ws_id)
     links = build_cba_links(cba_code, public_base_url, tok, ws_id)
 
+    ws_name = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "Notre réseau")).strip()
     welcome_msg = (
-        f"🎉 *Bienvenue dans le réseau MSF GROUP — Campus Business Ambassadors (CBA) !*\n\n"
+        f"🎉 *Bienvenue dans le réseau {ws_name} — Ambassadeurs (CBA) !*\n\n"
         f"Bonjour *{full_name}*,\n"
         f"Votre candidature est enregistrée automatiquement :\n"
         f"🪪 *Votre Code Officiel :* `{cba_code}`\n"
@@ -426,7 +427,7 @@ def apply_ambassador(data: Dict[str, Any], workspace_id: int = 1, public_base_ur
         try:
             r_em = campaigns.send_direct_email(
                 to_email=email,
-                subject=f"Bienvenue CBA MSF GROUP — Votre code officiel {cba_code}",
+                subject=f"Bienvenue CBA {ws_name} — Votre code officiel {cba_code}",
                 body=welcome_msg,
                 to_name=full_name,
                 workspace_id=ws_id,
@@ -972,22 +973,32 @@ def get_cba_admin_overview(workspace_id: int = 1, public_base_url: str = "") -> 
         m["reached"] = recruited_n >= m["target"]
         m["pct"] = min(100.0, round((recruited_n / max(1, m["target"])) * 100.0, 1))
 
-    join_url = f"{base}/cba/rejoindre"
-    flyer_path = "/static/flyers/cba-ambassadors.jpg"
-    flyer_url = f"{base}{flyer_path}"
-    recruitment_pitch = (
-        f"🚀 *JOB ÉTUDIANT — 500 CAMPUS BUSINESS AMBASSADORS (MSF GROUP)*\n"
-        f"Développez vos compétences business et générez des revenus avec *MSF GROUP* à Lomé !\n\n"
-        f"🎯 *Mission :* Faire connaître les formations MSF GROUP (Anglais, Informatique, IA & Automatisation), identifier les besoins et orienter les prospects vers le centre.\n"
-        f"👤 *Profil :* Étudiants, jeunes diplômés ou jeunes pros motivés et à l'aise à l'oral.\n\n"
-        f"🎁 *Vos Avantages :*\n"
-        f"• ✅ Formation commerciale offerte (2 jours)\n"
-        f"• 💰 Commissions : *1 000 à 5 000 FCFA / vente validée*\n"
-        f"• 🏆 Coaching, code ambassadeur unique (CBA), réseau & primes mensuelles\n"
-        f"• 🆓 Candidature *100 % gratuite*, sans frais d'entrée ni obligation d'achat (compatible études)\n\n"
-        f"📝 *Postulez en 1 minute et recevez immédiatement votre Code CBA :*\n{join_url}\n"
-        f"📞 *Infos / WhatsApp :* {cfg.get('official_whatsapp')} · 📍 *Lieu :* {cfg.get('official_address')}"
-    )
+    ws_name_dash = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "Notre réseau")).strip()
+    join_url = f"{base}/cba/rejoindre" if ws_id == 1 else f"{base}/c/{db.get_workspace(ws_id).get('slug') or ws_id}/cba/rejoindre"
+    flyer_path = "/static/flyers/cba-ambassadors.jpg" if ws_id == 1 else ""
+    flyer_url = f"{base}{flyer_path}" if flyer_path else ""
+    if ws_id == 1:
+        recruitment_pitch = (
+            f"🚀 *JOB ÉTUDIANT — 500 CAMPUS BUSINESS AMBASSADORS (MSF GROUP)*\n"
+            f"Développez vos compétences business et générez des revenus avec *MSF GROUP* à Lomé !\n\n"
+            f"🎯 *Mission :* Faire connaître les formations MSF GROUP (Anglais, Informatique, IA & Automatisation), identifier les besoins et orienter les prospects vers le centre.\n"
+            f"👤 *Profil :* Étudiants, jeunes diplômés ou jeunes pros motivés et à l'aise à l'oral.\n\n"
+            f"🎁 *Vos Avantages :*\n"
+            f"• ✅ Formation commerciale offerte (2 jours)\n"
+            f"• 💰 Commissions : *1 000 à 5 000 FCFA / vente validée*\n"
+            f"• 🏆 Coaching, code ambassadeur unique (CBA), réseau & primes mensuelles\n"
+            f"• 🆓 Candidature *100 % gratuite*, sans frais d'entrée ni obligation d'achat (compatible études)\n\n"
+            f"📝 *Postulez en 1 minute et recevez immédiatement votre Code CBA :*\n{join_url}\n"
+            f"📞 *Infos / WhatsApp :* {cfg.get('official_whatsapp')} · 📍 *Lieu :* {cfg.get('official_address')}"
+        )
+    else:
+        recruitment_pitch = (
+            f"🚀 *PROGRAMME AMBASSADEURS — {ws_name_dash}*\n"
+            f"Développez vos compétences commerciales et générez des commissions avec *{ws_name_dash}* !\n\n"
+            f"🎯 *Mission :* Recommander nos offres, identifier les besoins et orienter les prospects.\n"
+            f"📝 *Postulez en 1 minute et recevez votre code ambassadeur :*\n{join_url}"
+            + (f"\n📞 *Infos / WhatsApp :* {cfg.get('official_whatsapp')}" if cfg.get("official_whatsapp") else "")
+        )
 
     return {
         "kpis": {

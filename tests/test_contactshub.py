@@ -4069,8 +4069,9 @@ class ContactsHubTestSuite(unittest.TestCase):
             c_vip = conn.execute("SELECT id FROM contacts WHERE email = 'attio.vip@entreprise-togo.tg'").fetchone()
             c_cool = conn.execute("SELECT id FROM contacts WHERE email = 'attio.cool@entreprise-togo.tg'").fetchone()
             cid_vip, cid_cool = int(c_vip["id"]), int(c_cool["id"])
-            old_ts = "2026-10-01T10:00:00"
-            now_ts = "2026-12-11T10:00:00"
+            from datetime import datetime, timedelta
+            old_ts = (datetime.now() - timedelta(days=70)).isoformat(timespec="seconds")
+            now_ts = datetime.now().isoformat(timespec="seconds")
             conn.execute(
                 "INSERT INTO whatsapp_messages (wa_msg_id, jid, phone, contact_id, from_me, body, sent_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, ?)",
                 ("attio_m1", "22890887766@s.whatsapp.net", "+22890887766", cid_vip, "Je veux inscrire 2 personnes", now_ts, now_ts),
@@ -5903,6 +5904,7 @@ class ContactsHubTestSuite(unittest.TestCase):
         csrf_o = _csrf_for(owner)
 
         # Ensure owner account on WS#1 exists
+        app_mod._RATE_BUCKETS.clear()
         with app_mod.db.get_conn() as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO users (username, display_name, role, password_hash, workspace_id, created_at) "
@@ -6591,13 +6593,36 @@ class ContactsHubTestSuite(unittest.TestCase):
                 ws_id,
             )
 
-        # 3. Public pages /avis and /cba/rejoindre render client brand with zero MSF GROUP / cba-ambassadors.jpg
+        # 3. Public pages /avis, /cba/rejoindre, /c/<slug>/payer, /c/<slug>/catalogue render client brand with zero owner leaks
         anon = app_mod.app.test_client()
-        for pub in (f"/avis?ws={ws_slug}", f"/cba/rejoindre?ws={ws_slug}"):
-            html = anon.get(pub).get_data(as_text=True)
+        for pub in (f"/avis?ws={ws_slug}", f"/cba/rejoindre?ws={ws_slug}", f"/c/{ws_slug}/payer", f"/c/{ws_slug}/catalogue"):
+            r_pub = anon.get(pub, follow_redirects=True)
+            self.assertEqual(r_pub.status_code, 200, pub)
+            html = r_pub.get_data(as_text=True)
             self.assertIn("Agence Horizon T71", html, pub)
             self.assertNotIn("MSF GROUP", html, pub)
             self.assertNotIn("cba-ambassadors.jpg", html, pub)
+            self.assertNotIn("qr-mixx-by-yas.jpg", html, pub)
+            self.assertNotIn("qr-flooz.jpg", html, pub)
+            self.assertNotIn("66b2ea38-5d83-4e84-b3d7-e7470b5407dc", html, pub)
+            self.assertNotIn("22878261096", html, pub)
+            self.assertNotIn("YAO OSSENTINI", html, pub)
+
+        # 4. Public payment declaration on client workspace never routes to owner WhatsApp or brand
+        r_decl = anon.post(
+            f"/api/public/payment-declare?ws={ws_slug}",
+            json={"payer_name": "Client Decl", "payer_phone": "+22890998877", "amount": 5000, "operator": "Flooz"},
+        )
+        self.assertEqual(r_decl.status_code, 201)
+        wa_confirm = r_decl.get_json().get("wa_confirm_url") or ""
+        self.assertNotIn("22878261096", wa_confirm)
+        self.assertNotIn("MSF%20GROUP", wa_confirm)
+        self.assertNotIn("MSF+GROUP", wa_confirm)
+
+        # 5. Client SMTP test without configured email returns 400 (never falls back to owner Gmail)
+        r_smtp_test = cli.post("/api/smtp/test", headers=csrf_c, json={})
+        self.assertEqual(r_smtp_test.status_code, 400)
+        self.assertNotIn("micro.optima", r_smtp_test.get_data(as_text=True))
 
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")

@@ -3130,9 +3130,13 @@ $("switchToGasBtn")?.addEventListener("click", () => {
   toast("Relais Gmail Apps Script sélectionné ! Copiez le code, déployez-le et collez l'URL.", "success");
 });
 
+const _isOwnerWs = () => !state.workspace || Number(state.workspace.id || 1) === 1;
+
 $("copyGasScriptBtn")?.addEventListener("click", async () => {
-  const secretHint = ($("httpMailApiKey")?.value || "").trim() || "MSF_SECRET_2026";
-  const code = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents || "{}");\n  if (d.secret !== "${secretHint}") return ContentService.createTextOutput(JSON.stringify({ok:false,error:"Secret invalide"})).setMimeType(ContentService.MimeType.JSON);\n  var opts = { htmlBody: d.html || d.text, name: d.from_name || "MSF GROUP", replyTo: d.reply_to || "" };\n  if (d.attachments && d.attachments.length) {\n    opts.attachments = d.attachments.map(function(a){ return Utilities.newBlob(Utilities.base64Decode(a.contentBase64), a.mimeType || "application/octet-stream", a.filename || "flyer"); });\n  }\n  GmailApp.sendEmail(d.to, d.subject, d.text || "", opts);\n  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);\n}`;
+  const brand = _isOwnerWs() ? "MSF GROUP" : (state.workspace?.name || "Mon Entreprise");
+  const defSecret = _isOwnerWs() ? "MSF_SECRET_2026" : "MON_SECRET_2026";
+  const secretHint = ($("httpMailApiKey")?.value || "").trim() || defSecret;
+  const code = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents || "{}");\n  if (d.secret !== "${secretHint}") return ContentService.createTextOutput(JSON.stringify({ok:false,error:"Secret invalide"})).setMimeType(ContentService.MimeType.JSON);\n  var opts = { htmlBody: d.html || d.text, name: d.from_name || "${brand.replace(/"/g, "")}", replyTo: d.reply_to || "" };\n  if (d.attachments && d.attachments.length) {\n    opts.attachments = d.attachments.map(function(a){ return Utilities.newBlob(Utilities.base64Decode(a.contentBase64), a.mimeType || "application/octet-stream", a.filename || "flyer"); });\n  }\n  GmailApp.sendEmail(d.to, d.subject, d.text || "", opts);\n  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);\n}`;
   try {
     await navigator.clipboard.writeText(code);
     toast("Code Google Apps Script (avec support Flyers/PDF) copié !", "success");
@@ -3150,8 +3154,8 @@ async function loadSmtp() {
     if ($("smtpFromName")) $("smtpFromName").value = cfg.from_name || "";
     const hm = cfg.http_mail || {};
     if ($("httpMailProvider")) $("httpMailProvider").value = hm.provider || "brevo";
-    if ($("httpMailFrom")) $("httpMailFrom").value = hm.from_email || cfg.username || "micro.optima.workshops@gmail.com";
-    if ($("httpMailFromName")) $("httpMailFromName").value = hm.from_name || cfg.from_name || "MSF GROUP";
+    if ($("httpMailFrom")) $("httpMailFrom").value = hm.from_email || cfg.username || (_isOwnerWs() ? "micro.optima.workshops@gmail.com" : "");
+    if ($("httpMailFromName")) $("httpMailFromName").value = hm.from_name || cfg.from_name || (_isOwnerWs() ? "MSF GROUP" : (state.workspace?.name || ""));
     if ($("httpMailWebhookUrl")) $("httpMailWebhookUrl").value = hm.webhook_url || "";
     if ($("httpMailApiKey")) {
       $("httpMailApiKey").value = "";
@@ -3176,8 +3180,8 @@ async function saveMailSettings(hideCard = true) {
     http_mail: {
       enabled: mode === "http",
       provider: $("httpMailProvider")?.value || "brevo",
-      from_email: ($("httpMailFrom")?.value || "").trim() || "micro.optima.workshops@gmail.com",
-      from_name: ($("httpMailFromName")?.value || "").trim() || "MSF GROUP",
+      from_email: ($("httpMailFrom")?.value || "").trim() || (_isOwnerWs() ? "micro.optima.workshops@gmail.com" : ""),
+      from_name: ($("httpMailFromName")?.value || "").trim() || (_isOwnerWs() ? "MSF GROUP" : (state.workspace?.name || "")),
       webhook_url: ($("httpMailWebhookUrl")?.value || "").trim(),
       api_key: ($("httpMailApiKey")?.value || "").trim(),
     },
@@ -3203,7 +3207,7 @@ $("saveSmtpBtn")?.addEventListener("click", async () => {
 });
 
 $("testSmtpBtn")?.addEventListener("click", async () => {
-  const defTo = ($("httpMailFrom")?.value || $("smtpUser")?.value || "micro.optima.workshops@gmail.com").trim();
+  const defTo = ($("httpMailFrom")?.value || $("smtpUser")?.value || (_isOwnerWs() ? "micro.optima.workshops@gmail.com" : "")).trim();
   const to = (window.prompt("Adresse email pour recevoir le test d'envoi :", defTo) || "").trim();
   if (!to) return;
   const btn = $("testSmtpBtn");
@@ -6062,6 +6066,13 @@ async function applyClientWhiteLabelGuard() {
 
   // Hide owner-specific presets & shortcuts
   $("loadMsfPresentationBtn")?.classList.add("hidden");
+  $("waQuickFlyerSelect")?.classList.add("hidden");
+  document.querySelectorAll('option[value*="cba-ambassadors"], option[value*="bootcamp-ia-anglais"], option[value*="msf-kid-program"], option[value*="program-aspire"]').forEach((opt) => opt.remove());
+  document.querySelectorAll("select option").forEach((opt) => {
+    if (/MSF|cba-ambassadors/i.test(opt.textContent || "") || /MSF|cba-ambassadors/i.test(opt.value || "")) {
+      opt.remove();
+    }
+  });
   document.querySelectorAll('[data-subtab="evt-scorpion"], a[href="/rejoindre-msf"], a[href="/scorpion/vouchers/print"]').forEach((el) => el.classList.add("hidden"));
   $("subtab-evt-scorpion")?.classList.add("hidden");
 
@@ -6081,10 +6092,10 @@ async function applyClientWhiteLabelGuard() {
   });
   document.querySelectorAll('option[value="transfer_to_agoe"]').forEach((opt) => { opt.textContent = "🚚 Transfert Site 1 → Site 2"; });
   document.querySelectorAll('option[value="transfer_to_avedji"]').forEach((opt) => { opt.textContent = "🚚 Transfert Site 2 → Site 1"; });
-  document.querySelectorAll("h1, h2, h3, th, .subtitle, .exec-kpi-sub, strong, button").forEach((el) => {
+  document.querySelectorAll("h1, h2, h3, th, .subtitle, .exec-kpi-sub, strong, button, code, p, span, label").forEach((el) => {
     if (el.children.length > 0) return;
     const t = el.textContent || "";
-    if (!/MSF|YAO OSSENTINI|71636346|Av[eé]dji|Ago[eè]/i.test(t)) return;
+    if (!/MSF|YAO OSSENTINI|71636346|66b2ea38|Av[eé]dji|Ago[eè]/i.test(t)) return;
     el.textContent = t
       .replace(/MSF'S English Learning Academy/gi, bizName)
       .replace(/MSF GROUP/gi, bizName)
@@ -6096,6 +6107,7 @@ async function applyClientWhiteLabelGuard() {
       .replace(/Av[eé]dji\s*·\s*Ago[eè]/gi, "Site 1 · Site 2")
       .replace(/YAO OSSENTINI MAWOUGNA/gi, "votre compte")
       .replace(/\+22871636346/g, "votre numéro")
+      .replace(/66b2ea38-5d83-4e84-b3d7-e7470b5407dc/gi, "votre alias Flooz")
       .replace(/MSF/g, bizName);
   });
 }

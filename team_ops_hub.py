@@ -436,7 +436,7 @@ def save_member(workspace_id: int, data: Dict[str, Any], member_id: Optional[int
     if not full_name:
         return {"ok": False, "error": "Le nom du membre est requis."}
 
-    role_title = (merged.get("role_title") or "Collaborateur MSF GROUP").strip()
+    role_title = (merged.get("role_title") or "Collaborateur").strip()
     role_key = (merged.get("role_key") or "custom").strip() or "custom"
     email = (merged.get("email") or "").strip().lower()
     phone = db.sanitize_phone(merged.get("phone") or "")

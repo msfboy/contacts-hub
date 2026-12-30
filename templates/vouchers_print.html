@@ -73,12 +73,17 @@
         <span class="badge">{{ workspace.name or 'MSF GROUP' }} · CANAL {{ v.channel_tag }}{% if v.rep_username %} · {{ v.rep_username|upper }}{% endif %}</span>
         <div class="val">BON PRIVILÈGE {{ "{:,.0f}".format(v.value_amount or 15000).replace(",", " ") }} FCFA</div>
         <div class="perks">
+          {% if not workspace or workspace.id == 1 %}
           ✓ Réduction immédiate sur formation (Langues, IA, Python, PME)<br/>
           ✓ Valable sur les sessions du 11 Janvier 2027 + Bilan offert &amp; Bibliothèque<br/>
           ✓ BONUS : Accès Wi-Fi Haut Débit lors de votre visite au centre
+          {% else %}
+          ✓ Réduction immédiate valable chez <strong>{{ workspace.name or 'notre enseigne' }}</strong><br/>
+          ✓ Présentation du code ou scan QR requis avant expiration
+          {% endif %}
         </div>
         <div class="meta">
-          📍 Avédji Limousine (Carrefour Adroukpapé, face M. Thé) · Valable jusqu'au <strong>{{ v.expires_at or '14 jours' }}</strong>
+          {% if not workspace or workspace.id == 1 %}📍 Avédji Limousine (Carrefour Adroukpapé, face M. Thé) · {% endif %}Valable jusqu'au <strong>{{ v.expires_at or '14 jours' }}</strong>
         </div>
       </div>
       <div class="qr-card">

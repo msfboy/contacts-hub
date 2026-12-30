@@ -1029,7 +1029,8 @@ def tag_abm_account(domain: str, workspace_id: int = 1) -> Dict[str, Any]:
 
 
 def generate_abm_pitch(domain: str, workspace_id: int = 1) -> Dict[str, Any]:
-    detail = get_abm_account_detail(domain, workspace_id=workspace_id)
+    ws_id = max(1, int(workspace_id or 1))
+    detail = get_abm_account_detail(domain, workspace_id=ws_id)
     if not detail.get("ok"):
         return detail
     comp = detail["company_name"]
@@ -1038,23 +1039,39 @@ def generate_abm_pitch(domain: str, workspace_id: int = 1) -> Dict[str, Any]:
     lead_contact = contacts[0]
     first_n = (lead_contact.get("first_name") or lead_contact.get("full_name") or "").split(" ")[0]
     salut = f"Bonjour {first_n}," if first_n else f"Bonjour l'équipe {comp},"
-    subject = f"[{comp} × MSF GROUP] Proposition Programme Anglais Pro & IA Appliquée (Intra-Entreprise)"
-    email_body = (
-        f"{salut}\n\n"
-        f"Nous accompagnons déjà plusieurs équipes et cadres ({cnt} profil(s) identifiés au sein de {comp} sur votre domaine @{detail['domain']}) "
-        "dans la montée en compétences opérationnelle sur deux leviers stratégiques :\n\n"
-        "1. **Anglais Professionnel & Affaires (Pôle 1 & 3)** : prise de parole en réunion, négociation, emails exécutifs et préparation certifications — 100 % orienté métier.\n"
-        "2. **Productivité & Intelligence Artificielle Appliquée** : automatisation des rapports, présentations de direction et outils digitaux pour gagner 5 à 8 heures par semaine par collaborateur.\n\n"
-        f"Je vous propose un **Mini-Audit & Test de Niveau gratuit** pour un groupe pilote de 5 à 15 collaborateurs de {comp} (en présentiel dans vos locaux / à notre centre d'Avédji ou en visio).\n\n"
-        "Êtes-vous disponible cette semaine pour un échange de 15 minutes ?\n\n"
-        "Cordialement,\nMSF GROUP — Direction Partenariats B2B\nLomé · +228 98 06 89 85"
-    )
-    wa_body = (
-        f"{salut} 👋\n"
-        f"C'est MSF GROUP. Nous proposons pour les équipes de *{comp}* un programme pilote **Anglais Pro + Productivité IA** "
-        "(avec audit & test de niveau offerts).\n"
-        "Puis-je vous envoyer la plaquette synthétique B2B en 1 page ?"
-    )
+    ws_name = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "Notre équipe")).strip()
+    if ws_id == 1:
+        subject = f"[{comp} × MSF GROUP] Proposition Programme Anglais Pro & IA Appliquée (Intra-Entreprise)"
+        email_body = (
+            f"{salut}\n\n"
+            f"Nous accompagnons déjà plusieurs équipes et cadres ({cnt} profil(s) identifiés au sein de {comp} sur votre domaine @{detail['domain']}) "
+            "dans la montée en compétences opérationnelle sur deux leviers stratégiques :\n\n"
+            "1. **Anglais Professionnel & Affaires (Pôle 1 & 3)** : prise de parole en réunion, négociation, emails exécutifs et préparation certifications — 100 % orienté métier.\n"
+            "2. **Productivité & Intelligence Artificielle Appliquée** : automatisation des rapports, présentations de direction et outils digitaux pour gagner 5 à 8 heures par semaine par collaborateur.\n\n"
+            f"Je vous propose un **Mini-Audit & Test de Niveau gratuit** pour un groupe pilote de 5 à 15 collaborateurs de {comp} (en présentiel dans vos locaux / à notre centre d'Avédji ou en visio).\n\n"
+            "Êtes-vous disponible cette semaine pour un échange de 15 minutes ?\n\n"
+            "Cordialement,\nMSF GROUP — Direction Partenariats B2B\nLomé · +228 98 06 89 85"
+        )
+        wa_body = (
+            f"{salut} 👋\n"
+            f"C'est MSF GROUP. Nous proposons pour les équipes de *{comp}* un programme pilote **Anglais Pro + Productivité IA** "
+            "(avec audit & test de niveau offerts).\n"
+            "Puis-je vous envoyer la plaquette synthétique B2B en 1 page ?"
+        )
+    else:
+        subject = f"[{comp} × {ws_name}] Proposition de partenariat & accompagnement B2B"
+        email_body = (
+            f"{salut}\n\n"
+            f"Nous accompagnons les équipes professionnelles ({cnt} contact(s) identifié(s) au sein de {comp} sur @{detail['domain']}) "
+            f"avec les solutions de {ws_name}.\n\n"
+            "Êtes-vous disponible cette semaine pour un échange rapide de 15 minutes afin d'étudier vos priorités ?\n\n"
+            f"Cordialement,\n{ws_name} — Direction Partenariats B2B"
+        )
+        wa_body = (
+            f"{salut} 👋\n"
+            f"C'est {ws_name}. Nous serions ravis de vous présenter nos solutions dédiées aux équipes de *{comp}*.\n"
+            "Puis-je vous envoyer notre présentation synthétique en 1 page ?"
+        )
     return {
         "ok": True,
         "domain": detail["domain"],

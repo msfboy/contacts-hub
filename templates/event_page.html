@@ -304,22 +304,25 @@
               <input class="input" id="fPayRef" placeholder="Optionnel" />
             </div>
           </div>
+          {% set eqr = get_payment_qr(workspace.id if workspace else 1) %}
+          {% set e_has_qr = eqr and (eqr.mixx_qr_url or eqr.mixx_alias or eqr.flooz_qr_url or eqr.flooz_alias) %}
+          {% if e_has_qr %}
           <div id="evtQrPayBox" style="margin:4px 0 14px;padding:12px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;text-align:center;">
             <div id="evtQrMixx">
               <div style="font-size:11.5px;font-weight:800;color:#003B73;margin-bottom:6px;">📲 Scannez pour régler par Mixx by Yas (TMoney)</div>
-              <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
-              {% set eqr = get_payment_qr(workspace.id if workspace else 1) %}
-            {% if eqr and (eqr.mixx_holder or eqr.mixx_alias) %}
-            <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">{{ eqr.mixx_holder or workspace.name }}{% if eqr.mixx_alias %} · <code>{{ eqr.mixx_alias }}</code>{% endif %}</div>
-            {% endif %}
+              {% if eqr.mixx_qr_url %}<img src="{{ eqr.mixx_qr_url }}" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />{% endif %}
+              {% if eqr.mixx_holder or eqr.mixx_alias %}
+              <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">{{ eqr.mixx_holder or workspace.name }}{% if eqr.mixx_alias %} · <code>{{ eqr.mixx_alias }}</code>{% endif %}</div>
+              {% endif %}
             </div>
             <div id="evtQrFlooz" style="display:none;">
               <div style="font-size:11.5px;font-weight:800;color:#0B5D3B;margin-bottom:6px;">📲 Scannez pour régler par Flooz (Moov Money)</div>
-              <img src="/static/payments/qr-flooz.jpg" alt="QR Code Flooz" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
-              <div style="font-size:10.5px;color:#0B5D3B;word-break:break-all;margin-top:6px;"><code>66b2ea38-5d83-4e84-b3d7-e7470b5407dc</code></div>
+              {% if eqr.flooz_qr_url %}<img src="{{ eqr.flooz_qr_url }}" alt="QR Code Flooz" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />{% endif %}
+              {% if eqr.flooz_alias %}<div style="font-size:10.5px;color:#0B5D3B;word-break:break-all;margin-top:6px;"><code>{{ eqr.flooz_alias }}</code></div>{% endif %}
             </div>
-            <div style="margin-top:6px;font-size:11.5px;"><a href="/payer" target="_blank" rel="noopener" style="color:#006e89;font-weight:700;">Ouvrir les 2 QR Codes en grand ↗</a></div>
+            <div style="margin-top:6px;font-size:11.5px;"><a href="{% if workspace and workspace.id > 1 and workspace.slug %}/c/{{ workspace.slug }}/payer{% else %}/payer{% endif %}" target="_blank" rel="noopener" style="color:#006e89;font-weight:700;">Ouvrir les 2 QR Codes en grand ↗</a></div>
           </div>
+          {% endif %}
           <button type="submit" class="btn-gold" id="submitBtn">🚀 Réserver ma Place — {{ "{:,.0f}".format(stu_price).replace(",", " ") }} {{ event.currency }}</button>
           <div id="errBox" class="err"></div>
           {% if event.contact_phones %}

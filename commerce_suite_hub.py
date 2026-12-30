@@ -373,18 +373,21 @@ def _build_census_wa_payload(entry: Dict[str, Any], public_base_url: str = "") -
     offer_url = f"{base}/offre-gestion-commerce?{urllib.parse.urlencode(params)}"
     vmeta = _vertical_meta(btype)
     pack = PACK_BY_KEY.get(entry.get("recommended_pack") or "pro", COMMERCE_PACKS[1])
+    ws_id_e = max(1, int(entry.get("workspace_id") or 1))
+    ws_name_e = (db.get_workspace(ws_id_e).get("name") or ("MSF GROUP" if ws_id_e == 1 else "Notre équipe")).strip()
+    suite_label = "MSF Commerce Suite" if ws_id_e == 1 else f"{ws_name_e} — Suite de Gestion"
     greet = f"Bonjour {entry['owner_name']}" if entry.get("owner_name") else f"Bonjour la Direction de {entry['business_name']}"
     msg = (
         f"{greet} 👋,\n\n"
         f"Suite à notre échange pour *{entry['business_name']}* ({vmeta['short_label']}), "
-        f"voici la présentation complète de notre *Mini-Application de Gestion Clé en Main MSF Commerce Suite* :\n"
+        f"voici la présentation complète de notre *Mini-Application de Gestion Clé en Main {suite_label}* :\n"
         f"• Caisse rapide + reçus WhatsApp\n"
         f"• Gestion de stock & alertes rupture\n"
         f"• Fidélisation clients & relances WhatsApp\n"
         f"• Comptes simplifiés & rapports hebdo/mensuels automatiques\n\n"
         f"👉 Formule recommandée : *{pack['name']}* ({pack['setup_fmt']} mise en place)\n"
         f"📄 Découvrir l'offre & demander votre démo gratuite :\n{offer_url}\n\n"
-        f"— Équipe MSF GROUP"
+        f"— Équipe {ws_name_e}"
     )
     digits = wa_client.normalize_digits(entry.get("owner_phone") or "")
     wa_url = f"https://wa.me/{digits}?text={urllib.parse.quote(msg)}" if digits else f"https://wa.me/?text={urllib.parse.quote(msg)}"

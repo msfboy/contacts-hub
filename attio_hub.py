@@ -849,35 +849,49 @@ def generate_ai_contact_brief(cid: int, workspace_id: int = 1) -> Dict[str, Any]
     if not highlights:
         highlights.append(f"Score de qualification initial : {int(c.get('lead_score') or 0)}/100 · Canal prioritaire : {best_ch.upper()}.")
 
+    ws_id_c = max(1, int(c.get("workspace_id") or 1))
+    ws_name_c = (db.get_workspace(ws_id_c).get("name") or ("MSF GROUP" if ws_id_c == 1 else "notre équipe")).strip()
     if tier == "cooling":
         nba_title = "Réactiver la relation (En refroidissement)"
         nba_reason = "Des échanges existent déjà mais aucun contact récent n'a maintenu la dynamique."
-        draft = (
-            f"Bonjour {first_name} 👋, ici l'équipe MSF GROUP. Nous revenions prendre de vos nouvelles suite à nos derniers échanges "
-            "et vous partager nos nouvelles sessions pratiques (Home Tuition Kids, IA Recherche, Puériculture & Anglais). "
-            "Quel créneau vous conviendrait pour un point rapide de 5 minutes ?"
-        )
+        if ws_id_c == 1:
+            draft = (
+                f"Bonjour {first_name} 👋, ici l'équipe MSF GROUP. Nous revenions prendre de vos nouvelles suite à nos derniers échanges "
+                "et vous partager nos nouvelles sessions pratiques (Home Tuition Kids, IA Recherche, Puériculture & Anglais). "
+                "Quel créneau vous conviendrait pour un point rapide de 5 minutes ?"
+            )
+        else:
+            draft = (
+                f"Bonjour {first_name} 👋, ici l'équipe {ws_name_c}. Nous revenions prendre de vos nouvelles suite à nos derniers échanges. "
+                "Quel créneau vous conviendrait pour un point rapide de 5 minutes ?"
+            )
     elif status == "client" or spent > 0:
         nba_title = "Fidélisation & Vente Additionnelle (Client Actif)"
-        nba_reason = "Relation solide avec historique d'achat : idéal pour proposer une cohorte supérieure, un pack fratrie ou le réseau CBA."
-        draft = (
-            f"Bonjour {first_name} 🌟, merci pour votre confiance envers MSF GROUP ! "
-            "En tant que client privilégié, vous bénéficiez d'un tarif préférentiel sur nos prochaines formations certifiantes et du programme Ambassadeur CBA. "
-            "Souhaitez-vous que je vous envoie le programme ?"
-        )
+        nba_reason = "Relation solide avec historique d'achat : idéal pour proposer une offre complémentaire."
+        if ws_id_c == 1:
+            draft = (
+                f"Bonjour {first_name} 🌟, merci pour votre confiance envers MSF GROUP ! "
+                "En tant que client privilégié, vous bénéficiez d'un tarif préférentiel sur nos prochaines formations certifiantes et du programme Ambassadeur CBA. "
+                "Souhaitez-vous que je vous envoie le programme ?"
+            )
+        else:
+            draft = (
+                f"Bonjour {first_name} 🌟, merci pour votre confiance envers {ws_name_c} ! "
+                "En tant que client privilégié, souhaitez-vous découvrir nos prochaines offres et avantages réservés ?"
+            )
     elif int(c.get("lead_score") or 0) >= 65 or tier == "very_strong":
         nba_title = "Closing Prioritaire (Lead Chaud)"
         nba_reason = "Score élevé et signaux d'engagement favorables : proposer une réservation ferme aujourd'hui."
         draft = (
-            f"Bonjour {first_name} 🚀, pour faire suite à votre intérêt, il reste quelques places pour la prochaine session MSF GROUP. "
-            "Souhaitez-vous réserver votre place dès maintenant (Mobile Money TMoney/Flooz accepté) ou planifier un appel de 10 min ?"
+            f"Bonjour {first_name} 🚀, pour faire suite à votre intérêt, il reste quelques disponibilités chez {ws_name_c}. "
+            "Souhaitez-vous réserver dès maintenant ou planifier un appel de 10 min ?"
         )
     else:
         nba_title = "Premier Contact de Qualification"
-        nba_reason = "Peu ou pas d'historique direct : engager la conversation avec un test gratuit ou le catalogue."
+        nba_reason = "Peu ou pas d'historique direct : engager la conversation avec une offre découverte."
         draft = (
-            f"Bonjour {first_name} 👋, ici MSF GROUP à Lomé. "
-            "Souhaitez-vous recevoir notre catalogue officiel ou réserver un test de niveau gratuit de 15 minutes ?"
+            f"Bonjour {first_name} 👋, ici {ws_name_c}. "
+            "Souhaitez-vous recevoir notre catalogue officiel ou planifier un échange rapide de 15 minutes ?"
         )
 
     return {

@@ -57,25 +57,40 @@
     <span class="gold-pill">👑 BON PRIVILÈGE OFFICIEL · 15 000 FCFA · CANAL {{ code_display }}</span>
     <h1>{{ workspace.name or 'MSF GROUP' }} — Pass Découverte VIP</h1>
     <p class="sub">
+      {% if not workspace or workspace.id == 1 %}
       Rentrée &amp; Sessions du <strong>11 Janvier 2027</strong> · Avédji Limousine (Carrefour Adroukpapé, en face de Monsieur Thé) · Valable 14 jours
+      {% else %}
+      Offre Privilège officielle — <strong>{{ workspace.name or 'Espace Entreprise' }}</strong> · Valable 14 jours
+      {% endif %}
       {% if rep_code %}<br/><strong style="color:#006e89;">🤝 Invité par : {{ rep_code }}</strong>{% endif %}
     </p>
     <div class="perks">
+      {% if not workspace or workspace.id == 1 %}
       <div>✅ <strong>Réduction immédiate de 15 000 FCFA</strong> sur votre inscription aux <strong>sessions du 11 Janvier 2027</strong> (Langues, IA, Bureautique ou Python)</div>
       <div>✅ <strong>1 Bilan d'orientation gratuit + Session Découverte</strong> offerte au centre</div>
       <div>✅ <strong>BONUS : Accès Bibliothèque + Wi-Fi Haut Débit</strong> débloqués lors de votre passage au centre à Avédji Limousine</div>
+      {% else %}
+      <div>✅ <strong>Réduction immédiate de {{ "{:,.0f}".format(voucher.value_amount if voucher else 15000).replace(",", " ") }} FCFA</strong> valable chez <strong>{{ workspace.name }}</strong></div>
+      <div>✅ <strong>1 Bilan / échange de découverte gratuit</strong> avec notre équipe</div>
+      {% endif %}
     </div>
 
     {% if voucher %}
       <div class="ok-box">
         <h3 style="margin:0 0 8px;">🎉 Bon {{ voucher.code }} activé !</h3>
         <p style="margin:0 0 10px;font-size:13.5px;">
-          Merci <strong>{{ voucher.holder_name }}</strong> ! Vous venez de recevoir votre confirmation WhatsApp.
-          Présentez le code <strong>{{ voucher.code }}</strong> à l'accueil d'Avédji Limousine avant le <strong>{{ voucher.expires_at }}</strong> pour finaliser votre inscription aux <strong>sessions du 11 Janvier 2027</strong> et profiter de votre bilan gratuit sur place.
+          Merci <strong>{{ voucher.holder_name }}</strong> !
+          {% if not workspace or workspace.id == 1 %}
+          Vous venez de recevoir votre confirmation WhatsApp. Présentez le code <strong>{{ voucher.code }}</strong> à l'accueil d'Avédji Limousine avant le <strong>{{ voucher.expires_at }}</strong> pour finaliser votre inscription aux <strong>sessions du 11 Janvier 2027</strong> et profiter de votre bilan gratuit sur place.
+          {% else %}
+          Présentez le code <strong>{{ voucher.code }}</strong> auprès de <strong>{{ workspace.name }}</strong> avant le <strong>{{ voucher.expires_at }}</strong> pour bénéficier de votre avantage.
+          {% endif %}
         </p>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <a href="/rdv{% if voucher.rep_username %}?rep={{ voucher.rep_username }}{% endif %}" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#02283d;color:#facc15;font-weight:800;text-decoration:none;font-size:13px;">📅 Bloquer mon créneau au centre</a>
+          <a href="{% if workspace and workspace.id > 1 and workspace.slug %}/c/{{ workspace.slug }}/rdv{% else %}/rdv{% endif %}{% if voucher.rep_username %}?rep={{ voucher.rep_username }}{% endif %}" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#02283d;color:#facc15;font-weight:800;text-decoration:none;font-size:13px;">📅 Bloquer mon créneau</a>
+          {% if not workspace or workspace.id == 1 %}
           <a href="/f/rentree-11-janvier-2027{% if voucher.rep_username %}?rep={{ voucher.rep_username }}{% endif %}" style="display:inline-block;padding:10px 14px;border-radius:10px;background:#006e89;color:#ffffff;font-weight:800;text-decoration:none;font-size:13px;">📝 S'inscrire aux sessions du 11 Janvier</a>
+          {% endif %}
         </div>
       </div>
     {% else %}

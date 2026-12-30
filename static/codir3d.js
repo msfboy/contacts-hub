@@ -186,7 +186,7 @@
     ctx.fillText("COMITÉ DE DIRECTION (CODIR) · PLAN D'ACTION STRATÉGIQUE", 34, 34);
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 28px 'Plus Jakarta Sans', Inter, Segoe UI, sans-serif";
-    ctx.fillText((strat.title || "Plan Stratégique MSF GROUP").slice(0, 56), 34, 68);
+    ctx.fillText((strat.title || "Plan Stratégique").slice(0, 56), 34, 68);
 
     // Mode pill on right
     const modeLabels = {

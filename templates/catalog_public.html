@@ -233,7 +233,7 @@
         <div id="oCartSummary" style="font-size:12px;color:#3b5566;margin-top:6px;"></div>
         <div id="oTotalPreview" style="font-size:13px;font-weight:700;color:#0f766e;margin-top:6px;"></div>
         <div id="addrWrap">
-          <label>Adresse de livraison ou Retrait Avédji (Livre Physique)</label>
+          <label>{% if not workspace or workspace.id == 1 %}Adresse de livraison ou Retrait Avédji (Livre Physique){% else %}Adresse de livraison ou retrait{% endif %}</label>
           <input id="oAddr" placeholder="{% if not workspace or workspace.id == 1 %}Ex: Retrait Avédji Limousine / Livraison Lomé{% else %}Adresse de retrait ou de livraison{% endif %}" />
         </div>
         <label>Mode de règlement</label>
@@ -242,22 +242,25 @@
           <option value="Flooz">Flooz (Moov Money)</option>
           <option value="Espèces au centre">{% if not workspace or workspace.id == 1 %}Espèces à Avédji Limousine{% else %}Espèces sur place{% endif %}</option>
         </select>
+        {% set cqr = get_payment_qr(workspace.id if workspace else 1) %}
+        {% set c_has_qr = cqr and (cqr.mixx_qr_url or cqr.mixx_alias or cqr.flooz_qr_url or cqr.flooz_alias) %}
+        {% if c_has_qr %}
         <div id="oQrPayBox" style="margin:10px 0 6px;padding:12px;background:#f8fafc;border:1.5px solid #cbd5e1;border-radius:12px;text-align:center;">
           <div id="oQrMixx">
             <div style="font-size:11px;font-weight:800;color:#003B73;margin-bottom:6px;">📲 Scannez pour payer via Mixx by Yas (TMoney)</div>
-            <img src="/static/payments/qr-mixx-by-yas.jpg" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
-            {% set cqr = get_payment_qr(workspace.id if workspace else 1) %}
-            {% if cqr and (cqr.mixx_holder or cqr.mixx_alias) %}
+            {% if cqr.mixx_qr_url %}<img src="{{ cqr.mixx_qr_url }}" alt="QR Code Mixx by Yas" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />{% endif %}
+            {% if cqr.mixx_holder or cqr.mixx_alias %}
             <div style="font-size:11.5px;font-weight:700;color:#003B73;margin-top:6px;">{{ cqr.mixx_holder or workspace.name }}{% if cqr.mixx_alias %} · <code>{{ cqr.mixx_alias }}</code>{% endif %}</div>
             {% endif %}
           </div>
           <div id="oQrFlooz" style="display:none;">
             <div style="font-size:11px;font-weight:800;color:#0B5D3B;margin-bottom:6px;">📲 Scannez pour payer via Flooz (Moov Money)</div>
-            <img src="/static/payments/qr-flooz.jpg" alt="QR Code Flooz" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />
-            <div style="font-size:10.5px;color:#0B5D3B;word-break:break-all;margin-top:6px;"><code>66b2ea38-5d83-4e84-b3d7-e7470b5407dc</code></div>
+            {% if cqr.flooz_qr_url %}<img src="{{ cqr.flooz_qr_url }}" alt="QR Code Flooz" style="width:180px;max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0;margin:0 auto;display:block;background:#fff;" />{% endif %}
+            {% if cqr.flooz_alias %}<div style="font-size:10.5px;color:#0B5D3B;word-break:break-all;margin-top:6px;"><code>{{ cqr.flooz_alias }}</code></div>{% endif %}
           </div>
-          <div style="margin-top:6px;font-size:11px;"><a href="/payer" target="_blank" rel="noopener" style="color:#006e89;font-weight:700;">Ouvrir les 2 QR Codes en grand ↗</a></div>
+          <div style="margin-top:6px;font-size:11px;"><a href="{% if workspace and workspace.id > 1 and workspace.slug %}/c/{{ workspace.slug }}/payer{% else %}/payer{% endif %}" target="_blank" rel="noopener" style="color:#006e89;font-weight:700;">Ouvrir les 2 QR Codes en grand ↗</a></div>
         </div>
+        {% endif %}
         <label>Réf. Transaction (optionnel)</label>
         <input id="oPayRef" placeholder="Si déjà payé" />
         <button type="submit" class="btn btn-gold" style="width:100%;margin-top:16px;" id="oSubmitBtn">✅ Valider ma commande</button>

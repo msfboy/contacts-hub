@@ -43,7 +43,7 @@
           <option value="Accueil &amp; Assistance">Accueil &amp; Assistance Clientèle</option>
         </select>
         <label>Zone géographique préférée</label>
-        <input type="text" id="candZone" value="Lomé — Avédji / Agoè" />
+        <input type="text" id="candZone" value="{% if not workspace or workspace.id == 1 %}Lomé — Avédji / Agoè{% endif %}" placeholder="Votre ville / quartier" />
         <label>Expérience &amp; motivations</label>
         <textarea id="candExp" rows="3" placeholder="Présentez brièvement votre parcours..."></textarea>
         <button type="submit">🚀 Envoyer ma candidature</button>

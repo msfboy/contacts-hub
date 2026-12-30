@@ -161,7 +161,7 @@
         <h2>{{ v.icon }} Plaquette Terrain — {{ v.label }}</h2>
         <div style="display:flex;gap:7px;flex-wrap:wrap;">
           <a href="{{ v.flyer_url }}" download="plaquette-msf-{{ v.key }}.jpg" class="btn btn-primary">⬇️ Télécharger Affiche HD</a>
-          <a href="https://wa.me/?text={{ ('Découvrez la Mini-App de gestion MSF GROUP pour ' ~ v.label ~ ' : ' ~ v.offer_qr_url) | urlencode }}" target="_blank" rel="noopener" class="btn btn-wa">💬 Partager WhatsApp</a>
+          <a href="https://wa.me/?text={{ ('Découvrez la Mini-App de gestion ' ~ (workspace.name or 'Pro') ~ ' pour ' ~ v.label ~ ' : ' ~ v.offer_qr_url) | urlencode }}" target="_blank" rel="noopener" class="btn btn-wa">💬 Partager WhatsApp</a>
           <a href="{{ v.offer_qr_url }}" target="_blank" rel="noopener" class="btn btn-light">👁️ Page Démo</a>
         </div>
       </div>
@@ -170,7 +170,7 @@
         <div class="poster-card">
           <div style="font-size:12px;font-weight:700;color:#006e89;margin-bottom:8px;">🖼️ Affiche Graphique HD (prête Statut WhatsApp &amp; Impression)</div>
           <a href="{{ v.flyer_url }}" target="_blank" rel="noopener">
-            <img src="{{ v.flyer_url }}" alt="Plaquette {{ v.label }} MSF GROUP" />
+            <img src="{{ v.flyer_url }}" alt="Plaquette {{ v.label }} {{ workspace.name or '' }}" />
           </a>
         </div>
 
@@ -198,9 +198,9 @@
             <div>
               <div class="wf-brand">
                 {% if workspace.logo_url %}
-                  <img src="{{ workspace.logo_url }}" alt="MSF" class="wf-brand-logo" onerror="this.style.display='none';" />
+                  <img src="{{ workspace.logo_url }}" alt="{{ workspace.name or 'Logo' }}" class="wf-brand-logo" onerror="this.style.display='none';" />
                 {% else %}
-                  <div class="mark">MSF</div>
+                  <div class="mark">{{ (workspace.name or 'ESP')[:3]|upper }}</div>
                 {% endif %}
                 <div>
                   <strong>{{ workspace.name or 'MSF GROUP' }}</strong>
@@ -216,7 +216,7 @@
             <div class="wf-body">
               <div class="wf-left">
                 <div class="call-lbl">DÉMO GRATUITE</div>
-                <div class="call-num">📞 +228 78 26 10 96 / 71 80 12 64</div>
+                {% if not workspace or workspace.id == 1 %}<div class="call-num">📞 +228 78 26 10 96 / 71 80 12 64</div>{% endif %}
                 {% for hi in v.left_highlights %}
                   <div class="wf-hi">
                     <div class="ic">{{ hi.icon }}</div>
@@ -245,8 +245,8 @@
           </div>
 
           <div class="wf-footer">
-            <span>{{ workspace.name or 'MSF GROUP' }} · Avédji Limousine, Lomé</span>
-            <span>{% if prefill_rep %}Agent : ?rep={{ prefill_rep }} · {% endif %}+228 78 26 10 96</span>
+            <span>{{ workspace.name or 'Espace Entreprise' }}{% if not workspace or workspace.id == 1 %} · Avédji Limousine, Lomé{% endif %}</span>
+            <span>{% if prefill_rep %}Agent : ?rep={{ prefill_rep }}{% if not workspace or workspace.id == 1 %} · {% endif %}{% endif %}{% if not workspace or workspace.id == 1 %}+228 78 26 10 96{% endif %}</span>
           </div>
         </div>
       </div>

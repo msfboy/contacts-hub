@@ -532,7 +532,7 @@ def run_unpaid_reminders_wave(
                   <li>Déjà réglé : <strong>{paid_fmt}</strong></li>
                   <li>Reste à solder : <strong style="color:#b91c1c;">{rem_fmt}</strong></li>
                 </ul>
-                <p>Tout règlement s'effectue auprès d'<strong>Assistante #1 au centre d'Avédji (reçu officiel 12B)</strong> ou sur nos comptes officiels TMoney / Flooz.</p>
+                <p>{"Tout règlement s'effectue auprès d'<strong>Assistante #1 au centre d'Avédji (reçu officiel 12B)</strong> ou sur nos comptes officiels TMoney / Flooz." if ws_id == 1 else "Tout règlement s'effectue auprès de <strong>notre secrétariat / caisse officielle</strong> ou sur nos moyens de paiement habituels."}</p>
                 <p style="margin-bottom:0;">Merci pour votre confiance et belle progression !</p>
               </div>
             </div>

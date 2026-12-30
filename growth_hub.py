@@ -605,7 +605,13 @@ def get_reactivation_radar(workspace_id: int = 1, stale_days: int = 7) -> Dict[s
             """,
             (ws_id,),
         ).fetchall()
+        ws_name_up = (db.get_workspace(ws_id).get("name") or ("MSF GROUP" if ws_id == 1 else "notre équipe")).strip()
         for r in upsell_rows:
+            upsell_msg = (
+                "En tant que membre MSF GROUP, vous avez accès en priorité au Bootcamp IA & Anglais des samedis 12 & 19 Décembre (tarif lancement 10 000 F Étudiants / 25 000 F Pros). Je vous garde une place ?"
+                if ws_id == 1
+                else f"En tant que client privilégié de {ws_name_up}, vous bénéficiez d'un accès prioritaire à nos nouvelles offres. Souhaitez-vous que je vous envoie les détails ?"
+            )
             upsell_candidates.append(
                 {
                     "contact_id": int(r["id"]),
@@ -614,10 +620,7 @@ def get_reactivation_radar(workspace_id: int = 1, stale_days: int = 7) -> Dict[s
                     "email": r["email"] or "",
                     "tags": r["tags"] or "",
                     "amount": 25000.0,
-                    "suggested_wa_message": _build_default_wa_greeting(
-                        r["full_name"],
-                        "En tant que membre MSF GROUP, vous avez accès en priorité au Bootcamp IA & Anglais des samedis 12 & 19 Décembre (tarif lancement 10 000 F Étudiants / 25 000 F Pros). Je vous garde une place ?",
-                    ),
+                    "suggested_wa_message": _build_default_wa_greeting(r["full_name"], upsell_msg),
                 }
             )
 
@@ -683,20 +686,37 @@ def get_reactivation_radar(workspace_id: int = 1, stale_days: int = 7) -> Dict[s
 # 4. HUB PARRAINAGE & AMBASSADEURS
 # ---------------------------------------------------------------------------
 
-def _build_ambassador_kit(code: str, full_name: str, base_url: str = "") -> Dict[str, str]:
+def _build_ambassador_kit(code: str, full_name: str, base_url: str = "", workspace_id: int = 1) -> Dict[str, str]:
+    ws_id = max(1, int(workspace_id or 1))
     base = (base_url or "").strip().rstrip("/")
-    bootcamp_url = f"{base}/event/bootcamp-ia-anglais?ref={code}" if code else f"{base}/event/bootcamp-ia-anglais"
-    anglais_url = f"{base}/f/msf-rentree-dec-2026?ref={code}" if code else f"{base}/f/msf-rentree-dec-2026"
     first = (full_name or "").strip().split(" ")[0] or "ami(e)"
+    if ws_id == 1:
+        bootcamp_url = f"{base}/event/bootcamp-ia-anglais?ref={code}" if code else f"{base}/event/bootcamp-ia-anglais"
+        anglais_url = f"{base}/f/msf-rentree-dec-2026?ref={code}" if code else f"{base}/f/msf-rentree-dec-2026"
+        wa_text = (
+            f"Bonjour {first} 🌟 Voici votre kit Ambassadeur MSF GROUP (Code : {code}) !\n"
+            f"Partagez vos liens ci-dessous pour recommander nos formations et cumuler des récompenses sur chaque inscrit :\n"
+            f"🚀 Bootcamp IA & Anglais (12 & 19 Déc.) : {bootcamp_url}\n"
+            f"🎓 Formation Anglais Pratique (Rentrée 12 Déc.) : {anglais_url}"
+        )
+        return {
+            "bootcamp_url": bootcamp_url,
+            "anglais_url": anglais_url,
+            "wa_kit_message": wa_text,
+        }
+    ws = db.get_workspace(ws_id)
+    ws_name = (ws.get("name") or "Notre entreprise").strip()
+    slug = (ws.get("slug") or "").strip()
+    cat_path = f"/c/{slug}/catalogue" if slug else "/catalogue"
+    cat_url = f"{base}{cat_path}?ref={code}" if code else f"{base}{cat_path}"
     wa_text = (
-        f"Bonjour {first} 🌟 Voici votre kit Ambassadeur MSF GROUP (Code : {code}) !\n"
-        f"Partagez vos liens ci-dessous pour recommander nos formations et cumuler des récompenses sur chaque inscrit :\n"
-        f"🚀 Bootcamp IA & Anglais (12 & 19 Déc.) : {bootcamp_url}\n"
-        f"🎓 Formation Anglais Pratique (Rentrée 12 Déc.) : {anglais_url}"
+        f"Bonjour {first} 🌟 Voici votre kit Ambassadeur {ws_name} (Code : {code}) !\n"
+        f"Partagez votre lien ci-dessous pour recommander nos offres et cumuler des récompenses :\n"
+        f"🔗 Catalogue officiel : {cat_url}"
     )
     return {
-        "bootcamp_url": bootcamp_url,
-        "anglais_url": anglais_url,
+        "bootcamp_url": cat_url,
+        "anglais_url": cat_url,
         "wa_kit_message": wa_text,
     }
 
@@ -713,7 +733,7 @@ def activate_ambassador(contact_id: int, workspace_id: int = 1, public_base_url:
         return {"ok": False, "error": "Contact introuvable."}
 
     code = premium_hub.ensure_referral_code(int(contact_id))
-    kit = _build_ambassador_kit(code, row["full_name"] or row["email"], public_base_url)
+    kit = _build_ambassador_kit(code, row["full_name"] or row["email"], public_base_url, workspace_id=ws_id)
     return {
         "ok": True,
         "contact_id": int(row["id"]),

@@ -309,7 +309,7 @@ def send_campaign_smtp(
     if not is_http and (not host or not username or not password):
         raise ValueError("Configuration SMTP incomplète (hôte, email et mot de passe requis).")
 
-    sender_domain = username.split("@", 1)[1].strip() if "@" in username else "msfgroup.local"
+    sender_domain = username.split("@", 1)[1].strip() if "@" in username else "contactshub.local"
     base_clean = (base_url or "").rstrip("/")
 
     att_bytes: Optional[bytes] = None
@@ -328,7 +328,7 @@ def send_campaign_smtp(
         if ext_low in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
             inline_img_html = (
                 f'<div style="margin:20px auto 8px;max-width:560px;text-align:center;">'
-                f'<img src="{embed_flyer_url}" alt="Flyer MSF GROUP" '
+                f'<img src="{embed_flyer_url}" alt="Flyer" '
                 f'style="max-width:100%;height:auto;border-radius:10px;border:1px solid #e2e8f0;display:block;margin:0 auto;" />'
                 f'</div>'
             )
@@ -363,7 +363,7 @@ def send_campaign_smtp(
                         unsub_html = (
                             f'<div style="max-width:600px;margin:14px auto 0;padding:0 12px;text-align:center;'
                             f'font-size:11px;color:#94a3b8;font-family:Arial,sans-serif;">'
-                            f'Vous recevez ce message de {html.escape(from_name or "MSF GROUP")}. '
+                            f'Vous recevez ce message de {html.escape(from_name or "ContactsHub")}. '
                             f'<a href="{unsub_url}" style="color:#64748b;text-decoration:underline;">Se désinscrire</a>.'
                             f'</div>'
                             if unsub_url

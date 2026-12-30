@@ -35,8 +35,8 @@
       <input type="text" id="teamQuery" placeholder="Ex: Assistante #1 ou +228 90..." required />
       <label for="teamLoc">Lieu / Poste du jour</label>
       <select id="teamLoc">
-        <option value="Avédji">Centre Avédji</option>
-        <option value="Agoè">Centre Agoè</option>
+        <option value="Avédji">{% if not workspace or workspace.id == 1 %}Centre Avédji{% else %}Site Principal{% endif %}</option>
+        <option value="Agoè">{% if not workspace or workspace.id == 1 %}Centre Agoè{% else %}Site Secondaire{% endif %}</option>
         <option value="Terrain">Prospection Terrain</option>
         <option value="Télétravail">En ligne / Télétravail</option>
       </select>
