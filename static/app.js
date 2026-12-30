@@ -1410,6 +1410,27 @@ function statusBadge(st) {
   return `<span class="badge ${cls}">${lbl}</span>`;
 }
 
+function getContactDirectEmail(c) {
+  if (!c) return "";
+  if (isRealEmailClient(c.email)) return String(c.email).trim();
+  const notes = String(c.notes || "");
+  const m = notes.match(/Email principal:\s*([a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,})/i);
+  if (m && isRealEmailClient(m[1])) return m[1].trim().toLowerCase();
+  return "";
+}
+
+function getContactExtraPhones(c) {
+  if (!c) return [];
+  const primary = cleanTelPhone(c.phone || "");
+  const notes = String(c.notes || "");
+  const matches = notes.match(/\+228\d{8}/g) || [];
+  const out = [];
+  for (const ph of matches) {
+    if (ph && ph !== primary && !out.includes(ph)) out.push(ph);
+  }
+  return out;
+}
+
 async function loadContacts() {
   updateChannelChrome();
   if (typeof updateAdvFilterBadge === "function") updateAdvFilterBadge();
@@ -1459,6 +1480,7 @@ async function loadContacts() {
             ? `<a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer" title="${esc(c.website)}" style="font-size:11.5px;color:#4f46e5;text-decoration:none;margin-left:4px;">🌐</a>`
             : "";
 
+          const directEmail = getContactDirectEmail(c);
           if (isWaView) {
             return `
               <tr>
@@ -1481,7 +1503,9 @@ async function loadContacts() {
                 <td>
                   ${hasRealEm
                 ? `<div><a class="email-link" data-copy="${esc(c.email)}" title="Cliquer pour copier">${esc(c.email)}</a></div><div>${emailTypeBadge(c.email_type)}</div>`
-                : '<span class="contact-role" style="color:#94a3b8;">WhatsApp uniquement</span>'}
+                : directEmail
+                  ? `<div style="font-size:11.5px;color:#006e89;"><a class="email-link" data-copy="${esc(directEmail)}" title="Email principal associé">${esc(directEmail)}</a></div><div class="contact-role" style="font-size:10.5px;">WhatsApp dédié · email lié</div>`
+                  : '<span class="contact-role" style="color:#94a3b8;">WhatsApp uniquement</span>'}
                 </td>
                 <td>${tagsHtml}</td>
                 <td>
@@ -1490,6 +1514,7 @@ async function loadContacts() {
                 </td>
                 <td class="col-actions">
                   ${c.phone ? `<button class="icon-btn" data-wa="${c.id}" title="Envoyer message WhatsApp">💬</button>` : ""}
+                  ${directEmail ? `<button class="icon-btn" data-direct-mail="${c.id}" title="Envoyer un email direct à ${esc(directEmail)}">✉️</button>` : ""}
                   ${c.phone ? `<button class="icon-btn" data-call="${c.id}" title="Appeler ${esc(prettyPhone)}">📞</button>` : ""}
                   <button class="icon-btn" data-prof="${c.id}" title="Fiche 360° &amp; Historique">👁</button>
                   <button class="icon-btn" data-edit="${c.id}" title="Modifier">✎</button>
@@ -1529,8 +1554,9 @@ async function loadContacts() {
                 <div class="contact-role" style="margin-top:2px;">${sourceBadge(c.source_type)}</div>
               </td>
               <td class="col-actions">
-                ${hasRealEm ? `<button class="icon-btn" data-direct-mail="${c.id}" title="Envoyer un email direct à ${esc(c.email)}">✉️</button>` : ""}
+                ${directEmail ? `<button class="icon-btn" data-direct-mail="${c.id}" title="Envoyer un email direct à ${esc(directEmail)}">✉️</button>` : ""}
                 ${c.phone ? `<button class="icon-btn" data-wa="${c.id}" title="Contacter sur WhatsApp">💬</button>` : ""}
+                ${c.phone ? `<button class="icon-btn" data-call="${c.id}" title="Appeler ${esc(prettyPhone)}">📞</button>` : ""}
                 <button class="icon-btn" data-prof="${c.id}" title="Fiche 360° &amp; Rappels">👁</button>
                 <button class="icon-btn" data-edit="${c.id}" title="Modifier">✎</button>
                 <button class="icon-btn danger" data-del="${c.id}" title="Supprimer">🗑</button>
@@ -1574,7 +1600,10 @@ async function loadContacts() {
     tbody.querySelectorAll("[data-direct-mail]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const c = state.contacts.find((x) => x.id === Number(btn.dataset.directMail));
-        if (c && typeof openDirectEmailModal === "function") openDirectEmailModal(c);
+        if (c && typeof openDirectEmailModal === "function") {
+          const addr = getContactDirectEmail(c);
+          openDirectEmailModal({ email: addr, name: c.full_name || "", contactId: c.id, contact: { ...c, email: addr } });
+        }
       });
     });
     tbody.querySelectorAll("[data-call]").forEach((btn) => {
@@ -4129,9 +4158,11 @@ async function openProfileModal(cid) {
     const c = data.contact;
     const cs = data.connection_strength || {};
     const m = data.metrics || {};
+    const directEmail = getContactDirectEmail(c);
+    const extraPhones = getContactExtraPhones(c);
     $("profContactId").value = c.id;
-    $("profName").textContent = c.full_name || c.email;
-    $("profSub").textContent = [c.email, c.company, c.country, c.phone].filter(Boolean).join(" · ");
+    $("profName").textContent = c.full_name || directEmail || c.phone || c.email;
+    $("profSub").textContent = [directEmail, c.company, c.country, c.phone].filter(Boolean).join(" · ");
     $("profTaskDate").value = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10);
     if ($("profAiBriefBox")) { $("profAiBriefBox").classList.add("hidden"); $("profAiBriefBox").innerHTML = ""; }
 
@@ -4142,16 +4173,28 @@ async function openProfileModal(cid) {
       const lastTxt = cs.last_interaction_at ? String(cs.last_interaction_at).slice(0, 10) : "Aucun";
       hero.innerHTML = `
         <div><div class="attio-360-kpi-lbl">Force de relation</div><div class="attio-360-kpi-val">${strengthBadgeHtml(cs)} <span class="subtitle" style="font-size:11.5px;">(${Number(cs.score || 0)}/100)</span></div></div>
-        <div><div class="attio-360-kpi-lbl">Référent le plus proche</div><div class="attio-360-kpi-val">${esc(cs.strongest_rep || c.assigned_to || "Équipe MSF")}</div></div>
+        <div><div class="attio-360-kpi-lbl">Référent le plus proche</div><div class="attio-360-kpi-val">${esc(cs.strongest_rep || c.assigned_to || "Équipe")}</div></div>
         <div><div class="attio-360-kpi-lbl">CA / Paiements cumulés</div><div class="attio-360-kpi-val">${esc(spentTxt)}</div></div>
         <div><div class="attio-360-kpi-lbl">Dernier échange</div><div class="attio-360-kpi-val">${esc(lastTxt)}</div></div>`;
     }
+
+    const extraPhonesHtml = extraPhones
+      .map(
+        (ph, idx) =>
+          ` <span class="badge badge-manual" style="display:inline-flex;align-items:center;gap:4px;">` +
+          `Ligne ${idx + 2}: ${esc(formatPhonePretty(ph))} ` +
+          `<button type="button" class="icon-btn prof-extra-call" data-phone="${esc(ph)}" title="Appeler ${esc(ph)}" style="padding:0 3px;font-size:12px;">📞</button>` +
+          `<button type="button" class="icon-btn prof-extra-wa" data-phone="${esc(ph)}" title="WhatsApp ${esc(ph)}" style="padding:0 3px;font-size:12px;">💬</button>` +
+          `</span>`
+      )
+      .join("");
 
     $("profMetaBar").innerHTML =
       `${scoreBadge(c.lead_score)} ${emailTypeBadge(c.email_type)} ${mxBadge(c.mx_status)} ${statusBadge(c.status)} ${strengthBadgeHtml(cs)}` +
       (c.phone ? ` <button class="btn btn-primary btn-sm" id="profCallBtn" title="Appeler ${esc(c.phone)}">📞 Appeler</button>` : "") +
       (c.phone ? ` <button class="btn btn-secondary btn-sm" id="profWaBtn" title="Ouvrir WhatsApp interne">💬 WhatsApp</button>` : "") +
-      (c.email && !c.email.endsWith(".local") ? ` <button class="btn btn-secondary btn-sm" id="profEmailBtn" title="Envoyer un email direct à ${esc(c.email)}">✉️ Email</button>` : "") +
+      (directEmail ? ` <button class="btn btn-secondary btn-sm" id="profEmailBtn" title="Envoyer un email direct à ${esc(directEmail)}">✉️ Email</button>` : "") +
+      extraPhonesHtml +
       (c.website ? ` <a href="${esc(safeUrl(c.website))}" target="_blank" rel="noopener noreferrer" class="badge badge-manual">🌐 ${esc(c.website)}</a>` : "") +
       (c.industry ? ` <span class="badge badge-tag">${esc(c.industry)}</span>` : "");
 
@@ -4170,13 +4213,22 @@ async function openProfileModal(cid) {
     if (profEmailBtn) {
       profEmailBtn.addEventListener("click", () => {
         openDirectEmailModal({
-          email: c.email,
+          email: directEmail,
           name: c.full_name || "",
           contactId: c.id,
-          contact: c,
+          contact: { ...c, email: directEmail },
         });
       });
     }
+    $("profMetaBar").querySelectorAll(".prof-extra-call").forEach((b) => {
+      b.addEventListener("click", () => callContact({ ...c, phone: b.dataset.phone }, { refreshProfile: true }));
+    });
+    $("profMetaBar").querySelectorAll(".prof-extra-wa").forEach((b) => {
+      b.addEventListener("click", () => {
+        $("profileModal").classList.add("hidden");
+        openWhatsAppForContact({ ...c, phone: b.dataset.phone });
+      });
+    });
 
     const unified = Array.isArray(data.unified_timeline) ? data.unified_timeline : [];
     const items = [];
@@ -4632,15 +4684,36 @@ function openInternalWaChat(chat, prefillText = "") {
     company: chat.company || chat.crm_company || "",
     email: chat.email || chat.crm_email || "",
   };
+  const waRealEmail = isRealEmailClient(waActiveChat.email) ? waActiveChat.email : "";
   $("waChatTitle").textContent = waActiveChat.display_name;
-  $("waChatSub").textContent = [waActiveChat.phone, waActiveChat.company, waActiveChat.email].filter(Boolean).join(" · ");
+  $("waChatSub").textContent = [waActiveChat.phone, waActiveChat.company, waRealEmail].filter(Boolean).join(" · ");
 
   const actions = $("waChatHeaderActions");
   actions.innerHTML = `
     ${waActiveChat.phone ? `<button class="btn btn-secondary btn-sm" id="waHeadCallBtn">📞 Appeler</button>` : ""}
+    ${waRealEmail ? `<button class="btn btn-secondary btn-sm" id="waHeadEmailBtn" title="Envoyer un email direct à ${esc(waRealEmail)}">✉️ Email</button>` : ""}
+    ${digits ? `<button class="btn btn-secondary btn-sm" id="waHeadExternalBtn" title="Ouvrir WhatsApp Web / App en secours (wa.me)">↗ wa.me</button>` : ""}
     ${waActiveChat.contact_id ? `<button class="btn btn-secondary btn-sm" id="waHeadSumBtn" title="Résumer cette discussion dans la Fiche 360°">📋 Résumer</button>` : ""}
     ${waActiveChat.contact_id ? `<button class="btn btn-secondary btn-sm" id="waHeadProfBtn">👁 Fiche 360°</button>` : ""}
   `;
+  const waEmailBtn = $("waHeadEmailBtn");
+  if (waEmailBtn) {
+    waEmailBtn.addEventListener("click", () => {
+      openDirectEmailModal({
+        email: waRealEmail,
+        name: waActiveChat.display_name,
+        contactId: waActiveChat.contact_id,
+        contact: { id: waActiveChat.contact_id, email: waRealEmail, full_name: waActiveChat.display_name, company: waActiveChat.company },
+      });
+    });
+  }
+  const waExtBtn = $("waHeadExternalBtn");
+  if (waExtBtn) {
+    waExtBtn.addEventListener("click", () => {
+      const msg = ($("waComposerInput")?.value || "").trim();
+      window.open(`https://wa.me/${digits}${msg ? `?text=${encodeURIComponent(msg)}` : ""}`, "_blank", "noopener,noreferrer");
+    });
+  }
   const sumBtn = $("waHeadSumBtn");
   if (sumBtn) {
     sumBtn.addEventListener("click", async () => {
@@ -9832,12 +9905,19 @@ function applyDirectEmailContact(c, { resetIfNoMatch = true } = {}) {
   }
 }
 
-async function openDirectEmailModal({ email = "", name = "", contactId = "", contact = null } = {}) {
+async function openDirectEmailModal(opts = {}) {
   const modal = $("directEmailModal");
   if (!modal) return;
-  if ($("deToEmail")) $("deToEmail").value = email || "";
-  if ($("deToName")) $("deToName").value = name || "";
-  if ($("deContactId")) $("deContactId").value = contactId || "";
+  const raw = opts && typeof opts === "object" ? opts : {};
+  const targetContact =
+    raw.contact ||
+    (raw.id || raw.full_name ? raw : raw.name ? { full_name: raw.name, email: raw.email || "" } : null);
+  const email = raw.email || targetContact?.email || "";
+  const name = raw.name || raw.full_name || targetContact?.full_name || "";
+  const contactId = raw.contactId || raw.id || targetContact?.id || "";
+  if ($("deToEmail")) $("deToEmail").value = email;
+  if ($("deToName")) $("deToName").value = name;
+  if ($("deContactId")) $("deContactId").value = contactId;
   if ($("deContactSearch")) $("deContactSearch").value = name && email ? `${name} (${email})` : "";
   if ($("deContactResults")) $("deContactResults").classList.add("hidden");
   if ($("deSubject")) $("deSubject").value = "";
@@ -9850,7 +9930,6 @@ async function openDirectEmailModal({ email = "", name = "", contactId = "", con
   renderDirectEmailTplOptions();
   if ($("deTemplateSelect")) $("deTemplateSelect").value = "";
 
-  const targetContact = contact || (name ? { full_name: name, email } : null);
   if (targetContact) {
     applyDirectEmailContact(targetContact, { resetIfNoMatch: true });
   }

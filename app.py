@@ -4162,6 +4162,7 @@ def api_wa_messages():
 
 @app.route("/api/wa/send", methods=["POST"])
 def api_wa_send():
+    ws_id = _active_ws_id()
     data = request.get_json(force=True, silent=True) or {}
     text = (data.get("text") or "").strip()
     phone = (data.get("phone") or "").strip()
@@ -4169,7 +4170,10 @@ def api_wa_send():
     cid = data.get("contact_id")
     if cid is not None and not phone and not jid:
         with db.get_conn() as conn:
-            row = conn.execute("SELECT phone FROM contacts WHERE id = ?", (int(cid),)).fetchone()
+            row = conn.execute(
+                "SELECT phone FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+                (int(cid), ws_id),
+            ).fetchone()
             if row:
                 phone = row["phone"]
     if not text or (not phone and not jid):
@@ -6020,7 +6024,10 @@ def api_email_send_direct():
     smtp_account_id = int(raw_smtp_id) if str(raw_smtp_id or "").strip().isdigit() else None
     if cid is not None and not to_email:
         with db.get_conn() as conn:
-            r = conn.execute("SELECT email, full_name FROM contacts WHERE id = ?", (int(cid),)).fetchone()
+            r = conn.execute(
+                "SELECT email, full_name FROM contacts WHERE id = ? AND COALESCE(workspace_id, 1) = ?",
+                (int(cid), ws_id),
+            ).fetchone()
             if r:
                 to_email = r["email"] or ""
                 to_name = to_name or (r["full_name"] or "")
