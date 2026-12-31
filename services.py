@@ -296,7 +296,7 @@ def send_campaign_smtp(
     include_flyer_inline: bool = True,
     base_url: str = "",
     include_unsubscribe: bool = True,
-    throttle_sec: float = 0.9,
+    throttle_sec: float = 2.5,
 ) -> Dict[str, Any]:
     import campaigns
 
@@ -305,12 +305,18 @@ def send_campaign_smtp(
     username = (smtp_cfg.get("username") or "").strip()
     password = db.decrypt_secret(smtp_cfg.get("password") or "")
     from_name = (smtp_cfg.get("from_name") or "").strip()
+    ws_id = max(1, int(smtp_cfg.get("workspace_id") or 1))
+    try:
+        daily_limit = int(smtp_cfg.get("daily_limit") or 0)
+    except (TypeError, ValueError):
+        daily_limit = 0
 
     if not is_http and (not host or not username or not password):
         raise ValueError("Configuration SMTP incomplète (hôte, email et mot de passe requis).")
 
     sender_domain = username.split("@", 1)[1].strip() if "@" in username else "contactshub.local"
     base_clean = (base_url or "").rstrip("/")
+    has_public_https = campaigns.is_public_https_url(base_clean)
 
     att_bytes: Optional[bytes] = None
     att_name = ""
@@ -322,21 +328,35 @@ def send_campaign_smtp(
         guessed, _ = mimetypes.guess_type(att_name)
         att_mime = guessed or "application/octet-stream"
 
+    flyer_cid = ""
     inline_img_html = ""
     if embed_flyer_url and include_flyer_inline:
         ext_low = os.path.splitext(embed_flyer_url.split("?", 1)[0])[1].lower()
         if ext_low in (".jpg", ".jpeg", ".png", ".webp", ".gif"):
-            inline_img_html = (
-                f'<div style="margin:20px auto 8px;max-width:560px;text-align:center;">'
-                f'<img src="{embed_flyer_url}" alt="Flyer" '
-                f'style="max-width:100%;height:auto;border-radius:10px;border:1px solid #e2e8f0;display:block;margin:0 auto;" />'
-                f'</div>'
-            )
+            if campaigns.is_public_https_url(embed_flyer_url):
+                inline_img_html = (
+                    f'<div style="margin:20px auto 8px;max-width:560px;text-align:center;">'
+                    f'<img src="{embed_flyer_url}" alt="Flyer" '
+                    f'style="max-width:100%;height:auto;border-radius:10px;border:1px solid #e2e8f0;display:block;margin:0 auto;" />'
+                    f'</div>'
+                )
+            elif att_bytes is not None and att_mime.startswith("image/"):
+                flyer_cid = f"flyer_{re.sub(r'[^a-zA-Z0-9._-]', '_', att_name)}"
+                inline_img_html = (
+                    f'<div style="margin:20px auto 8px;max-width:560px;text-align:center;">'
+                    f'<img src="cid:{flyer_cid}" alt="{html.escape(att_name)}" '
+                    f'style="max-width:100%;height:auto;border-radius:10px;border:1px solid #e2e8f0;display:block;margin:0 auto;" />'
+                    f'</div>'
+                )
 
-    eligible = [c for c in contacts if c.get("status") != "unsubscribed"]
-    skipped_unsub = len(contacts) - len(eligible)
+    non_unsub = [c for c in contacts if c.get("status") != "unsubscribed"]
+    skipped_unsub = len(contacts) - len(non_unsub)
+    eligible = [c for c in non_unsub if (c.get("mx_status") or "").lower() != "invalid"]
+    skipped_invalid_mx = len(non_unsub) - len(eligible)
 
     sent = 0
+    quota_used = 0
+    http_sent_now = campaigns._get_http_daily_sent(ws_id) if (is_http and daily_limit > 0) else 0
     errors: List[Dict[str, str]] = []
     now = datetime.now().isoformat(timespec="seconds")
 
@@ -347,28 +367,47 @@ def send_campaign_smtp(
     try:
         with db.get_conn() as conn:
             for idx, c in enumerate(eligible):
+                if is_http and daily_limit > 0 and (http_sent_now + quota_used) >= daily_limit:
+                    errors.append({
+                        "email": c["email"],
+                        "error": f"Quota journalier atteint ({daily_limit}/jour). Envoi interrompu pour protéger la réputation de votre compte.",
+                    })
+                    break
                 try:
                     tracking_id = uuid.uuid4().hex
-                    unsub_url = f"{base_clean}/unsubscribe/{tracking_id}" if (include_unsubscribe and base_clean) else ""
+                    unsub_url = f"{base_clean}/unsubscribe/{tracking_id}" if (include_unsubscribe and has_public_https) else ""
                     subj = render_merge_text(subject_tpl, c)
                     body = render_merge_text(body_tpl, c)
                     is_html = bool(re.search(r"<(b|strong|i|em|u|p|br|div|a|ul|ol|li|h[1-6]|span)\b", body, flags=re.IGNORECASE))
-                    if is_html or inline_img_html or unsub_url:
+                    if is_html or inline_img_html or include_unsubscribe:
                         alt_msg = MIMEMultipart("alternative")
                         plain_src = html_to_clean_text(body) if is_html else body.strip()
-                        if unsub_url:
-                            plain_src += f"\n\n---\nNe plus recevoir nos messages : {unsub_url}"
+                        if include_unsubscribe:
+                            if unsub_url:
+                                plain_src += f"\n\n---\nNe plus recevoir nos messages : {unsub_url}"
+                            else:
+                                plain_src += "\n\n---\nPour ne plus recevoir nos messages, répondez simplement « STOP » à cet email."
                         alt_msg.attach(MIMEText(plain_src, "plain", "utf-8"))
-                        html_inner = body if is_html else "<br>".join(html.escape(ln) for ln in body.splitlines())
-                        unsub_html = (
-                            f'<div style="max-width:600px;margin:14px auto 0;padding:0 12px;text-align:center;'
-                            f'font-size:11px;color:#94a3b8;font-family:Arial,sans-serif;">'
-                            f'Vous recevez ce message de {html.escape(from_name or "ContactsHub")}. '
-                            f'<a href="{unsub_url}" style="color:#64748b;text-decoration:underline;">Se désinscrire</a>.'
-                            f'</div>'
-                            if unsub_url
-                            else ""
-                        )
+                        html_inner = body if is_html else campaigns.format_plain_to_html(body)
+                        if include_unsubscribe:
+                            if unsub_url:
+                                unsub_html = (
+                                    f'<div style="max-width:600px;margin:14px auto 0;padding:0 12px;text-align:center;'
+                                    f'font-size:11px;color:#94a3b8;font-family:Arial,sans-serif;">'
+                                    f'Vous recevez ce message de {html.escape(from_name or "ContactsHub")}. '
+                                    f'<a href="{unsub_url}" style="color:#64748b;text-decoration:underline;">Se désinscrire</a>.'
+                                    f'</div>'
+                                )
+                            else:
+                                unsub_html = (
+                                    f'<div style="max-width:600px;margin:14px auto 0;padding:0 12px;text-align:center;'
+                                    f'font-size:11px;color:#94a3b8;font-family:Arial,sans-serif;">'
+                                    f'Vous recevez ce message de {html.escape(from_name or "ContactsHub")}. '
+                                    f'Pour ne plus recevoir nos messages, répondez simplement « STOP » à cet email.'
+                                    f'</div>'
+                                )
+                        else:
+                            unsub_html = ""
                         alt_msg.attach(MIMEText(
                             f'<!DOCTYPE html><html lang="fr"><head><meta charset="utf-8"/></head>'
                             f'<body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;margin:0;padding:0;">'
@@ -388,6 +427,8 @@ def send_campaign_smtp(
                         part.set_payload(att_bytes)
                         encoders.encode_base64(part)
                         part.add_header("Content-Disposition", "attachment", filename=att_name)
+                        if flyer_cid:
+                            part.add_header("Content-ID", f"<{flyer_cid}>")
                         msg.attach(part)
                     else:
                         msg = content_msg
@@ -396,20 +437,28 @@ def send_campaign_smtp(
                     to_name = "" if ("@" in to_name or not to_name) else to_name
                     msg["MIME-Version"] = "1.0"
                     msg["Date"] = formatdate(localtime=True)
-                    msg["Message-ID"] = make_msgid(domain=sender_domain)
+                    if is_http or not ("gmail" in host.lower() and sender_domain.lower() in ("gmail.com", "googlemail.com")):
+                        msg["Message-ID"] = make_msgid(domain=sender_domain)
                     msg["Subject"] = re.sub(r"[\r\n]+", " ", subj).strip()
                     msg["From"] = formataddr((from_name, username)) if from_name else username
                     msg["Reply-To"] = formataddr((from_name, username)) if from_name else username
                     msg["To"] = formataddr((to_name, c["email"])) if to_name else c["email"]
-                    if unsub_url:
-                        msg["List-Unsubscribe"] = f"<{unsub_url}>"
-                        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+                    if include_unsubscribe:
+                        if unsub_url:
+                            if "@" in username:
+                                msg["List-Unsubscribe"] = f"<mailto:{username}?subject=Desinscription>, <{unsub_url}>"
+                            else:
+                                msg["List-Unsubscribe"] = f"<{unsub_url}>"
+                            msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+                        elif "@" in username:
+                            msg["List-Unsubscribe"] = f"<mailto:{username}?subject=Desinscription>"
 
                     if is_http:
                         campaigns._smtp_transmit(smtp_cfg, msg, c["email"])
                     else:
                         server.sendmail(username, [c["email"]], msg.as_string())
                     sent += 1
+                    quota_used += 1
                     if c.get("id"):
                         conn.execute(
                             """
@@ -429,12 +478,22 @@ def send_campaign_smtp(
                             """,
                             (now, now, c["id"]),
                         )
-                    # Light human-like pacing between batch emails to avoid spam burst flags
+                    # Human-like pacing between batch emails to avoid spam burst flags
                     if throttle_sec and throttle_sec > 0 and idx < len(eligible) - 1:
-                        time.sleep(throttle_sec + random.uniform(0.0, 0.35))
+                        time.sleep(throttle_sec + random.uniform(0.4, 1.4))
                 except Exception as exc:
                     errors.append({"email": c["email"], "error": str(exc)})
     finally:
+        if quota_used > 0:
+            try:
+                if is_http:
+                    for _ in range(quota_used):
+                        campaigns._increment_http_daily_sent(ws_id)
+                else:
+                    for _ in range(quota_used):
+                        campaigns._increment_smtp_usage(smtp_cfg.get("id") or 0)
+            except Exception:
+                pass
         if server is not None:
             try:
                 server.quit()
@@ -444,5 +503,6 @@ def send_campaign_smtp(
     return {
         "sent": sent,
         "skipped_unsubscribed": skipped_unsub,
+        "skipped_invalid_mx": skipped_invalid_mx,
         "errors": errors,
     }

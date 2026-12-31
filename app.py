@@ -164,6 +164,12 @@ def _public_base_url(workspace_id: int = 1) -> str:
     custom = (ws.get("public_base_url") or "").strip().rstrip("/")
     if custom.startswith(("http://", "https://")):
         return custom
+    env_pub = (os.environ.get("PUBLIC_BASE_URL") or "").strip().rstrip("/")
+    if env_pub.startswith(("http://", "https://")):
+        return env_pub
+    rail_dom = (os.environ.get("RAILWAY_PUBLIC_DOMAIN") or "").strip().rstrip("/")
+    if rail_dom:
+        return rail_dom if rail_dom.startswith(("http://", "https://")) else f"https://{rail_dom}"
     return request.host_url.rstrip("/")
 
 
@@ -2676,6 +2682,7 @@ def api_emailing_spam_check():
         smtp_acc=campaigns._pick_smtp_account(workspace_id=_active_ws_id()),
         flyer_filename=flyer_fn,
         flyer_size_kb=flyer_kb,
+        base_url=_public_base_url(ws_id),
     )
     return jsonify(res)
 
@@ -2707,7 +2714,9 @@ def api_campaign_recipients():
             "tags": c.get("tags") or "",
         }
         for c in items
-        if c.get("status") != "unsubscribed" and db.is_real_email(c.get("email") or "")
+        if c.get("status") != "unsubscribed"
+        and (c.get("mx_status") or "").lower() != "invalid"
+        and db.is_real_email(c.get("email") or "")
     ]
     return jsonify({"total": len(eligible), "items": eligible[:limit]})
 
@@ -2770,7 +2779,12 @@ def api_send_campaign():
                 for r in rows:
                     c = dict(r)
                     em = (c.get("email") or "").strip().lower()
-                    if c.get("status") != "unsubscribed" and db.is_real_email(em) and em not in seen_emails:
+                    if (
+                        c.get("status") != "unsubscribed"
+                        and (c.get("mx_status") or "").lower() != "invalid"
+                        and db.is_real_email(em)
+                        and em not in seen_emails
+                    ):
                         contacts.append(c)
                         seen_emails.add(em)
             if custom_list:
@@ -2804,7 +2818,9 @@ def api_send_campaign():
         )
         contacts = [
             c for c in contacts
-            if c["status"] != "unsubscribed" and db.is_real_email(c.get("email") or "")
+            if c["status"] != "unsubscribed"
+            and (c.get("mx_status") or "").lower() != "invalid"
+            and db.is_real_email(c.get("email") or "")
         ][:max_recipients]
 
     if not contacts:
@@ -2833,7 +2849,7 @@ def api_send_campaign():
             include_flyer_inline=embed_flyer_inline,
             base_url=_public_base_url(ws_id),
             include_unsubscribe=True,
-            throttle_sec=0.0 if app.config.get("TESTING") else 0.9,
+            throttle_sec=0.0 if app.config.get("TESTING") else (2.5 if len(contacts) <= 25 else 1.5),
         )
         res["targeted"] = len(contacts)
         res["flyer_attached"] = bool(attachment_path)
@@ -4105,6 +4121,28 @@ def api_wa_connect():
     if data.get("reset") is True and _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
         return jsonify({"error": "Seul un administrateur peut réinitialiser la session WhatsApp officielle."}), 403
     res = wa_client.bridge_post("/connect", data, workspace_id=_active_ws_id())
+    return jsonify(res)
+
+
+@app.route("/api/wa/pairing-code", methods=["POST"])
+def api_wa_pairing_code():
+    data = request.get_json(force=True, silent=True) or {}
+    if data.get("reset") is True and _get_setting("auth_enabled", "0") == "1" and session.get("role") != "admin":
+        return jsonify({"ok": False, "error": "Seul un administrateur peut réinitialiser la session WhatsApp officielle."}), 403
+    digits = wa_client.normalize_digits(data.get("phone") or "")
+    if len(digits) < 8 or len(digits) > 15:
+        return jsonify({
+            "ok": False,
+            "error": "Numéro WhatsApp invalide. Indiquez l'indicatif pays + le numéro (ex: +228 90 12 34 56).",
+        }), 400
+    res = wa_client.bridge_post(
+        "/pairing-code",
+        {"phone": f"+{digits}", "reset": bool(data.get("reset"))},
+        timeout=32.0,
+        workspace_id=_active_ws_id(),
+    )
+    if not res.get("ok"):
+        return jsonify(res), 400
     return jsonify(res)
 
 

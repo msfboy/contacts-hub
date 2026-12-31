@@ -3162,13 +3162,125 @@ $("switchToGasBtn")?.addEventListener("click", () => {
 const _isOwnerWs = () => !state.workspace || Number(state.workspace.id || 1) === 1;
 
 $("copyGasScriptBtn")?.addEventListener("click", async () => {
-  const brand = _isOwnerWs() ? "MSF GROUP" : (state.workspace?.name || "Mon Entreprise");
+  const brand = (_isOwnerWs() ? "MSF GROUP" : (state.workspace?.name || "Mon Entreprise")).replace(/"/g, "");
   const defSecret = _isOwnerWs() ? "MSF_SECRET_2026" : "MON_SECRET_2026";
-  const secretHint = ($("httpMailApiKey")?.value || "").trim() || defSecret;
-  const code = `function doPost(e) {\n  var d = JSON.parse(e.postData.contents || "{}");\n  if (d.secret !== "${secretHint}") return ContentService.createTextOutput(JSON.stringify({ok:false,error:"Secret invalide"})).setMimeType(ContentService.MimeType.JSON);\n  var opts = { htmlBody: d.html || d.text, name: d.from_name || "${brand.replace(/"/g, "")}", replyTo: d.reply_to || "" };\n  if (d.attachments && d.attachments.length) {\n    opts.attachments = d.attachments.map(function(a){ return Utilities.newBlob(Utilities.base64Decode(a.contentBase64), a.mimeType || "application/octet-stream", a.filename || "flyer"); });\n  }\n  GmailApp.sendEmail(d.to, d.subject, d.text || "", opts);\n  return ContentService.createTextOutput(JSON.stringify({ok:true})).setMimeType(ContentService.MimeType.JSON);\n}`;
+  const secretHint = (($("httpMailApiKey")?.value || "").trim() || defSecret).replace(/"/g, "");
+  const code = [
+    "/**",
+    " * Relais Gmail Google Apps Script pour ContactsHub (Anti-Spam + Mise en forme Pro)",
+    " * Support : HTML responsive, CID inline images, Flyers/PDF, quota Gmail & nettoyage URLs locales",
+    " */",
+    "var CONFIG = {",
+    '  SECRET: "' + secretHint + '",',
+    '  DEFAULT_BRAND: "' + brand + '",',
+    '  BRAND_SUBTITLE: "ContactsHub · Communication Officielle",',
+    '  PRIMARY_COLOR: "#02283d",',
+    '  SECONDARY_COLOR: "#006e89",',
+    '  ACCENT_COLOR: "#facc15",',
+    '  BG_COLOR: "#f1f5f9",',
+    '  TEXT_COLOR: "#1e293b",',
+    '  MUTED_COLOR: "#64748b"',
+    "};",
+    "",
+    "function doGet() {",
+    '  return jsonResponse({ ok: true, service: "ContactsHub Gmail Relay", remainingQuota: MailApp.getRemainingDailyQuota() });',
+    "}",
+    "",
+    "function doPost(e) {",
+    "  try {",
+    '    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : "{}";',
+    "    var d = JSON.parse(raw);",
+    '    if (!d.secret || d.secret !== CONFIG.SECRET) return jsonResponse({ ok: false, error: "Secret invalide" });',
+    '    var to = String(d.to || "").trim();',
+    '    var subject = String(d.subject || "").trim();',
+    '    if (!to || to.indexOf("@") === -1) return jsonResponse({ ok: false, error: "Destinataire invalide" });',
+    '    if (!subject) return jsonResponse({ ok: false, error: "Objet manquant" });',
+    "    var remaining = MailApp.getRemainingDailyQuota();",
+    '    if (remaining <= 0) return jsonResponse({ ok: false, error: "Quota journalier Gmail atteint" });',
+    "    var brandName = String(d.from_name || CONFIG.DEFAULT_BRAND).trim() || CONFIG.DEFAULT_BRAND;",
+    '    var replyTo = String(d.reply_to || "").trim();',
+    '    var plainText = sanitizeLocalUrls(String(d.text || "").trim());',
+    '    var rawHtml = sanitizeLocalUrls(String(d.html || "").trim());',
+    '    var listUnsub = String(d.list_unsubscribe || "").trim();',
+    "    var styledHtml = buildFormattedHtml({ rawHtml: rawHtml, plainText: plainText, subject: subject, brandName: brandName, replyTo: replyTo, listUnsub: listUnsub });",
+    "    var opts = { htmlBody: styledHtml, name: brandName };",
+    '    if (replyTo && replyTo.indexOf("@") !== -1) opts.replyTo = replyTo;',
+    "    var inlineImages = {};",
+    "    var fileAttachments = [];",
+    "    if (Array.isArray(d.attachments) && d.attachments.length) {",
+    "      d.attachments.forEach(function(a) {",
+    "        if (!a || !a.contentBase64) return;",
+    '        var blob = Utilities.newBlob(Utilities.base64Decode(a.contentBase64), a.mimeType || "application/octet-stream", a.filename || "piece_jointe");',
+    '        var cid = String(a.cid || "").replace(/[<>]/g, "").trim();',
+    '        if (cid && String(a.mimeType || "").indexOf("image/") === 0) {',
+    "          inlineImages[cid] = blob;",
+    "        } else {",
+    "          fileAttachments.push(blob);",
+    "        }",
+    "      });",
+    "    }",
+    "    if (Object.keys(inlineImages).length) opts.inlineImages = inlineImages;",
+    "    if (fileAttachments.length) opts.attachments = fileAttachments;",
+    "    GmailApp.sendEmail(to, subject, plainText || stripHtml(styledHtml), opts);",
+    "    return jsonResponse({ ok: true, to: to, remainingQuota: Math.max(0, remaining - 1) });",
+    "  } catch (err) {",
+    "    return jsonResponse({ ok: false, error: (err && err.message) ? err.message : String(err) });",
+    "  }",
+    "}",
+    "",
+    "function sanitizeLocalUrls(s) {",
+    '  return String(s || "").replace(/<img[^>]*https?:\\/\\/(?:127\\.0\\.0\\.1|localhost)[^>]*>/gi, "").replace(/https?:\\/\\/(?:127\\.0\\.0\\.1|localhost)(?::\\d+)?[^\\s"<)]*/gi, "");',
+    "}",
+    "",
+    "function buildFormattedHtml(p) {",
+    '  var rawHtml = p.rawHtml || "", plainText = p.plainText || "", brandName = p.brandName || CONFIG.DEFAULT_BRAND, replyTo = p.replyTo || "", listUnsub = p.listUnsub || "";',
+    '  if (/data-styled-email/i.test(rawHtml) || /max-width:\\s*600px/i.test(rawHtml)) return rawHtml;',
+    '  var contentHtml = "", pixel = "";',
+    "  if (rawHtml) {",
+    "    var bm = rawHtml.match(/<body[^>]*>([\\s\\S]*?)<\\/body>/i);",
+    "    contentHtml = bm ? bm[1] : rawHtml;",
+    "    var pm = contentHtml.match(/<img[^>]*\\/t\\/open\\/[^>]*>/i);",
+    '    if (pm) { pixel = pm[0]; contentHtml = contentHtml.replace(pm[0], ""); }',
+    '    contentHtml = contentHtml.replace(/(<br\\s*\\/?>\\s*){2,}/gi, \'</p><p style="margin:0 0 14px 0;">\');',
+    '    if (!/^<(p|div|table|h[1-6]|ul|ol)/i.test(contentHtml.trim())) contentHtml = \'<p style="margin:0 0 14px 0;">\' + contentHtml + "</p>";',
+    "  } else {",
+    "    contentHtml = formatPlainTextToHtml(plainText);",
+    "  }",
+    '  var unsubHtml = "";',
+    "  if (listUnsub && !/unsubscribe|d[ée]sinscrire|stop/i.test(contentHtml)) {",
+    "    var um = listUnsub.match(/<(https:\\/\\/[^>]+)>/i);",
+    '    if (um) unsubHtml = \'<p style="margin:8px 0 0 0;font-size:11px;color:#94a3b8;">Pour ne plus recevoir nos messages, <a href="\' + escAttr(um[1]) + \'" style="color:#64748b;text-decoration:underline;">se d&eacute;sinscrire</a>.</p>\';',
+    "  }",
+    "  var safeBrand = escHtml(brandName);",
+    '  var replyBlock = replyTo ? \' &middot; <a href="mailto:\' + escAttr(replyTo) + \'" style="color:\' + CONFIG.MUTED_COLOR + \';text-decoration:none;">\' + escHtml(replyTo) + "</a>" : "";',
+    '  var pre = escHtml((plainText || stripHtml(contentHtml)).replace(/\\s+/g, " ").slice(0, 110));',
+    "  var yr = new Date().getFullYear();",
+    '  return \'<!DOCTYPE html><html lang="fr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"></head>\' +',
+    '    \'<body data-styled-email="1" style="margin:0;padding:0;background:\' + CONFIG.BG_COLOR + \';font-family:Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:\' + CONFIG.TEXT_COLOR + \';">\' +',
+    '    \'<div style="display:none;max-height:0;overflow:hidden;opacity:0;">\' + pre + "</div>" +',
+    '    \'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background:\' + CONFIG.BG_COLOR + \';padding:24px 12px;"><tr><td align="center">\' +',
+    '    \'<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:620px;background:#fff;border-radius:14px;overflow:hidden;border:1px solid #e2e8f0;">\' +',
+    '    \'<tr><td style="background:\' + CONFIG.PRIMARY_COLOR + \';padding:20px 26px;border-bottom:4px solid \' + CONFIG.ACCENT_COLOR + \';"><div style="font-size:18px;font-weight:700;color:#fff;">\' + safeBrand + \'</div><div style="font-size:12px;color:#cbd5e1;margin-top:3px;">\' + escHtml(CONFIG.BRAND_SUBTITLE) + "</div></td></tr>" +',
+    '    \'<tr><td style="padding:26px 26px 20px;font-size:15px;line-height:1.65;color:\' + CONFIG.TEXT_COLOR + \';">\' + contentHtml + "</td></tr>" +',
+    '    \'<tr><td style="background:#f8fafc;padding:14px 26px;border-top:1px solid #e2e8f0;text-align:center;font-size:12px;color:\' + CONFIG.MUTED_COLOR + \';"><strong style="color:\' + CONFIG.PRIMARY_COLOR + \';">&copy; \' + yr + " " + safeBrand + "</strong>" + replyBlock + unsubHtml + "</td></tr>" +',
+    "    \"</table></td></tr></table>\" + pixel + \"</body></html>\";",
+    "}",
+    "",
+    "function formatPlainTextToHtml(t) {",
+    '  if (!t) return "<p></p>";',
+    '  return t.split(/\\r?\\n\\s*\\r?\\n/).map(function(b) {',
+    '    var e = escHtml(b.trim()).replace(/(https?:\\/\\/[^\\s<]+)/g, \'<a href="$1" style="color:\' + CONFIG.SECONDARY_COLOR + \';text-decoration:underline;font-weight:600;">$1</a>\').replace(/\\r?\\n/g, "<br>");',
+    '    return \'<p style="margin:0 0 14px 0;">\' + e + "</p>";',
+    '  }).join("\\n");',
+    "}",
+    'function stripHtml(h) { return String(h || "").replace(/<style[\\s\\S]*?<\\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\\s+/g, " ").trim(); }',
+    'function escHtml(s) { return String(s || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/\'/g, "&#39;"); }',
+    'function escAttr(s) { return escHtml(s).replace(/`/g, "&#96;"); }',
+    "function jsonResponse(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }",
+  ].join("\n");
   try {
     await navigator.clipboard.writeText(code);
-    toast("Code Google Apps Script (avec support Flyers/PDF) copié !", "success");
+    toast("Code Google Apps Script (Anti-Spam + Mise en forme Pro + Flyers/CID) copié !", "success");
   } catch (_) {
     window.prompt("Copiez ce script sur script.google.com :", code);
   }
@@ -3182,7 +3294,7 @@ async function loadSmtp() {
     if ($("smtpUser")) $("smtpUser").value = cfg.username || "";
     if ($("smtpFromName")) $("smtpFromName").value = cfg.from_name || "";
     const hm = cfg.http_mail || {};
-    if ($("httpMailProvider")) $("httpMailProvider").value = hm.provider || "brevo";
+    if ($("httpMailProvider")) $("httpMailProvider").value = hm.provider || "gas_webhook";
     if ($("httpMailFrom")) $("httpMailFrom").value = hm.from_email || cfg.username || (_isOwnerWs() ? "micro.optima.workshops@gmail.com" : "");
     if ($("httpMailFromName")) $("httpMailFromName").value = hm.from_name || cfg.from_name || (_isOwnerWs() ? "MSF GROUP" : (state.workspace?.name || ""));
     if ($("httpMailWebhookUrl")) $("httpMailWebhookUrl").value = hm.webhook_url || "";
@@ -4471,6 +4583,26 @@ let waPollTimer = null;
 let waStatusRetryTimer = null;
 let waPollingActive = false;
 let waLastState = "offline";
+let waConnectMode = "qr";
+let waManualPhoneOpen = false;
+
+function setWaConnectMode(mode) {
+  waConnectMode = mode === "phone" ? "phone" : "qr";
+  const qrPane = $("waQrPane");
+  const phonePane = $("waPhonePairPane");
+  const qrBtn = $("waModeQrBtn");
+  const phoneBtn = $("waModePhoneBtn");
+  qrPane?.classList.toggle("hidden", waConnectMode !== "qr");
+  phonePane?.classList.toggle("hidden", waConnectMode !== "phone");
+  if (qrBtn) {
+    qrBtn.classList.toggle("btn-primary", waConnectMode === "qr");
+    qrBtn.classList.toggle("btn-secondary", waConnectMode !== "qr");
+  }
+  if (phoneBtn) {
+    phoneBtn.classList.toggle("btn-primary", waConnectMode === "phone");
+    phoneBtn.classList.toggle("btn-secondary", waConnectMode !== "phone");
+  }
+}
 let waConversationsCache = [];
 
 function stopWaPolling() {
@@ -4517,29 +4649,56 @@ async function refreshWaStatus(silent = false) {
     const qrCard = $("waQrCard");
     const qrImg = $("waQrImg");
     const connectBtn = $("waConnectBtn");
+    const pairPhoneBtn = $("waPairPhoneBtn");
     const syncBtn = $("waSyncBtn");
     const logoutBtn = $("waLogoutBtn");
     const resetQrBtn = $("waResetQrBtn");
+    const pairCodeBox = $("waPairCodeBox");
+    const pairCodeDisplay = $("waPairCodeDisplay");
+    const pairPhoneDisplay = $("waPairPhoneDisplay");
     if (!pill) return;
 
     const canManageSession = Boolean(state.isAdmin);
     const dbCounts = st.db_counts || { contacts: 0, messages: 0 };
     if (st.state === "connected") {
+      waManualPhoneOpen = false;
       pill.className = "wa-status-pill connected";
       pill.textContent = `🟢 Connecté ${st.me?.phone || ""} · Permanent`;
       meta.textContent = `${st.me?.name ? st.me.name + " · " : ""}${dbCounts.contacts} contact(s) WA · ${dbCounts.messages} message(s)`;
       qrCard.classList.add("hidden");
+      pairCodeBox?.classList.add("hidden");
       connectBtn.classList.add("hidden");
+      pairPhoneBtn?.classList.add("hidden");
       syncBtn.classList.remove("hidden");
       logoutBtn?.classList.toggle("hidden", !canManageSession);
       resetQrBtn?.classList.toggle("hidden", !canManageSession);
+    } else if (st.state === "pairing" || st.pairingCode) {
+      pill.className = "wa-status-pill qr";
+      pill.textContent = "🟡 Code d'appairage prêt";
+      meta.textContent = `En attente de validation sur ${st.pairingPhone || "le téléphone"}…`;
+      if (st.qr) qrImg.src = st.qr;
+      if (pairCodeDisplay) pairCodeDisplay.textContent = st.pairingCode || "----";
+      if (pairPhoneDisplay) pairPhoneDisplay.textContent = st.pairingPhone || "";
+      pairCodeBox?.classList.remove("hidden");
+      qrCard.classList.remove("hidden");
+      setWaConnectMode("phone");
+      connectBtn.classList.add("hidden");
+      pairPhoneBtn?.classList.add("hidden");
+      syncBtn.classList.add("hidden");
+      logoutBtn?.classList.add("hidden");
+      resetQrBtn?.classList.add("hidden");
+      if (!waPollingActive) {
+        waStatusRetryTimer = setTimeout(() => refreshWaStatus(true), 3000);
+      }
     } else if (st.state === "qr" && st.qr) {
       pill.className = "wa-status-pill qr";
-      pill.textContent = "🟡 Scannez le QR Code";
+      pill.textContent = waManualPhoneOpen ? "🟡 Saisissez le numéro du collaborateur" : "🟡 Scannez le QR Code";
       meta.textContent = "En attente de validation depuis votre téléphone…";
       qrImg.src = st.qr;
       qrCard.classList.remove("hidden");
+      setWaConnectMode(waManualPhoneOpen ? "phone" : "qr");
       connectBtn.classList.add("hidden");
+      pairPhoneBtn?.classList.add("hidden");
       syncBtn.classList.add("hidden");
       logoutBtn?.classList.add("hidden");
       resetQrBtn?.classList.add("hidden");
@@ -4547,8 +4706,10 @@ async function refreshWaStatus(silent = false) {
       pill.className = "wa-status-pill qr";
       pill.textContent = "🔄 Reconnexion automatique…";
       meta.textContent = st.lastError || "Session WhatsApp enregistrée — reconnexion en cours…";
-      qrCard.classList.add("hidden");
+      qrCard.classList.toggle("hidden", !waManualPhoneOpen);
+      if (waManualPhoneOpen) setWaConnectMode("phone");
       connectBtn.classList.add("hidden");
+      pairPhoneBtn?.classList.add("hidden");
       syncBtn.classList.add("hidden");
       logoutBtn?.classList.add("hidden");
       resetQrBtn?.classList.toggle("hidden", !canManageSession);
@@ -4559,8 +4720,10 @@ async function refreshWaStatus(silent = false) {
       pill.className = "wa-status-pill offline";
       pill.textContent = "⚪ Non connecté";
       meta.textContent = st.lastError || st.error || `${dbCounts.contacts} contact(s) WA · ${dbCounts.messages} message(s) en archive`;
-      qrCard.classList.add("hidden");
+      qrCard.classList.toggle("hidden", !waManualPhoneOpen);
+      if (waManualPhoneOpen) setWaConnectMode("phone");
       connectBtn.classList.remove("hidden");
+      pairPhoneBtn?.classList.remove("hidden");
       syncBtn.classList.add("hidden");
       logoutBtn?.classList.add("hidden");
       resetQrBtn?.classList.add("hidden");
@@ -4853,6 +5016,8 @@ $("waQuickTplSelect")?.addEventListener("change", (e) => {
 $("waConvSearch")?.addEventListener("input", () => loadWaConversations(true));
 $("waConnectBtn")?.addEventListener("click", async () => {
   try {
+    waManualPhoneOpen = false;
+    setWaConnectMode("qr");
     $("waStatusPill").className = "wa-status-pill qr";
     $("waStatusPill").textContent = "🟡 Démarrage du pont WhatsApp…";
     await api("/api/wa/connect", { method: "POST" });
@@ -4861,6 +5026,120 @@ $("waConnectBtn")?.addEventListener("click", async () => {
     setTimeout(() => refreshWaStatus(), 5000);
   } catch (e) {
     toast(e.message, "error");
+  }
+});
+
+$("waPairPhoneBtn")?.addEventListener("click", () => {
+  waManualPhoneOpen = true;
+  $("waQrCard")?.classList.remove("hidden");
+  setWaConnectMode("phone");
+  $("waPairPhoneInput")?.focus();
+});
+
+$("waModeQrBtn")?.addEventListener("click", async () => {
+  waManualPhoneOpen = false;
+  setWaConnectMode("qr");
+  if (waLastState === "offline" || waLastState === "disconnected" || !$("waQrImg")?.src) {
+    try {
+      await api("/api/wa/connect", { method: "POST" });
+      setTimeout(() => refreshWaStatus(true), 1200);
+      setTimeout(() => refreshWaStatus(true), 3000);
+    } catch (_) { }
+  }
+});
+
+$("waModePhoneBtn")?.addEventListener("click", () => {
+  waManualPhoneOpen = true;
+  setWaConnectMode("phone");
+  $("waPairPhoneInput")?.focus();
+});
+
+async function requestWaPairingCode() {
+  const input = $("waPairPhoneInput");
+  const btn = $("waRequestPairCodeBtn");
+  const phone = (input?.value || "").trim();
+  if (!phone || phone.replace(/\D+/g, "").length < 8) {
+    toast("Saisissez un numéro WhatsApp valide avec indicatif pays (ex: +228 90 12 34 56).", "error");
+    input?.focus();
+    return;
+  }
+  const origTxt = btn ? btn.textContent : "";
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "⏳ Génération du code…";
+  }
+  if ($("waStatusPill")) {
+    $("waStatusPill").className = "wa-status-pill qr";
+    $("waStatusPill").textContent = "🟡 Génération du code d'appairage…";
+  }
+  try {
+    const res = await api("/api/wa/pairing-code", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone, reset: waLastState === "connected" }),
+    });
+    if ($("waPairCodeDisplay")) $("waPairCodeDisplay").textContent = res.code || "----";
+    if ($("waPairPhoneDisplay")) $("waPairPhoneDisplay").textContent = res.phone || phone;
+    $("waPairCodeBox")?.classList.remove("hidden");
+    $("waQrCard")?.classList.remove("hidden");
+    setWaConnectMode("phone");
+    if ($("waStatusPill")) {
+      $("waStatusPill").className = "wa-status-pill qr";
+      $("waStatusPill").textContent = "🟡 Code d'appairage prêt";
+    }
+    toast(`Code d'appairage généré : ${res.code}`, "success");
+    setTimeout(() => refreshWaStatus(true), 2500);
+    setTimeout(() => refreshWaStatus(true), 6000);
+  } catch (e) {
+    toast(e.message || "Impossible de générer le code d'appairage.", "error");
+    refreshWaStatus(true);
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = origTxt || "🔑 Générer le code à 8 caractères";
+    }
+  }
+}
+
+$("waRequestPairCodeBtn")?.addEventListener("click", requestWaPairingCode);
+$("waPairPhoneInput")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    requestWaPairingCode();
+  }
+});
+
+$("waCopyPairCodeBtn")?.addEventListener("click", async () => {
+  const code = ($("waPairCodeDisplay")?.textContent || "").trim();
+  if (!code || code === "----") return;
+  try {
+    await navigator.clipboard.writeText(code);
+    toast(`Code ${code} copié !`, "success");
+  } catch (_) {
+    window.prompt("Copiez ce code d'appairage :", code);
+  }
+});
+
+$("waSharePairCodeBtn")?.addEventListener("click", async () => {
+  const code = ($("waPairCodeDisplay")?.textContent || "").trim();
+  const phone = ($("waPairPhoneDisplay")?.textContent || "").trim();
+  if (!code || code === "----") return;
+  const msg = [
+    `Bonjour, voici le code pour connecter votre WhatsApp (${phone}) à ContactsHub :`,
+    "",
+    `Code d'appairage : ${code}`,
+    "",
+    "Marche à suivre :",
+    "1. Ouvrez WhatsApp sur votre téléphone",
+    "2. Menu ⋮ (ou Réglages) → Appareils connectés → Connecter un appareil",
+    "3. Appuyez sur « Connecter avec le numéro de téléphone à la place »",
+    `4. Saisissez le code : ${code}`,
+  ].join("\n");
+  try {
+    await navigator.clipboard.writeText(msg);
+    toast("Instructions + code copiés ! Envoyez-les à votre collaborateur.", "success");
+  } catch (_) {
+    window.prompt("Copiez ces instructions :", msg);
   }
 });
 $("waLogoutBtn")?.addEventListener("click", async () => {

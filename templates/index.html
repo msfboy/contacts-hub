@@ -1803,7 +1803,8 @@
               <span class="subtitle" id="waStatusMeta" style="font-size:12.5px;"></span>
             </div>
             <div class="wa-topbar-actions">
-              <button class="btn btn-primary btn-sm" id="waConnectBtn">📱 Connecter WhatsApp (QR)</button>
+              <button class="btn btn-primary btn-sm" id="waConnectBtn">📱 Connecter (QR)</button>
+              <button class="btn btn-secondary btn-sm" id="waPairPhoneBtn" title="Connecter un collaborateur à distance avec son numéro WhatsApp">🔢 Connecter par Numéro</button>
               <button class="btn btn-secondary btn-sm hidden" id="waSyncBtn">🔄 Synchroniser</button>
               <button class="btn btn-secondary btn-sm" id="waImportContactsBtn">📥 Importer contacts WhatsApp dans le CRM</button>
               <button class="btn btn-secondary btn-sm hidden" id="waResetQrBtn" title="Réinitialiser la session et scanner un autre numéro (Admin)">🆕 Nouveau QR</button>
@@ -1823,9 +1824,13 @@
             </div>
           </div>
 
-          <!-- QR Code Panel -->
+          <!-- QR Code / Phone Number Pairing Panel -->
           <div class="card wa-qr-card hidden" id="waQrCard">
-            <div class="wa-qr-wrap">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid #fde68a;padding-bottom:10px;">
+              <button type="button" class="btn btn-primary btn-sm" id="waModeQrBtn">📷 Scanner un QR Code</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="waModePhoneBtn">🔢 Par Numéro de téléphone (Collaborateur à distance)</button>
+            </div>
+            <div class="wa-qr-wrap" id="waQrPane">
               <img id="waQrImg" alt="QR Code WhatsApp" />
               <div>
                 <h3 style="margin:0 0 8px;">Scannez ce QR Code avec votre téléphone</h3>
@@ -1835,6 +1840,28 @@
                   <li>Appuyez sur <strong>Connecter un appareil</strong> et scannez ce code</li>
                 </ol>
                 <p class="subtitle" style="margin-top:8px;font-size:12px;">Vos contacts et discussions WhatsApp se synchroniseront automatiquement en interne dans ContactsHub.</p>
+              </div>
+            </div>
+            <div id="waPhonePairPane" class="hidden">
+              <h3 style="margin:0 0 6px;">Connecter WhatsApp avec un numéro de téléphone</h3>
+              <p class="subtitle" style="margin:0 0 12px;font-size:12.5px;">Idéal pour connecter le WhatsApp d'un collaborateur à distance : saisissez son numéro avec l'indicatif pays (ex: <code>+228 90 12 34 56</code>), générez le code à 8 caractères et transmettez-lui.</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <input type="tel" id="waPairPhoneInput" class="input" style="flex:1;min-width:220px;max-width:340px;" placeholder="+228 90 12 34 56 (avec indicatif pays)" />
+                <button type="button" class="btn btn-primary btn-sm" id="waRequestPairCodeBtn">🔑 Générer le code à 8 caractères</button>
+              </div>
+              <div id="waPairCodeBox" class="hidden" style="margin-top:14px;padding:14px 16px;background:#fff;border:1.5px solid #006e89;border-radius:12px;">
+                <div style="font-size:12.5px;color:#475569;margin-bottom:6px;">Code d'appairage pour <strong id="waPairPhoneDisplay"></strong> :</div>
+                <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+                  <div id="waPairCodeDisplay" style="font-family:monospace;font-size:28px;font-weight:800;letter-spacing:4px;color:#02283d;background:#f0f9ff;padding:8px 16px;border-radius:10px;border:1px dashed #006e89;">----</div>
+                  <button type="button" class="btn btn-secondary btn-sm" id="waCopyPairCodeBtn">📋 Copier le code</button>
+                  <button type="button" class="btn btn-secondary btn-sm" id="waSharePairCodeBtn">📤 Copier instructions pour collaborateur</button>
+                </div>
+                <ol class="wa-qr-steps" style="margin-top:4px;">
+                  <li>Demandez au collaborateur d'ouvrir <strong>WhatsApp</strong> sur son téléphone</li>
+                  <li>Menu <strong>⋮</strong> (ou Réglages) → <strong>Appareils connectés</strong> → <strong>Connecter un appareil</strong></li>
+                  <li>En bas de l'écran du téléphone, appuyer sur <strong>« Connecter avec le numéro de téléphone à la place »</strong></li>
+                  <li>Saisir le code à 8 caractères ci-dessus avant expiration (~2 min)</li>
+                </ol>
               </div>
             </div>
           </div>
@@ -4485,8 +4512,9 @@ Virement</textarea></label>
           <div class="card hidden" id="smtpCard" style="padding:18px;">
             <h3 style="margin:0 0 8px;">Configuration Email (Cloud HTTPS / SMTP)</h3>
             <div style="background:#eff6ff;border:1px solid #93c5fd;color:#1e3a8a;border-radius:10px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;line-height:1.45;">
-              ⚠️ <strong>Important sur Railway :</strong> Les ports SMTP classiques (587 / 465) sont bloqués par le pare-feu cloud (erreur <code>Network is unreachable</code>).
-              Choisissez <strong>Envoi Cloud HTTPS (Port 443)</strong> avec <strong>Brevo (gratuit 300/j avec votre Gmail)</strong> ou le <strong>Relais Google Apps Script</strong>.
+              ⚠️ <strong>Important (Anti-Spam &amp; Railway) :</strong> Les ports SMTP classiques (587 / 465) sont bloqués sur Railway.
+              Pour une adresse <code>@gmail.com</code>, choisissez <strong>Relais Gmail Google Apps Script</strong> (SPF/DKIM/DMARC 100&nbsp;% PASS).
+              <strong>Brevo / Resend / SendGrid</strong> exigent un <strong>domaine pro vérifié</strong> (ne pas utiliser avec <code>@gmail.com</code>, risque de spam DMARC).
             </div>
             <div class="form-grid" style="margin-bottom:10px;">
               <label class="field full">
@@ -4501,10 +4529,10 @@ Virement</textarea></label>
               <label class="field">
                 <span>Fournisseur Cloud HTTPS</span>
                 <select id="httpMailProvider" class="select">
-                  <option value="brevo">Brevo API (Gratuit 300 emails/jour · Compatible Gmail)</option>
-                  <option value="gas_webhook">Relais Gmail Google Apps Script (100% Gratuit &amp; Natif Gmail)</option>
-                  <option value="resend">Resend API (Port 443)</option>
-                  <option value="sendgrid">SendGrid API (Port 443)</option>
+                  <option value="gas_webhook">Relais Gmail Google Apps Script (Recommandé pour @gmail.com — SPF/DKIM/DMARC PASS)</option>
+                  <option value="brevo">Brevo API (300/j · Domaine pro vérifié requis — éviter @gmail.com)</option>
+                  <option value="resend">Resend API (Port 443 · Domaine pro vérifié requis)</option>
+                  <option value="sendgrid">SendGrid API (Port 443 · Domaine pro vérifié requis)</option>
                 </select>
               </label>
               <label class="field"><span>Email expéditeur *</span><input type="email" id="httpMailFrom" class="input" placeholder="micro.optima.workshops@gmail.com" /></label>
@@ -6052,6 +6080,6 @@ Virement</textarea></label>
   <div class="toast-container" id="toastContainer"></div>
 
   <script src="/static/codir3d.js?v=20261204-typo-duo"></script>
-  <script src="/static/app.js?v=20261230-fix-codir-js"></script>
+  <script src="/static/app.js?v=20261231-wa-pairing"></script>
 </body>
 </html>

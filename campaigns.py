@@ -1,6 +1,7 @@
 import email as email_lib
 import html
 import imaplib
+import ipaddress
 import json
 import logging
 import random
@@ -17,6 +18,7 @@ from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.utils import formataddr, formatdate, make_msgid, parseaddr
 from typing import Any, Dict, List, Optional, Tuple
+from urllib.parse import urlparse
 
 import dns.resolver
 import requests
@@ -42,6 +44,75 @@ def _strip_html(raw: str) -> str:
 
 def _looks_like_html(raw: str) -> bool:
     return bool(re.search(r"<(b|strong|i|em|u|p|br|div|a|ul|ol|li|h[1-6]|span)\b", raw or "", flags=re.IGNORECASE))
+
+
+_SHARED_PAAS_SUFFIXES = (
+    "up.railway.app",
+    "onrender.com",
+    "herokuapp.com",
+    "ngrok.io",
+    "ngrok-free.app",
+    "trycloudflare.com",
+)
+
+
+def is_public_https_url(url: str) -> bool:
+    """Return True only when url is a public HTTPS URL (never localhost, .local, loopback or private IP)."""
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    try:
+        parsed = urlparse(raw)
+    except Exception:
+        return False
+    if (parsed.scheme or "").lower() != "https":
+        return False
+    host = (parsed.hostname or "").strip().lower()
+    if not host or "." not in host:
+        return False
+    if host == "localhost" or host.endswith(".local"):
+        return False
+    try:
+        ip = ipaddress.ip_address(host)
+        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_unspecified:
+            return False
+    except ValueError:
+        pass
+    return True
+
+
+def is_shared_paas_host(url: str) -> bool:
+    """Return True if url points to a shared PaaS subdomain often flagged by spam filters."""
+    raw = (url or "").strip()
+    if not raw:
+        return False
+    try:
+        host = (urlparse(raw).hostname or "").strip().lower()
+    except Exception:
+        return False
+    return any(host == sfx or host.endswith(f".{sfx}") for sfx in _SHARED_PAAS_SUFFIXES)
+
+
+def format_plain_to_html(text: str) -> str:
+    """Convert plain text into clean, readable HTML paragraphs with escaped clickable links."""
+    raw = (text or "").strip()
+    if not raw:
+        return "<p style=\"margin:0 0 12px 0;\"></p>"
+    blocks = re.split(r"\r?\n\s*\r?\n", raw)
+    parts: List[str] = []
+    for block in blocks:
+        b = block.strip()
+        if not b:
+            continue
+        esc = html.escape(b)
+        esc = re.sub(
+            r"(https?://[^\s<]+)",
+            r'<a href="\1" style="color:#006e89;text-decoration:underline;font-weight:600;">\1</a>',
+            esc,
+        )
+        esc = re.sub(r"\r?\n", "<br>", esc)
+        parts.append(f'<p style="margin:0 0 12px 0;">{esc}</p>')
+    return "\n".join(parts) if parts else '<p style="margin:0 0 12px 0;"></p>'
 
 
 # ---------------- DELIVERABILITY CHECKER (SPF / DMARC / MX) ----------------
@@ -192,9 +263,9 @@ def get_http_mail_config(include_secret: bool = False, workspace_id: int = 1) ->
     api_key = db.decrypt_secret(cfg.get("api_key_enc") or "") if cfg.get("api_key_enc") else ""
     default_email = DEFAULT_FROM_EMAIL if ws_id == 1 else ""
     default_name = "MSF GROUP" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "")
-    provider = (cfg.get("provider") or "brevo").strip().lower()
+    provider = (cfg.get("provider") or "gas_webhook").strip().lower()
     if provider not in HTTP_MAIL_PROVIDERS:
-        provider = "brevo"
+        provider = "gas_webhook"
     try:
         daily_limit = int(cfg.get("daily_limit") or 0)
     except (TypeError, ValueError):
@@ -220,9 +291,9 @@ def save_http_mail_config(data: Dict[str, Any], workspace_id: int = 1) -> Dict[s
     ws_id = max(1, int(workspace_id or 1))
     key_name = "email_http_cfg" if ws_id == 1 else f"email_http_cfg_ws_{ws_id}"
     prev = get_http_mail_config(include_secret=True, workspace_id=ws_id)
-    provider = str(data.get("provider") or prev.get("provider") or "brevo").strip().lower()
+    provider = str(data.get("provider") or prev.get("provider") or "gas_webhook").strip().lower()
     if provider not in HTTP_MAIL_PROVIDERS:
-        provider = "brevo"
+        provider = "gas_webhook"
     enabled = bool(data.get("enabled", prev.get("enabled", False)))
     default_email = DEFAULT_FROM_EMAIL if ws_id == 1 else ""
     default_name = "MSF GROUP" if ws_id == 1 else (db.get_workspace(ws_id).get("name") or "")
@@ -357,16 +428,17 @@ def send_single_tracked_email(
     ws = db.get_workspace(ws_id)
     base_url = _default_public_base_url(ws_id, fallback=base_url)
     sig = (ws.get("email_signature") or "").strip()
+    has_public_https = is_public_https_url(base_url)
 
-    unsub_url = f"{base_url.rstrip('/')}/unsubscribe/{tracking_id}"
-    pixel_url = f"{base_url.rstrip('/')}/t/open/{tracking_id}.gif"
+    unsub_url = f"{base_url.rstrip('/')}/unsubscribe/{tracking_id}" if has_public_https else ""
+    pixel_url = f"{base_url.rstrip('/')}/t/open/{tracking_id}.gif" if has_public_https else ""
 
     if _looks_like_html(body_rendered):
         plain_core = _strip_html(body_rendered)
         html_body = body_rendered
     else:
         plain_core = body_rendered
-        html_body = "<br>".join(html.escape(ln) for ln in body_rendered.splitlines())
+        html_body = format_plain_to_html(body_rendered)
 
     if sig:
         plain_core = f"{plain_core}\n\n--\n{sig}"
@@ -375,19 +447,35 @@ def send_single_tracked_email(
 
     plain_full = plain_core
     if include_unsubscribe:
-        plain_full += f"\n\n---\nPour ne plus recevoir nos messages : {unsub_url}"
+        if unsub_url:
+            plain_full += f"\n\n---\nPour ne plus recevoir nos messages : {unsub_url}"
+        else:
+            plain_full += "\n\n---\nPour ne plus recevoir nos messages, répondez simplement « STOP » à cet email."
 
-    unsub_html = (
-        f'<hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;">'
-        f'<p style="font-size:11px;color:#94a3b8;">Pour ne plus recevoir nos emails, '
-        f'<a href="{unsub_url}" style="color:#64748b;">cliquez ici pour vous désinscrire</a>.</p>'
-        if include_unsubscribe
+    if include_unsubscribe:
+        if unsub_url:
+            unsub_html = (
+                f'<hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;">'
+                f'<p style="font-size:11px;color:#94a3b8;">Pour ne plus recevoir nos emails, '
+                f'<a href="{unsub_url}" style="color:#64748b;">cliquez ici pour vous désinscrire</a>.</p>'
+            )
+        else:
+            unsub_html = (
+                '<hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;">'
+                '<p style="font-size:11px;color:#94a3b8;">Pour ne plus recevoir nos messages, '
+                'répondez simplement « STOP » à cet email.</p>'
+            )
+    else:
+        unsub_html = ""
+    pixel_html = (
+        f'<img src="{pixel_url}" width="1" height="1" alt="" border="0" '
+        f'style="width:1px;height:1px;border:0;opacity:0;" />'
+        if pixel_url
         else ""
     )
     html_full = (
         f'<html><body style="font-family:Arial,sans-serif;font-size:14px;color:#0f172a;line-height:1.5;">'
-        f"{html_body}{unsub_html}"
-        f'<img src="{pixel_url}" width="1" height="1" alt="" style="display:none;" />'
+        f"{html_body}{unsub_html}{pixel_html}"
         f"</body></html>"
     )
 
@@ -397,7 +485,8 @@ def send_single_tracked_email(
     sender_dom = username.split("@", 1)[1].strip() if "@" in username else "msfgroup.local"
     msg["MIME-Version"] = "1.0"
     msg["Date"] = formatdate(localtime=True)
-    msg["Message-ID"] = make_msgid(domain=sender_dom)
+    if smtp_acc.get("transport") == "http" or sender_dom.lower() not in ("gmail.com", "googlemail.com"):
+        msg["Message-ID"] = make_msgid(domain=sender_dom)
     msg["Subject"] = _clean_header(subj)
     to_email = _clean_header(contact["email"])
     smtp_password = db.decrypt_secret(smtp_acc.get("password") or "")
@@ -405,8 +494,14 @@ def send_single_tracked_email(
     msg["Reply-To"] = formataddr((from_name, username)) if from_name else username
     msg["To"] = to_email
     if include_unsubscribe:
-        msg["List-Unsubscribe"] = f"<{unsub_url}>"
-        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+        if unsub_url:
+            if "@" in username:
+                msg["List-Unsubscribe"] = f"<mailto:{username}?subject=Desinscription>, <{unsub_url}>"
+            else:
+                msg["List-Unsubscribe"] = f"<{unsub_url}>"
+            msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+        elif "@" in username:
+            msg["List-Unsubscribe"] = f"<mailto:{username}?subject=Desinscription>"
     msg.attach(MIMEText(plain_full, "plain", "utf-8"))
     msg.attach(MIMEText(html_full, "html", "utf-8"))
 
@@ -501,10 +596,13 @@ def _extract_msg_attachments(msg: Any) -> List[Dict[str, str]]:
             raw = part.get_payload(decode=True)
             if not raw:
                 continue
+            cid_raw = (part.get("Content-ID") or "").strip()
+            cid_str = cid_raw.strip("<>").strip() if cid_raw else ""
             atts.append({
                 "filename": _clean_header(fname or "piece-jointe"),
                 "mime_type": part.get_content_type() or "application/octet-stream",
                 "content_b64": _b64.b64encode(raw).decode("ascii"),
+                "cid": cid_str,
             })
     return atts
 
@@ -525,6 +623,7 @@ def analyze_spam_risk(
     smtp_acc: Optional[Dict[str, Any]] = None,
     flyer_filename: str = "",
     flyer_size_kb: int = 0,
+    base_url: str = "",
 ) -> Dict[str, Any]:
     """Evaluate spam & DMARC deliverability risks before sending a campaign."""
     score = 100
@@ -582,8 +681,20 @@ def analyze_spam_risk(
         if re.search(r"(!{2,}|\?{2,}|\$\$)", subj):
             score -= 10
             checks.append({"level": "warn", "title": "Ponctuation excessive dans l'objet", "detail": "Évitez '!!!', '???' ou '$$'.", "fix": "Gardez une ponctuation sobre."})
+        if re.search(r"[🚀🔥🎁💰🎉⚡💥🤑]", subj):
+            score -= 5
+            checks.append({
+                "level": "warn",
+                "title": "Emoji promotionnel dans l'objet",
+                "detail": "Les emojis promotionnels (🚀, 🔥, 🎁, 💰…) augmentent le risque de classement Promotions / Spam sur Gmail et Outlook.",
+                "fix": "Retirez les emojis de l'objet pour un ton sobre et professionnel.",
+            })
 
-    spam_words = ("gratuit", "urgent", "100%", "offre limitée", "cliquez ici", "gagnez", "promo choc", "argent facile", "exclusif !!!", "free")
+    spam_words = (
+        "gratuit", "gratuite", "urgent", "100%", "100 %", "offre limitée",
+        "offre spéciale", "dernière chance", "cliquez ici", "gagnez",
+        "cadeau", "bonus", "promo choc", "argent facile", "exclusif !!!", "free",
+    )
     low_all = f"{subj} {plain}".lower()
     hits = [w for w in spam_words if w in low_all]
     if hits:
@@ -594,6 +705,33 @@ def analyze_spam_risk(
             "title": f"Mots sensibles détectés ({len(hits)})",
             "detail": "Termes à risque spam : " + ", ".join(hits[:6]),
             "fix": "Remplacez-les par un ton sobre et informatif.",
+        })
+
+    if re.search(r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?", raw_body, flags=re.IGNORECASE):
+        score -= 30
+        checks.append({
+            "level": "critical",
+            "title": "Liens locaux (127.0.0.1 / localhost) dans le message",
+            "detail": "Des liens ou images locales (127.0.0.1 / localhost) ne s'affichent pas chez le destinataire et déclenchent immédiatement les filtres anti-spam.",
+            "fix": "Remplacez-les par une URL publique HTTPS (ou retirez-les).",
+        })
+
+    all_urls = re.findall(r"https?://[^\s\"'<>]+", raw_body, flags=re.IGNORECASE)
+    if any(is_shared_paas_host(u) for u in all_urls):
+        score -= 10
+        checks.append({
+            "level": "warn",
+            "title": "Sous-domaine cloud partagé détecté (ex: up.railway.app)",
+            "detail": "Gmail et Outlook pénalisent les liens sur sous-domaines cloud partagés associés à une adresse @gmail.com.",
+            "fix": "Connectez un domaine personnalisé (ex: msfgroup.tg) pour vos liens et votre adresse d'envoi.",
+        })
+
+    if base_url and not is_public_https_url(base_url):
+        checks.append({
+            "level": "warn",
+            "title": "URL publique HTTPS non configurée (envoi local détecté)",
+            "detail": f"La base actuelle ({base_url}) n'est pas en HTTPS public. ContactsHub désactive automatiquement le pixel de suivi local et utilise une désinscription mailto: pour éviter le classement spam.",
+            "fix": "Renseignez votre URL publique HTTPS dans Paramètres / Workspace pour activer le suivi d'ouverture et la désinscription 1-clic.",
         })
 
     link_cnt = len(re.findall(r"https?://", raw_body, flags=re.IGNORECASE))
@@ -655,7 +793,12 @@ def _send_via_http_api(
             gas_payload["list_unsubscribe"] = unsub_hdr
         if atts:
             gas_payload["attachments"] = [
-                {"filename": a["filename"], "mimeType": a["mime_type"], "contentBase64": a["content_b64"]}
+                {
+                    "filename": a["filename"],
+                    "mimeType": a["mime_type"],
+                    "contentBase64": a["content_b64"],
+                    "cid": a.get("cid", ""),
+                }
                 for a in atts
             ]
         resp = requests.post(webhook_url, json=gas_payload, timeout=25)
@@ -811,6 +954,10 @@ def _smtp_transmit(smtp_acc: Dict[str, Any], msg: Any, to_email: str) -> None:
         return
     server, username = open_smtp_connection(smtp_acc)
     try:
+        if "gmail" in (smtp_acc.get("host") or "").lower():
+            mid = str(msg.get("Message-ID") or "").lower()
+            if "@gmail.com" in mid or "@googlemail.com" in mid:
+                del msg["Message-ID"]
         server.sendmail(username, [to_email], msg.as_string())
     finally:
         try:
@@ -854,7 +1001,7 @@ def send_direct_email(
         html_body = body_raw
     else:
         plain_body = body_raw
-        html_body = "<br>".join(html.escape(ln) for ln in body_raw.splitlines())
+        html_body = format_plain_to_html(body_raw)
 
     if sig:
         plain_body = f"{plain_body}\n\n--\n{sig}"
@@ -1008,6 +1155,13 @@ def _process_due_sequences_locked(
             continue
 
         contact = dict(contact_row)
+        if (contact.get("mx_status") or "").lower() == "invalid":
+            with db.get_conn() as conn:
+                conn.execute(
+                    "UPDATE sequence_enrollments SET state = 'stopped_bounced', last_error = ? WHERE id = ?",
+                    ("Domaine MX invalide (prévention bounce/spam)", enr["id"]),
+                )
+            continue
         enr_ws_id = max(1, int(enr.get("seq_workspace_id") or contact.get("workspace_id") or 1))
         contact["workspace_id"] = enr_ws_id
         next_step_idx = enr["current_step"]

@@ -48,9 +48,72 @@ app.use((req, res, next) => {
 });
 
 let sock = null;
-let connectionState = "disconnected"; // disconnected | connecting | qr | connected
+let connectionState = "disconnected"; // disconnected | connecting | qr | pairing | connected
 let currentQrDataUrl = null;
+let currentPairingCode = null;   // formatted "ABCD-1234"
+let currentPairingRaw = null;    // raw "ABCD1234"
+let currentPairingPhone = null;  // "+22890123456"
+let pairingRequestedAt = 0;
+let pendingPairingDigits = null;
+let pendingPairingWaiters = [];
 let lastError = null;
+
+function formatPairingCode(raw) {
+  const clean = String(raw || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+  if (clean.length === 8) return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+  return clean;
+}
+
+function clearPairingState() {
+  currentPairingCode = null;
+  currentPairingRaw = null;
+  currentPairingPhone = null;
+  pairingRequestedAt = 0;
+  pendingPairingDigits = null;
+}
+
+function resolvePairingWaiters(val) {
+  const waiters = pendingPairingWaiters.splice(0, pendingPairingWaiters.length);
+  for (const w of waiters) {
+    clearTimeout(w.timer);
+    w.resolve(val);
+  }
+}
+
+function rejectPairingWaiters(err) {
+  const waiters = pendingPairingWaiters.splice(0, pendingPairingWaiters.length);
+  for (const w of waiters) {
+    clearTimeout(w.timer);
+    w.reject(err);
+  }
+}
+
+async function triggerPendingPairingCode() {
+  if (!pendingPairingDigits || !sock || sock.authState?.creds?.registered) return;
+  const digits = pendingPairingDigits;
+  pendingPairingDigits = null;
+  try {
+    const rawCode = await sock.requestPairingCode(digits);
+    const formatted = formatPairingCode(rawCode);
+    currentPairingRaw = String(rawCode || "").replace(/[^a-zA-Z0-9]/g, "").toUpperCase();
+    currentPairingCode = formatted;
+    currentPairingPhone = `+${digits}`;
+    pairingRequestedAt = Date.now();
+    connectionState = "pairing";
+    lastError = null;
+    resolvePairingWaiters({
+      ok: true,
+      code: currentPairingCode,
+      rawCode: currentPairingRaw,
+      phone: currentPairingPhone,
+      state: "pairing",
+    });
+  } catch (err) {
+    const msg = String(err?.message || err || "Échec de génération du code d'appairage.");
+    lastError = msg;
+    rejectPairingWaiters(new Error(msg));
+  }
+}
 let meInfo = null;
 let isStarting = false;
 let reconnectTimer = null;
@@ -791,11 +854,18 @@ async function startSocket() {
         consecutiveFailures = 0;
         sessionResetRetried = false;
         lastError = null;
-        connectionState = "qr";
+        if (currentPairingCode && Date.now() - pairingRequestedAt < 180000) {
+          connectionState = "pairing";
+        } else {
+          connectionState = "qr";
+        }
         try {
           currentQrDataUrl = await QRCode.toDataURL(qr, { width: 280, margin: 2 });
         } catch (err) {
           lastError = String(err);
+        }
+        if (pendingPairingDigits) {
+          triggerPendingPairingCode();
         }
       }
       if (connection === "open") {
@@ -803,6 +873,8 @@ async function startSocket() {
         consecutive401 = 0;
         manualLogout = false;
         sessionResetRetried = false;
+        clearPairingState();
+        resolvePairingWaiters({ ok: true, state: "connected", alreadyConnected: true });
         connectionState = "connected";
         currentQrDataUrl = null;
         lastError = null;
@@ -833,8 +905,18 @@ async function startSocket() {
         const isReplaced =
           statusCode === DisconnectReason.connectionReplaced ||
           statusCode === 440;
+        const isRestartRequired =
+          statusCode === DisconnectReason.restartRequired ||
+          statusCode === 515;
 
-        if (isLoggedOut) {
+        if (isRestartRequired) {
+          currentPairingCode = null;
+          currentPairingRaw = null;
+          lastError = "Appairage validé ! Finalisation de la connexion WhatsApp…";
+          reconnectTimer = setTimeout(() => {
+            startSocket();
+          }, 800);
+        } else if (isLoggedOut) {
           consecutive401 += 1;
           if (hadExistingCreds && consecutive401 === 1) {
             lastError = "Vérification de la session WhatsApp… reconnexion dans 6s.";
@@ -853,6 +935,8 @@ async function startSocket() {
                 startSocket();
               }, 1500);
             } else {
+              rejectPairingWaiters(new Error("Session déconnectée depuis votre téléphone. Veuillez réessayer."));
+              clearPairingState();
               lastError = "Session déconnectée depuis votre téléphone. Cliquez sur Connecter pour générer un nouveau QR.";
             }
           }
@@ -962,6 +1046,10 @@ app.get("/status", (req, res) => {
   res.json({
     state: connectionState,
     qr: currentQrDataUrl,
+    pairingCode: currentPairingCode,
+    pairingRawCode: currentPairingRaw,
+    pairingPhone: currentPairingPhone,
+    pairingRequestedAt,
     me: meInfo,
     hasSavedSession: hasSavedCreds(),
     manualLogout,
@@ -996,6 +1084,8 @@ app.post("/connect", async (req, res) => {
     }
     connectionState = "disconnected";
     currentQrDataUrl = null;
+    rejectPairingWaiters(new Error("Réinitialisation de la session demandée."));
+    clearPairingState();
     meInfo = null;
     lastError = null;
     consecutiveFailures = 0;
@@ -1021,12 +1111,85 @@ app.post("/connect", async (req, res) => {
   res.json({ ok: true, state: connectionState });
 });
 
+app.post("/pairing-code", async (req, res) => {
+  const digits = extractPrimaryDigits(req.body?.phone || "");
+  if (!digits || digits.length < 8 || digits.length > 15) {
+    return res.status(400).json({
+      ok: false,
+      error: "Numéro WhatsApp invalide. Saisissez l'indicatif pays + le numéro (ex: +228 90 12 34 56).",
+    });
+  }
+  const doReset = req.body?.reset === true;
+  if (connectionState === "connected" && !doReset) {
+    return res.status(400).json({
+      ok: false,
+      error: "Un compte WhatsApp est déjà connecté. Déconnectez d'abord ou réinitialisez la session pour connecter un autre numéro.",
+    });
+  }
+
+  manualLogout = false;
+  consecutiveFailures = 0;
+  consecutive401 = 0;
+  sessionResetRetried = false;
+  rejectPairingWaiters(new Error("Nouvelle demande de code d'appairage."));
+  clearPairingState();
+
+  const waitForCode = () =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingPairingWaiters = pendingPairingWaiters.filter((w) => w.timer !== timer);
+        reject(new Error("Délai dépassé lors de la génération du code d'appairage WhatsApp. Veuillez réessayer."));
+      }, 25000);
+      pendingPairingWaiters.push({ resolve, reject, timer });
+    });
+
+  if (doReset || (hasSavedCreds() && connectionState !== "qr")) {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (sock) {
+      try { sock.end(); } catch {}
+      sock = null;
+    }
+    connectionState = "disconnected";
+    currentQrDataUrl = null;
+    meInfo = null;
+    lastError = null;
+    isStarting = false;
+    try {
+      fs.rmSync(AUTH_DIR, { recursive: true, force: true });
+    } catch {}
+  }
+
+  currentPairingPhone = `+${digits}`;
+  pendingPairingDigits = digits;
+
+  try {
+    const promise = waitForCode();
+    if (sock && connectionState === "qr" && !sock.authState?.creds?.registered && !doReset) {
+      triggerPendingPairingCode();
+    } else if (!isStarting) {
+      startSocket();
+    }
+    const result = await promise;
+    return res.json(result);
+  } catch (err) {
+    return res.status(400).json({
+      ok: false,
+      error: String(err?.message || err || "Impossible de générer le code d'appairage WhatsApp."),
+    });
+  }
+});
+
 app.post("/logout", async (req, res) => {
   manualLogout = true;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
   }
+  rejectPairingWaiters(new Error("Session déconnectée."));
+  clearPairingState();
   try {
     if (sock) await sock.logout();
   } catch {}

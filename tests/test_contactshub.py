@@ -4742,7 +4742,7 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         # 5. CRM UI markers
         idx_html = self.client.get("/").get_data(as_text=True)
-        for tok_ui in ("csCensusTbody", "copyCsOfferUrlBtn", "copyCsCensusUrlBtn", "app.js?v=20261221-commerce-suite"):
+        for tok_ui in ("csCensusTbody", "copyCsOfferUrlBtn", "copyCsCensusUrlBtn", "app.js?v=20261231-wa-pairing"):
             self.assertIn(tok_ui, idx_html)
 
     def test_56_payment_qr_codes_mixx_and_flooz(self):
@@ -4954,7 +4954,7 @@ class ContactsHubTestSuite(unittest.TestCase):
         self.assertIn("L'équipe & vous", cleaned)
         self.assertIn("Ligne 2", cleaned)
 
-        # 2. Campaign send injects RFC 5322 + Gmail/Yahoo 2024+ headers
+        # 2. Campaign send injects RFC 5322 + Gmail/Yahoo 2024+ headers when public HTTPS base URL is set
         tpls = self.client.get("/api/templates").get_json()["items"]
         exec_tpl = next(t for t in tpls if "Présentation Officielle" in (t.get("name") or ""))
         captured = []
@@ -4962,22 +4962,100 @@ class ContactsHubTestSuite(unittest.TestCase):
         def fake_tx(smtp_acc, msg, to_email):
             captured.append((to_email, msg, campaigns._extract_msg_headers(msg)))
 
-        with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}), \
-             patch("campaigns._smtp_transmit", side_effect=fake_tx):
-            r = self.client.post(
-                "/api/campaigns/send",
-                headers=csrf,
-                json={"subject": exec_tpl["subject"], "body": exec_tpl["body"], "custom_emails": "dg@entreprise.tg"},
+        prev_ws_pub = db.get_workspace(1).get("public_base_url") or ""
+        try:
+            with db.get_conn() as conn:
+                conn.execute("UPDATE workspaces SET public_base_url = ? WHERE id = 1", ("https://msfgroup.tg",))
+            with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}), \
+                 patch("campaigns._smtp_transmit", side_effect=fake_tx):
+                r = self.client.post(
+                    "/api/campaigns/send",
+                    headers=csrf,
+                    json={"subject": exec_tpl["subject"], "body": exec_tpl["body"], "custom_emails": "dg@entreprise.tg"},
+                )
+            self.assertEqual(r.status_code, 200)
+            msg = captured[0][1]
+            for hdr in ("Date", "Message-ID", "Reply-To", "List-Unsubscribe", "List-Unsubscribe-Post", "MIME-Version"):
+                self.assertTrue(bool(msg.get(hdr)), f"Header manquant: {hdr}")
+            ext_hdrs = captured[0][2]
+            self.assertIn("List-Unsubscribe", ext_hdrs)
+            self.assertIn("mailto:micro.optima.workshops@gmail.com", ext_hdrs["List-Unsubscribe"])
+            self.assertIn("https://msfgroup.tg/unsubscribe/", ext_hdrs["List-Unsubscribe"])
+            self.assertIn("Reply-To", ext_hdrs)
+            _, plain_part, _ = campaigns._extract_msg_parts(msg)
+            self.assertNotIn("&#39;", plain_part)
+
+            # 2b. When public_base_url is empty/localhost, ZERO 127.0.0.1/localhost URLs leak anywhere
+            with db.get_conn() as conn:
+                conn.execute("UPDATE workspaces SET public_base_url = '' WHERE id = 1")
+            captured.clear()
+            with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}), \
+                 patch("campaigns._smtp_transmit", side_effect=fake_tx):
+                r_loc = self.client.post(
+                    "/api/campaigns/send",
+                    headers=csrf,
+                    json={
+                        "subject": "Invitation atelier pratique",
+                        "body": "Bonjour {prenom},\n\nVoici les détails de notre atelier.",
+                        "custom_emails": "dg@entreprise.tg",
+                        "flyer_filename": "workshop-avance-2027.jpg",
+                        "embed_flyer_inline": True,
+                    },
+                )
+            self.assertEqual(r_loc.status_code, 200)
+            loc_msg = captured[0][1]
+            loc_unsub = str(loc_msg.get("List-Unsubscribe") or "")
+            self.assertIn("mailto:micro.optima.workshops@gmail.com", loc_unsub)
+            self.assertNotIn("127.0.0.1", loc_unsub)
+            self.assertNotIn("localhost", loc_unsub)
+            self.assertIsNone(loc_msg.get("List-Unsubscribe-Post"))
+            _, loc_plain, loc_html = campaigns._extract_msg_parts(loc_msg)
+            for part_txt in (loc_plain, loc_html):
+                self.assertNotIn("127.0.0.1", part_txt)
+                self.assertNotIn("localhost", part_txt)
+            self.assertIn("cid:flyer_", loc_html)
+            loc_atts = campaigns._extract_msg_attachments(loc_msg)
+            self.assertTrue(loc_atts and loc_atts[0].get("cid", "").startswith("flyer_"))
+
+            # 2c. send_single_tracked_email omits localhost tracking pixel and never uses display:none
+            seq_captured = []
+            with patch("campaigns._smtp_transmit", side_effect=lambda acc, m, to: seq_captured.append(m)):
+                ok_s, _, err_s = campaigns.send_single_tracked_email(
+                    contact={"id": 999999, "email": "seq@entreprise.tg", "full_name": "Koffi", "workspace_id": 1},
+                    subject_tpl="Suivi atelier",
+                    body_tpl="Bonjour {prenom},\n\nUn message simple.",
+                    smtp_acc={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"},
+                    base_url="http://127.0.0.1:5050",
+                    include_unsubscribe=True,
+                )
+            self.assertTrue(ok_s, err_s)
+            _, seq_plain, seq_html = campaigns._extract_msg_parts(seq_captured[0])
+            self.assertNotIn("127.0.0.1", seq_plain)
+            self.assertNotIn("127.0.0.1", seq_html)
+            self.assertNotIn("display:none", seq_html)
+            self.assertNotIn("/t/open/", seq_html)
+            self.assertIn("mailto:micro.optima.workshops@gmail.com", str(seq_captured[0].get("List-Unsubscribe") or ""))
+
+            # 2d. Contacts with mx_status='invalid' are excluded from campaign sends
+            with db.get_conn() as conn:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO contacts (email, full_name, status, mx_status, tags, workspace_id, created_at, updated_at)
+                    VALUES ('bad.mx@nonexistent.invalid', 'Bad MX', 'new', 'invalid', 'MX_SKIP_TEST', 1, '2026-12-30T10:00:00', '2026-12-30T10:00:00')
+                    """
+                )
+            res_skip = services.send_campaign_smtp(
+                contacts=[{"id": None, "email": "bad.mx@nonexistent.invalid", "full_name": "Bad MX", "status": "new", "mx_status": "invalid"}],
+                subject_tpl="Test",
+                body_tpl="Test body",
+                smtp_cfg={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"},
+                throttle_sec=0.0,
             )
-        self.assertEqual(r.status_code, 200)
-        msg = captured[0][1]
-        for hdr in ("Date", "Message-ID", "Reply-To", "List-Unsubscribe", "List-Unsubscribe-Post", "MIME-Version"):
-            self.assertTrue(bool(msg.get(hdr)), f"Header manquant: {hdr}")
-        ext_hdrs = captured[0][2]
-        self.assertIn("List-Unsubscribe", ext_hdrs)
-        self.assertIn("Reply-To", ext_hdrs)
-        plain_part, _, _ = (campaigns._extract_msg_parts(msg)[1], "", "")
-        self.assertNotIn("&#39;", plain_part)
+            self.assertEqual(res_skip["sent"], 0)
+            self.assertEqual(res_skip["skipped_invalid_mx"], 1)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("UPDATE workspaces SET public_base_url = ? WHERE id = 1", (prev_ws_pub,))
 
         # 3. Spam risk checker catches @gmail.com via Brevo (DMARC critical)
         with patch("campaigns._pick_smtp_account", return_value={"id": -1, "transport": "http", "provider": "brevo", "username": "micro.optima.workshops@gmail.com", "from_name": "MSF GROUP"}):
@@ -5002,6 +5080,19 @@ class ContactsHubTestSuite(unittest.TestCase):
         gj = r_good.get_json()
         self.assertGreaterEqual(gj["score"], 85)
         self.assertEqual(gj["level"], "excellent")
+
+        # 4b. Spam checker flags localhost URLs, shared PaaS domains, and promotional subject emojis
+        r_flags = campaigns.analyze_spam_risk(
+            subject="🚀 Offre spéciale atelier",
+            body="Voir http://127.0.0.1:5050/test et https://demo.up.railway.app/offre",
+            smtp_acc={"id": -1, "transport": "http", "provider": "gas_webhook", "username": "micro.optima.workshops@gmail.com"},
+            base_url="http://127.0.0.1:5050",
+        )
+        titles = " | ".join(c["title"] for c in r_flags["checks"])
+        self.assertIn("Liens locaux", titles)
+        self.assertIn("cloud partagé", titles)
+        self.assertIn("Emoji promotionnel", titles)
+        self.assertIn("URL publique HTTPS non configurée", titles)
 
         # 5. UI markers present
         idx_html = self.client.get("/").get_data(as_text=True)
@@ -6626,6 +6717,56 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         # Restore auth_enabled=0 for clean default
         app_mod._set_setting("auth_enabled", "0")
+
+    def test_72_whatsapp_phone_pairing_code(self):
+        from unittest.mock import patch
+
+        csrf = {"X-CSRF-Token": self._get_csrf()}
+
+        # 1. Verify wa-bridge/server.js exposes /pairing-code and requestPairingCode
+        root_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        srv_js = open(os.path.join(root_dir, "wa-bridge", "server.js"), encoding="utf-8").read()
+        for tok in ('app.post("/pairing-code"', "requestPairingCode", "formatPairingCode", "restartRequired"):
+            self.assertIn(tok, srv_js)
+
+        # 2. Reject empty or too-short phone numbers
+        r_empty = self.client.post("/api/wa/pairing-code", headers=csrf, json={"phone": ""})
+        self.assertEqual(r_empty.status_code, 400)
+        r_short = self.client.post("/api/wa/pairing-code", headers=csrf, json={"phone": "12345"})
+        self.assertEqual(r_short.status_code, 400)
+
+        # 3. Non-admin cannot pass reset=True when auth_enabled='1'
+        with db.get_conn() as conn:
+            conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '1')")
+        try:
+            with self.client.session_transaction() as sess:
+                sess["user_id"] = 999
+                sess["username"] = "rep_comm"
+                sess["role"] = "commercial"
+            r_deny = self.client.post("/api/wa/pairing-code", headers=csrf, json={"phone": "+22890123456", "reset": True})
+            self.assertEqual(r_deny.status_code, 403)
+        finally:
+            with db.get_conn() as conn:
+                conn.execute("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('auth_enabled', '0')")
+
+        # 4. Local 8-digit phone is normalized (+22890123456) and pairing code is returned
+        with patch(
+            "wa_client.bridge_post",
+            return_value={"ok": True, "code": "ABCD-1234", "phone": "+22890123456", "state": "pairing"},
+        ) as mock_post:
+            r_ok = self.client.post("/api/wa/pairing-code", headers=csrf, json={"phone": "90123456"})
+        self.assertEqual(r_ok.status_code, 200)
+        rj = r_ok.get_json()
+        self.assertTrue(rj["ok"])
+        self.assertEqual(rj["code"], "ABCD-1234")
+        self.assertEqual(rj["phone"], "+22890123456")
+        self.assertEqual(mock_post.call_args[0][0], "/pairing-code")
+        self.assertEqual(mock_post.call_args[0][1]["phone"], "+22890123456")
+
+        # 5. UI markers exist on /
+        idx_html = self.client.get("/").get_data(as_text=True)
+        for tok in ("waPairPhoneBtn", "waPairPhoneInput", "waRequestPairCodeBtn", "waPairCodeDisplay", "waSharePairCodeBtn"):
+            self.assertIn(tok, idx_html)
 
 
 if __name__ == "__main__":
