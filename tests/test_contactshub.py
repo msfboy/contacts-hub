@@ -4742,7 +4742,7 @@ class ContactsHubTestSuite(unittest.TestCase):
 
         # 5. CRM UI markers
         idx_html = self.client.get("/").get_data(as_text=True)
-        for tok_ui in ("csCensusTbody", "copyCsOfferUrlBtn", "copyCsCensusUrlBtn", "app.js?v=20261231-wa-pairing"):
+        for tok_ui in ("csCensusTbody", "copyCsOfferUrlBtn", "copyCsCensusUrlBtn", "app.js?v=20261231-wa-tags-fix"):
             self.assertIn(tok_ui, idx_html)
 
     def test_56_payment_qr_codes_mixx_and_flooz(self):
@@ -6767,6 +6767,38 @@ class ContactsHubTestSuite(unittest.TestCase):
         idx_html = self.client.get("/").get_data(as_text=True)
         for tok in ("waPairPhoneBtn", "waPairPhoneInput", "waRequestPairCodeBtn", "waPairCodeDisplay", "waSharePairCodeBtn"):
             self.assertIn(tok, idx_html)
+
+    def test_73_whatsapp_group_tags_unicode_and_channel_visibility(self):
+        from urllib.parse import quote
+
+        csrf = {"X-CSRF-Token": self._get_csrf()}
+        tag_name = "Groupe: ÉTUDIANTS LOMÉ 100%"
+        r_imp = self.client.post(
+            "/api/wa/groups/import",
+            headers=csrf,
+            json={
+                "subject": "ÉTUDIANTS LOMÉ 100%",
+                "tag": tag_name,
+                "participants": [
+                    {"jid": "22890119988@s.whatsapp.net", "phone": "+22890119988", "name": "Koffi Étudiant"},
+                    {"jid": "22890229988@s.whatsapp.net", "phone": "+22890229988", "name": "Ama Lomé"},
+                ],
+            },
+        )
+        self.assertEqual(r_imp.status_code, 200)
+        self.assertEqual(r_imp.get_json()["inserted"], 2)
+
+        # channel=email hides @whatsapp.local contacts (why frontend auto-switches to channel=all)
+        r_em = self.client.get(f"/api/contacts?channel=email&tag={quote(tag_name)}")
+        self.assertEqual(r_em.status_code, 200)
+        self.assertEqual(r_em.get_json()["total"], 0)
+
+        # channel=all and channel=whatsapp both match exact AND lowercase accented Unicode tag + '%'
+        for ch in ("all", "whatsapp"):
+            for query_tag in (tag_name, tag_name.lower()):
+                r_q = self.client.get(f"/api/contacts?channel={ch}&tag={quote(query_tag)}")
+                self.assertEqual(r_q.status_code, 200)
+                self.assertEqual(r_q.get_json()["total"], 2, f"Failed for channel={ch} tag={query_tag}")
 
 
 if __name__ == "__main__":

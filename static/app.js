@@ -426,14 +426,13 @@ function clientPublicUrl(path) {
 
 $("showRdvQrBtn")?.addEventListener("click", () => openQrPopup("Prise de RDV / Test Niveau", clientPublicUrl("/rdv")));
 
-// Click on any tag badge in Contacts table to filter by that tag instantly
-$("contactsTbody")?.addEventListener("click", (e) => {
-  const el = e.target.closest(".clickable-tag");
-  if (!el) return;
-  const tg = el.dataset.tag || "";
-  if (!tg) return;
+function openContactsByTag(tag, channel = "all") {
+  const tg = String(tag || "").trim();
+  switchTab("contacts");
+  state.contactChannel = channel || "all";
+  state.page = 1;
   const sel = $("filterTag");
-  if (sel) {
+  if (sel && tg) {
     if (!Array.from(sel.options).some((o) => o.value === tg)) {
       const opt = document.createElement("option");
       opt.value = tg;
@@ -442,8 +441,16 @@ $("contactsTbody")?.addEventListener("click", (e) => {
     }
     sel.value = tg;
   }
-  state.page = 1;
   loadContacts();
+}
+
+// Click on any tag badge in Contacts table to filter by that tag instantly
+$("contactsTbody")?.addEventListener("click", (e) => {
+  const el = e.target.closest(".clickable-tag");
+  if (!el) return;
+  const tg = el.dataset.tag || "";
+  if (!tg) return;
+  openContactsByTag(tg, state.contactChannel || "all");
   toast(`Filtre tag appliqué : ${tg}`, "info");
 });
 
@@ -1434,14 +1441,41 @@ function getContactExtraPhones(c) {
 async function loadContacts() {
   updateChannelChrome();
   if (typeof updateAdvFilterBadge === "function") updateAdvFilterBadge();
-  const ch = state.contactChannel || "email";
-  const isWaView = ch === "whatsapp";
+  let ch = state.contactChannel || "email";
   const params = getFilterParams();
   params.set("page", state.page);
   params.set("per_page", state.perPage);
 
   try {
-    const data = await api(`/api/contacts?${params.toString()}`);
+    let data = await api(`/api/contacts?${params.toString()}`);
+    const activeFilterTag = ($("filterTag")?.value || "").trim();
+    const activeFilterSrc = ($("filterSource")?.value || "").trim();
+    const activeSearch = ($("searchInput")?.value || "").trim();
+
+    if (
+      ch !== "all" &&
+      !(data.items || []).length &&
+      (activeFilterTag || activeFilterSrc || activeSearch)
+    ) {
+      const fbParams = getFilterParams();
+      fbParams.set("channel", "all");
+      fbParams.delete("email_type");
+      fbParams.delete("mx_status");
+      fbParams.delete("domain");
+      fbParams.set("page", "1");
+      fbParams.set("per_page", state.perPage);
+      const allData = await api(`/api/contacts?${fbParams.toString()}`);
+      if (Number(allData.total || 0) > 0) {
+        state.contactChannel = "all";
+        state.page = 1;
+        ch = "all";
+        data = allData;
+        updateChannelChrome();
+        toast("Bascule automatique sur « Tous les contacts » : ce filtre contient des contacts WhatsApp (sans email).", "info");
+      }
+    }
+
+    const isWaView = ch === "whatsapp";
     state.contacts = data.items || [];
     state.selectedContactIds.clear();
     updateBulkBar();
@@ -1452,7 +1486,25 @@ async function loadContacts() {
       tbody.innerHTML =
         '<tr><td colspan="7" class="empty-cell">Aucun contact trouvé dans cette vue. Essayez de réinitialiser les filtres.</td></tr>';
     } else {
-      tbody.innerHTML = state.contacts
+      let partialBannerHtml = "";
+      if (ch === "email" && activeFilterTag) {
+        const tagSel = $("filterTag");
+        const optTxt = tagSel?.selectedOptions?.[0]?.textContent || "";
+        const mCnt = optTxt.match(/\((\d+)\)\s*$/);
+        const totalInTag = mCnt ? Number(mCnt[1]) : 0;
+        const shownTotal = Number(data.total || 0);
+        if (totalInTag > shownTotal) {
+          const hiddenWa = totalInTag - shownTotal;
+          partialBannerHtml = `
+            <tr style="background:#f0f9ff;">
+              <td colspan="7" style="padding:10px 14px;font-size:12.5px;color:#0c4a6e;">
+                💡 <strong>${hiddenWa}</strong> autre(s) contact(s) de ce tag sont uniquement sur WhatsApp (sans email) —
+                <button type="button" class="btn btn-primary btn-xs" data-switch-channel="all" style="margin-left:6px;">Afficher les ${totalInTag} contacts</button>
+              </td>
+            </tr>`;
+        }
+      }
+      tbody.innerHTML = partialBannerHtml + state.contacts
         .map((c) => {
           const hasRealEm = isRealEmailClient(c.email);
           const rawName = (c.full_name || "").trim();
@@ -1577,6 +1629,13 @@ async function loadContacts() {
     $("prevPageBtn").onclick = () => { state.page--; loadContacts(); };
     $("nextPageBtn").onclick = () => { state.page++; loadContacts(); };
 
+    tbody.querySelectorAll("[data-switch-channel]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.contactChannel = btn.dataset.switchChannel || "all";
+        state.page = 1;
+        loadContacts();
+      });
+    });
     tbody.querySelectorAll(".contact-check").forEach((cb) => {
       cb.addEventListener("change", () => {
         const id = Number(cb.dataset.id);
@@ -1727,7 +1786,24 @@ $("searchInput").addEventListener("input", () => {
   searchTimer = setTimeout(() => { state.page = 1; loadContacts(); }, 220);
 });
 ["sortBy", "filterMinScore", "filterStrength", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain"].forEach((id) => {
-  $(id)?.addEventListener("change", () => { state.activeViewId = null; state.page = 1; loadAttioViews(); loadContacts(); });
+  $(id)?.addEventListener("change", () => {
+    if (id === "filterTag" && state.contactChannel === "email") {
+      const v = ($("filterTag")?.value || "").toLowerCase();
+      if (v.startsWith("groupe:") || v.includes("whatsapp")) {
+        state.contactChannel = "all";
+      }
+    }
+    if (id === "filterSource" && state.contactChannel === "email") {
+      const v = ($("filterSource")?.value || "").toLowerCase();
+      if (v === "whatsapp" || v === "whatsapp_group") {
+        state.contactChannel = "all";
+      }
+    }
+    state.activeViewId = null;
+    state.page = 1;
+    loadAttioViews();
+    loadContacts();
+  });
 });
 $("resetFiltersBtn").addEventListener("click", () => {
   ["searchInput", "nlSearchInput", "filterCountry", "filterStatus", "filterEmailType", "filterMx", "filterSource", "filterTag", "filterDomain", "filterStrength"].forEach((id) => {
@@ -5352,6 +5428,7 @@ function renderWaGroupsTable() {
         <td class="col-actions">
           <button class="btn btn-secondary btn-sm wa-grp-view-btn" data-idx="${idx}">👁 Voir</button>
           <button class="btn btn-primary btn-sm wa-grp-imp-btn" data-idx="${idx}" ${g.phoneCount ? "" : "disabled"}>📥 Importer (${g.phoneCount})</button>
+          ${g._importedTag ? `<button class="btn btn-secondary btn-sm wa-grp-contacts-btn" data-idx="${idx}" title="Ouvrir ces contacts dans l'onglet Contacts">👥 Voir dans Contacts</button>` : ""}
           <button class="btn btn-secondary btn-sm wa-grp-bc-btn" data-idx="${idx}" ${g.phoneCount ? "" : "disabled"} title="Importer ce groupe puis ouvrir le Broadcast pré-ciblé">📣 Diffuser</button>
         </td>
       </tr>
@@ -5395,6 +5472,12 @@ function renderWaGroupsTable() {
   tbody.querySelectorAll(".wa-grp-imp-btn").forEach((btn) => {
     btn.addEventListener("click", () => importWaGroupByIdx(Number(btn.dataset.idx), btn));
   });
+  tbody.querySelectorAll(".wa-grp-contacts-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const g = waGroupsCache[Number(btn.dataset.idx)];
+      if (g?._importedTag) openContactsByTag(g._importedTag, "all");
+    });
+  });
   tbody.querySelectorAll(".wa-grp-bc-btn").forEach((btn) => {
     btn.addEventListener("click", () => launchBroadcastForWaGroup(Number(btn.dataset.idx), btn));
   });
@@ -5412,9 +5495,12 @@ async function importWaGroupByIdx(idx, btnEl = null) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ subject: g.subject, participants: g.participants, tag, workspace_id: state.workspaceId || 1 }),
     });
-    toast(`Groupe « ${g.subject} » : ${res.inserted} ajouté(s), ${res.linked} mis à jour avec le tag « ${res.tag} » !`, "success");
+    g._importedTag = res.tag;
+    renderWaGroupsTable();
+    await loadStats();
     refreshAll();
     loadBcWaTags();
+    toast(`Groupe « ${g.subject} » : ${res.inserted} ajouté(s), ${res.linked} mis à jour (tag « ${res.tag} »). Cliquez sur « Voir dans Contacts » !`, "success");
     return res;
   } catch (e) {
     toast(e.message, "error");

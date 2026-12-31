@@ -334,11 +334,19 @@ def classify_email(email: str) -> str:
     return "pro"
 
 
+def _sql_has_tag(tags_csv: Optional[str], wanted: Optional[str]) -> int:
+    w = (wanted or "").strip().lower()
+    if not w or not tags_csv:
+        return 0
+    return 1 if any(t.strip().lower() == w for t in str(tags_csv).split(",") if t.strip()) else 0
+
+
 @contextmanager
 def get_conn() -> Iterator[sqlite3.Connection]:
     """Open a configured SQLite connection, commit/rollback atomically, and always close."""
     conn = sqlite3.connect(DB_PATH, timeout=20.0)
     conn.row_factory = sqlite3.Row
+    conn.create_function("HAS_TAG", 2, _sql_has_tag)
     try:
         conn.execute("PRAGMA busy_timeout = 20000")
         conn.execute("PRAGMA foreign_keys = ON")
@@ -4661,8 +4669,8 @@ def query_contacts(
         params.extend([like] * 9)
 
     if tag:
-        where.append("(',' || LOWER(REPLACE(tags, ', ', ',')) || ',') LIKE ?")
-        params.append(f"%,{tag.strip().lower()},%")
+        where.append("HAS_TAG(tags, ?) = 1")
+        params.append(tag.strip())
 
     if source_type:
         where.append("source_type = ?")
