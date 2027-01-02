@@ -2390,6 +2390,24 @@ def init_db() -> None:
                     "Répondez-moi simplement *1, 2, 3 ou 4* pour que je vous aide à réserver votre place ! 😊"
                 ),
             ),
+            (
+                "🔥 [11 Janv.] Formation Gratuite Étudiants — Informatique + IA (50 places)",
+                (
+                    "🔥 *FORMATION GRATUITE POUR LES ÉTUDIANTS : SEULEMENT 50 PLACES !* 🔥\n\n"
+                    "Et si, en 2027, vous preniez une longueur d'avance ? 🚀\n\n"
+                    "💻 *INFORMATIQUE PRATIQUE + INTELLIGENCE ARTIFICIELLE* 🤖\n"
+                    "Les compétences qui font la différence pour vos études, vos stages et votre futur emploi !\n\n"
+                    "📅 *Rentrée :* lundi 11 janvier 2027\n"
+                    "📍 *Lieu :* MSF GROUP, Avédji Limousine\n\n"
+                    "🎁 *Formation : 0 FCFA*\n"
+                    "📌 Seuls les frais d'inscription sont à payer : *5 000 FCFA*\n\n"
+                    "⏳ *50 places, pas une de plus !* N'attendez pas la rentrée pour vous décider.\n\n"
+                    "👉 *Inscrivez-vous dès maintenant :*\n"
+                    f"{jan27_base_url}?formation=3\n\n"
+                    "📞 *Infos / WhatsApp :* +228 71 80 12 64\n\n"
+                    "📲 *Partagez à un ami étudiant : il vous dira merci !*"
+                ),
+            ),
         ]
         for wname, wbody in jan27_wa_extras:
             if not conn.execute("SELECT id FROM whatsapp_templates WHERE name = ?", (wname,)).fetchone():
